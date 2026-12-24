@@ -1,0 +1,300 @@
+// Package host lets approved devices use the terminals of this computer. The connections come from
+// "foxterm connect", which sshd runs, over a socket that is only open while the user has turned remote
+// access on.
+package host
+
+import (
+	"bufio"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net"
+	"os"
+	"slices"
+	"sync"
+	"time"
+
+	"foxterm/internal/remote/access"
+	"foxterm/internal/remote/api"
+	"foxterm/internal/remote/wire"
+	"foxterm/internal/session"
+)
+
+const (
+	// startTimeout limits everything before the first request.
+	startTimeout = 15 * time.Second
+	// idleTimeout ends a connection that is silent. Clients send a ping much more often.
+	idleTimeout = 30 * time.Second
+	// strangerTimeout is how long a device that is not approved may stay without asking for approval.
+	strangerTimeout = time.Minute
+
+	maxConns     = 64
+	maxStrangers = 8
+	maxCaller    = 16 << 10
+)
+
+type Config struct {
+	Manager *session.Manager
+	Access  *access.Store
+	// App is the version of this app.
+	App string
+	// Defaults is what the settings say a new terminal starts with.
+	Defaults func() api.Defaults
+	// OnChange is called when State has changed.
+	OnChange func()
+}
+
+type Server struct {
+	cfg Config
+
+	mu        sync.Mutex
+	conns     []*conn
+	enrolment *enrolment
+	closed    bool
+}
+
+func New(cfg Config) *Server {
+	if cfg.OnChange == nil {
+		cfg.OnChange = func() {}
+	}
+	return &Server{cfg: cfg}
+}
+
+// Listen opens the socket for Serve. The caller has the single-instance lock, so a socket that exists
+// was left behind.
+func Listen(path string) (net.Listener, error) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	// The folder is private already. This also holds if its mode is changed.
+	if err := os.Chmod(path, 0o600); err != nil {
+		l.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
+// Serve accepts connections until the listener is closed.
+func (s *Server) Serve(l net.Listener) error {
+	slots := make(chan struct{}, maxConns)
+	for {
+		raw, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		select {
+		case slots <- struct{}{}:
+			go func() {
+				defer func() { <-slots }()
+				s.handle(raw)
+			}()
+		default:
+			raw.Close()
+		}
+	}
+}
+
+func (s *Server) handle(raw net.Conn) {
+	defer raw.Close()
+	_ = raw.SetDeadline(time.Now().Add(startTimeout))
+	caller, err := readCaller(raw)
+	if err != nil {
+		return
+	}
+	status, err := s.admit(caller)
+	if err != nil {
+		s.cfg.Access.Log.Add(access.Event{Event: "connect", Result: "refused: " + err.Error(), Address: access.CleanName(caller.From)})
+	}
+	if _, err := io.WriteString(raw, string(status)+"\n"); err != nil || status != api.OK {
+		return
+	}
+
+	// Any device may start a connection, because otherwise it could not ask for approval. Until then
+	// it can do nothing else: every request is checked.
+	tls, err := wire.Server(context.Background(), raw, s.cfg.Access.Key(), func(ed25519.PublicKey) error { return nil })
+	if err != nil {
+		return
+	}
+	if _, _, err := wire.Welcome(tls, api.Hello(s.cfg.App)); err != nil {
+		var version *wire.VersionError
+		if errors.As(err, &version) {
+			s.cfg.Access.Log.Add(access.Event{Event: "connect", Result: "refused: version " + access.CleanName(version.Theirs.App),
+				DeviceID: access.DeviceID(tls.Peer), Address: caller.From})
+		}
+		return
+	}
+	_ = raw.SetDeadline(time.Time{})
+
+	c := newConn(s, raw, tls, caller.From)
+	if !s.add(c) {
+		return
+	}
+	defer s.remove(c)
+	c.run()
+}
+
+// readCaller reads one line and nothing after it, because TLS starts there.
+func readCaller(r io.Reader) (c api.Caller, err error) {
+	var line []byte
+	for b := make([]byte, 1); ; {
+		if _, err := io.ReadFull(r, b); err != nil {
+			return c, err
+		}
+		if b[0] == '\n' {
+			return c, wire.Decode(line, &c)
+		}
+		if line = append(line, b[0]); len(line) > maxCaller {
+			return c, bufio.ErrTooLong
+		}
+	}
+}
+
+// admit decides whether the caller gets a connection. This cannot stop another program of the same
+// user, which can say anything about itself. The approval of devices does.
+func (s *Server) admit(c api.Caller) (api.Status, error) {
+	if c.Child || s.cfg.Manager.HasAgent(c.Pids) {
+		return api.InSession, errors.New("it runs in a session of an AI CLI")
+	}
+	if err := access.CheckAddrs(c.From, c.To); err != nil {
+		return api.Address, err
+	}
+	return api.OK, nil
+}
+
+func (s *Server) add(c *conn) bool {
+	_, approved := s.cfg.Access.Device(c.device)
+	s.mu.Lock()
+	strangers := 0
+	for _, o := range s.conns {
+		if _, ok := s.cfg.Access.Device(o.device); !ok {
+			strangers++
+		}
+	}
+	if s.closed || !approved && strangers >= maxStrangers {
+		s.mu.Unlock()
+		return false
+	}
+	s.conns = append(s.conns, c)
+	s.mu.Unlock()
+	if approved {
+		s.cfg.Access.Log.Add(c.event("connect", "ok"))
+	} else {
+		time.AfterFunc(strangerTimeout, func() {
+			if _, ok := s.cfg.Access.Device(c.device); !ok && !s.enrolling(c) {
+				c.close()
+			}
+		})
+	}
+	s.cfg.OnChange()
+	return true
+}
+
+func (s *Server) remove(c *conn) {
+	s.mu.Lock()
+	s.conns = slices.DeleteFunc(s.conns, func(o *conn) bool { return o == c })
+	s.mu.Unlock()
+	if _, ok := s.cfg.Access.Device(c.device); ok {
+		s.cfg.Access.Log.Add(c.event("disconnect", "ok"))
+	}
+	s.cfg.OnChange()
+}
+
+// drop closes connections right away, without waiting for what is still being sent.
+func (s *Server) drop(match func(*conn) bool) {
+	s.mu.Lock()
+	list := slices.Clone(s.conns)
+	s.mu.Unlock()
+	for _, c := range list {
+		if match(c) {
+			c.close()
+		}
+	}
+}
+
+// Changed tells the devices about new projects or terminals.
+func (s *Server) Changed() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		c.markChanged()
+	}
+}
+
+// Remove takes all rights from a device and ends its connections.
+func (s *Server) Remove(id string) error {
+	d, ok := s.cfg.Access.Device(id)
+	if !ok {
+		return nil
+	}
+	if err := s.cfg.Access.Remove(id); err != nil {
+		return err
+	}
+	s.drop(func(c *conn) bool { return c.device == id })
+	s.cfg.Access.Log.Add(access.Event{Event: "remove-device", Result: "ok", Person: string(d.Role), Device: d.Name, DeviceID: d.ID})
+	s.cfg.OnChange()
+	return nil
+}
+
+// ReplaceKey gives this computer another key. All devices have to be approved again.
+func (s *Server) ReplaceKey() error {
+	err := s.cfg.Access.ReplaceKey()
+	// Even if there is no new key, the devices may have been removed.
+	s.drop(func(*conn) bool { return true })
+	if err != nil {
+		return err
+	}
+	s.cfg.Access.Log.Add(access.Event{Event: "replace-key", Result: "ok"})
+	s.cfg.OnChange()
+	return nil
+}
+
+// Close ends all connections and accepts no new ones. The caller closes the listener.
+func (s *Server) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.CloseEnrolment()
+	s.drop(func(*conn) bool { return true })
+}
+
+// Connection is a device that is connected now.
+type Connection struct {
+	DeviceID string    `json:"deviceId"`
+	Address  string    `json:"address"`
+	Since    time.Time `json:"since"`
+}
+
+// State is what the app window shows.
+type State struct {
+	Connections []Connection `json:"connections"`
+	// Enrolment is set while the owner is adding a device.
+	Enrolment *Enrolment `json:"enrolment"`
+}
+
+func (s *Server) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := State{Connections: []Connection{}, Enrolment: s.enrolment.state()}
+	for _, c := range s.conns {
+		if _, ok := s.cfg.Access.Device(c.device); ok {
+			out.Connections = append(out.Connections, Connection{DeviceID: c.device, Address: c.address, Since: c.since})
+		}
+	}
+	return out
+}
+
+// marshal encodes a value of this package, which cannot fail.
+func marshal(v any) json.RawMessage {
+	body, err := json.Marshal(v)
+	if err != nil {
+		log.Panic(err)
+	}
+	return body
+}

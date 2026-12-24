@@ -3,14 +3,10 @@
 package mcpserver
 
 import (
-	"os/exec"
 	"syscall"
 
 	"foxterm/internal/session"
 )
-
-// hookShell runs a command in the way that Codex runs its hooks.
-func hookShell(command string) *exec.Cmd { return exec.Command("sh", "-c", command) }
 
 // printAndExit makes the shell print an escape sequence that asks for replies, and exit.
 const printAndExit = "printf '\\033[?2031h'; exit\r"

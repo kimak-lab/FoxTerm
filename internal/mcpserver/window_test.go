@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"foxterm/internal/fakecli"
 	"foxterm/internal/session"
 )
 
@@ -68,7 +69,7 @@ func TestOnlyTheControllerResizes(t *testing.T) {
 	}
 	changes := make(chan struct{}, 100)
 	m, err := session.NewManager(session.Config{
-		Env: append(os.Environ(), "SHELL=/bin/bash", fastExit), OnChange: func() { changes <- struct{}{} },
+		Env: append(os.Environ(), "SHELL=/bin/bash", fakecli.FastExit), OnChange: func() { changes <- struct{}{} },
 	})
 	if err != nil {
 		t.Fatal(err)

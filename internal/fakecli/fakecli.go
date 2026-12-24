@@ -1,0 +1,219 @@
+// Package fakecli stands in for Claude Code and Codex in tests, so that no quota is used. It is not
+// part of the app.
+package fakecli
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"foxterm/internal/control"
+	"foxterm/internal/session"
+)
+
+// FastExit is a variable for the environment that keeps the race detector from delaying the exit of
+// every hook and fake CLI by a second. It does not affect the test process.
+const FastExit = "GORACE=atexit_sleep_ms=0"
+
+// Run acts as the hook, or as one of the CLIs, if this process was started as one. A test binary
+// calls it in TestMain, and gives its own path as the path of the CLIs. It returns false if this
+// process has to run the tests.
+func Run() bool {
+	switch {
+	case len(os.Args) > 1 && os.Args[1] == "hook":
+		target := []string{os.Getenv(session.HookSocketEnv), os.Getenv(session.HookIDEnv)}
+		if len(os.Args) == 4 {
+			target = os.Args[2:]
+		}
+		e, err := session.ParseHook(os.Stdin)
+		if err == nil {
+			err = control.NewClient(target[0]).Hook(context.Background(), target[1], e)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case slices.Contains(os.Args, "--safe-mode"):
+		fakeModels(`{"type":"control_response","response":{"subtype":"success","response":{"models":[
+			{"value":"default","displayName":"Default"},
+			{"value":"opus","displayName":"Opus","description":"Big"},
+			{"value":"--bad","displayName":"Bad"}]}}}`)
+	case len(os.Args) == 2 && os.Args[1] == "app-server":
+		fakeModels(`{"id":0,"result":{}}`, `{"method":"note"}`, `{"id":1,"result":{"data":[
+			{"id":"x","model":"gpt-x","displayName":"GPT-X","description":"New","hidden":false},
+			{"id":"y","model":"gpt-y","displayName":"GPT-Y","hidden":true}]}}`)
+	case slices.Contains(os.Args, "--settings"):
+		fakeClaude()
+	case slices.Contains(os.Args, "--no-daemon"):
+		fakeCodex()
+	default:
+		return false
+	}
+	return true
+}
+
+// flagValue returns the argument after flag, or "" without the flag.
+func flagValue(flag string) string {
+	if i := slices.Index(os.Args, flag); i >= 0 {
+		return os.Args[i+1]
+	}
+	return ""
+}
+
+// fakeModels answers a request for the models, then waits for more input like the real CLIs.
+func fakeModels(answers ...string) {
+	in := bufio.NewScanner(os.Stdin)
+	in.Scan()
+	fmt.Println("not JSON")
+	for _, a := range answers {
+		fmt.Println(strings.ReplaceAll(a, "\n", ""))
+	}
+	for in.Scan() {
+	}
+	time.Sleep(time.Minute)
+}
+
+func fakeClaude() {
+	var settings struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string
+				Args    []string
+			}
+		}
+	}
+	if err := json.Unmarshal([]byte(os.Args[slices.Index(os.Args, "--settings")+1]), &settings); err != nil {
+		panic(err)
+	}
+	fire := func(event string, extra map[string]any) {
+		in := map[string]any{"session_id": "sid", "hook_event_name": event}
+		for k, v := range extra {
+			in[k] = v
+		}
+		body, _ := json.Marshal(in)
+		h := settings.Hooks[event][0].Hooks[0]
+		cmd := exec.Command(h.Command, h.Args...)
+		cmd.Stdin = strings.NewReader(string(body))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			fmt.Println(err, string(out))
+		}
+	}
+	permission := map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "rm x"}}
+
+	source := "startup"
+	if i := slices.Index(os.Args, "--resume"); i >= 0 {
+		if os.Args[i+1] != "sid" {
+			fmt.Println("No conversation found with session ID: " + os.Args[i+1])
+			os.Exit(1)
+		}
+		source = "resume"
+	}
+	fmt.Printf("FAKE source=%s model=%v ", source, slices.Contains(os.Args, "--model"))
+	fmt.Printf("nested=%q child=%s ", os.Getenv("CLAUDECODE"), os.Getenv(session.ChildMarker))
+	fmt.Printf("mode=%s using=%s\n", flagValue("--permission-mode"), flagValue("--model"))
+	if cwd, _ := os.Getwd(); strings.HasSuffix(cwd, "untrusted") {
+		fmt.Println("Trust this repository?")
+	} else {
+		fire("SessionStart", map[string]any{"source": source})
+	}
+	waiting := false
+	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+		line := in.Text()
+		if waiting {
+			waiting = false
+			fire("PostToolUse", permission)
+			fire("Stop", map[string]any{"last_assistant_message": "permission answered"})
+			continue
+		}
+		fire("UserPromptSubmit", nil)
+		switch line {
+		case "need permission":
+			waiting = true
+			fire("PermissionRequest", permission)
+			fmt.Println("Allow rm x?")
+		case "exit":
+			os.Exit(3)
+		case "in session?":
+			exe, _ := os.Executable()
+			socket := settings.Hooks["Stop"][0].Hooks[0].Args[1]
+			out, err := exec.Command(exe, "in-session", socket).CombinedOutput()
+			fire("Stop", map[string]any{"last_assistant_message": fmt.Sprintf("in session: %s %v", out, err)})
+		default:
+			time.Sleep(300 * time.Millisecond)
+			fire("Stop", map[string]any{"last_assistant_message": "echo: " + line})
+		}
+	}
+}
+
+// fakeCodex shows its state in the terminal title. A folder named "nohooks" stands for a user
+// who has not approved the hooks.
+func fakeCodex() {
+	cwd, _ := os.Getwd()
+	title := func(s string) { fmt.Printf("\x1b]0;%s\a", s) }
+	fire := func(event string, extra map[string]any) {
+		in := map[string]any{"session_id": "cid", "hook_event_name": event}
+		for k, v := range extra {
+			in[k] = v
+		}
+		body, _ := json.Marshal(in)
+		re := regexp.MustCompile("^hooks." + event + `=.*command=("(?:[^"\\]|\\.)*")`)
+		for _, a := range os.Args {
+			if m := re.FindStringSubmatch(a); m != nil && !strings.HasSuffix(cwd, "nohooks") {
+				var command string
+				if err := json.Unmarshal([]byte(m[1]), &command); err != nil {
+					panic(err)
+				}
+				cmd := hookShell(command)
+				cmd.Stdin = strings.NewReader(string(body))
+				if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+					fmt.Println(err, string(out))
+				}
+			}
+		}
+	}
+
+	source := "startup"
+	if os.Args[1] == "resume" {
+		if os.Args[2] != "cid" {
+			fmt.Println("ERROR: No saved session found with ID " + os.Args[2])
+			os.Exit(1)
+		}
+		source = "resume"
+	}
+	fmt.Printf("CODEX source=%s model=%v child=%s\n", source, slices.Contains(os.Args, "-m"), os.Getenv(session.ChildMarker))
+	fmt.Printf("using=%s sandbox=%s\n", flagValue("-m"), flagValue("-s"))
+	title("Ready")
+	title("⠋ Starting")
+	time.Sleep(700 * time.Millisecond)
+	title("Ready")
+	asking := false
+	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+		line := in.Text()
+		if asking {
+			asking = false
+			title("⠋ Working")
+			fire("Stop", map[string]any{"last_assistant_message": "permission answered"})
+			title("Ready")
+			continue
+		}
+		fire("UserPromptSubmit", nil)
+		title("⠋ Working")
+		if line == "need permission" {
+			asking = true
+			fire("PermissionRequest", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "rm x", "description": "why"}})
+			title("[ ! ] Action Required")
+			fmt.Println("Allow rm x?")
+			continue
+		}
+		time.Sleep(300 * time.Millisecond)
+		fire("Stop", map[string]any{"last_assistant_message": "echo: " + line})
+		title("Ready")
+	}
+}

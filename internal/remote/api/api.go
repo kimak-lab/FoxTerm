@@ -1,0 +1,192 @@
+// Package api has the messages between two computers with FoxTerm: the one that connects (the client)
+// and the one whose terminals it uses (the host).
+//
+// First, "foxterm connect" and the app on the host agree on whether there is a connection at all, with
+// one line of text each. Then the two apps talk through it with package wire.
+package api
+
+import (
+	"encoding/json"
+	"runtime"
+
+	"foxterm/internal/remote/wire"
+	"foxterm/internal/session"
+)
+
+// Protocol has the versions of the messages below that this app understands. The host refuses a
+// request with a field that it does not know, so a new field needs a new version. The client ignores
+// new fields in answers.
+var Protocol = wire.Range{Min: 1, Max: 1}
+
+// Hello is what this app starts a connection with.
+func Hello(app string) wire.Hello {
+	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{}}
+}
+
+// Caller is the line that "foxterm connect" sends to the app. It says who runs it.
+type Caller struct {
+	// From and To are the two ends of the ssh connection, empty if there is none.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Child means that it runs in a session of an AI CLI, and Pids are its parents.
+	Child bool  `json:"child"`
+	Pids  []int `json:"pids"`
+}
+
+// Marker starts the line that "foxterm connect" prints. Its Status follows. Before the line, there
+// can be anything that the user's setup of the shell prints.
+const Marker = "FOXTERM-CONNECT 1 "
+
+// Status says whether there is a connection to the app.
+type Status string
+
+const (
+	OK Status = "ok"
+	// Off means that the user has not turned remote access on.
+	Off        Status = "off"
+	NotRunning Status = "not-running"
+	// InSession means that an AI CLI runs the command.
+	InSession Status = "in-session"
+	// Address means that the connection does not come from a local network or a VPN.
+	Address Status = "address"
+)
+
+// Operations that need no approval. The others are listed in package access.
+const (
+	Ping   = "ping"
+	Ack    = "ack"
+	Enroll = "enroll"
+)
+
+// Request is a message from the client.
+type Request struct {
+	// ID is repeated in the answer. There is no answer if it is 0.
+	ID uint64 `json:"id"`
+	Op string `json:"op"`
+	// At is when the user did this, on the clock of the host and in milliseconds. The host refuses
+	// what arrives much later, because the user has seen another screen since then.
+	At   int64           `json:"at"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// Message is an answer to a request, or an event.
+type Message struct {
+	ID     uint64          `json:"id,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Error  *Error          `json:"error,omitempty"`
+	Event  string          `json:"event,omitempty"`
+	Data   json.RawMessage `json:"data,omitempty"`
+}
+
+// Code tells the errors apart that the client reacts to.
+type Code string
+
+const (
+	// Failed is for everything that is only shown to the user.
+	Failed        Code = "failed"
+	UnknownDevice Code = "unknown-device"
+	NoRight       Code = "no-right"
+	Stale         Code = "stale"
+	// EnrollClosed means that the owner is not adding a device now.
+	EnrollClosed  Code = "enroll-closed"
+	EnrollBusy    Code = "enroll-busy"
+	EnrollRefused Code = "enroll-refused"
+)
+
+type Error struct {
+	Code    Code   `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// Events.
+const (
+	// Projects has the list of projects, after every change.
+	Projects = "projects"
+	// Screen starts a terminal over. Its contents follow as output.
+	Screen = "screen"
+	Size   = "size"
+	// End is the last event of a watch.
+	End = "end"
+)
+
+type (
+	Pong struct {
+		// Now is the clock of the host, in milliseconds.
+		Now int64 `json:"now"`
+	}
+	AckArgs struct {
+		// Bytes of output that the client has dealt with since the last ack.
+		Bytes int `json:"bytes"`
+	}
+	EnrollArgs struct {
+		// Name is a suggestion for the owner.
+		Name string `json:"name"`
+	}
+	WatchArgs struct {
+		// Watch is a number that the client chooses, for the events and output of this terminal.
+		Watch    uint32 `json:"watch"`
+		Terminal string `json:"terminal"`
+	}
+	WatchResult struct {
+		// Viewer is the ID that this watch has in Info.Controller.
+		Viewer string `json:"viewer"`
+	}
+	// OfWatch has the arguments of unwatch and take-control, and the data of End.
+	OfWatch struct {
+		Watch uint32 `json:"watch"`
+	}
+	InputArgs struct {
+		Watch     uint32 `json:"watch"`
+		Data      string `json:"data"`
+		ConfirmID string `json:"confirmId"`
+	}
+	// SizeArgs has the arguments of resize and the data of Screen and Size.
+	SizeArgs struct {
+		Watch uint32 `json:"watch"`
+		Cols  int    `json:"cols"`
+		Rows  int    `json:"rows"`
+		// By is the viewer that set the size, only in events.
+		By string `json:"by,omitempty"`
+	}
+	ConfirmArgs struct {
+		Terminal  string `json:"terminal"`
+		ConfirmID string `json:"confirmId"`
+		OK        bool   `json:"ok"`
+	}
+	OfTerminal struct {
+		Terminal string `json:"terminal"`
+	}
+	StartArgs struct {
+		ProjectID      string       `json:"projectId"`
+		Kind           session.Kind `json:"kind"`
+		Name           string       `json:"name"`
+		Model          string       `json:"model"`
+		PermissionMode string       `json:"permissionMode"`
+	}
+	// ProjectArgs has the arguments of the operations on projects. Each uses some of them.
+	ProjectArgs struct {
+		ProjectID string `json:"projectId,omitempty"`
+		Name      string `json:"name,omitempty"`
+		Path      string `json:"path,omitempty"`
+	}
+	MoveArgs struct {
+		ProjectID string `json:"projectId"`
+		Before    string `json:"before"`
+		Pinned    bool   `json:"pinned"`
+	}
+	ModelsArgs struct {
+		Kind session.Kind `json:"kind"`
+	}
+	// Defaults is what the settings of the host say a new terminal starts with.
+	Defaults struct {
+		Kind   session.Kind `json:"kind"`
+		Claude Preset       `json:"claude"`
+		Codex  Preset       `json:"codex"`
+	}
+	Preset struct {
+		Model          string `json:"model"`
+		PermissionMode string `json:"permissionMode"`
+	}
+)

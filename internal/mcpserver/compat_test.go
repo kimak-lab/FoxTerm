@@ -20,6 +20,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"foxterm/internal/control"
+	"foxterm/internal/fakecli"
 	"foxterm/internal/session"
 )
 
@@ -135,7 +136,7 @@ func compatApp(t *testing.T, hook []string) (h *harness, socket string, env []st
 	}
 	m, err := session.NewManager(session.Config{
 		Options: session.Options{Claude: exe, Codex: exe},
-		Hook:    hook, Socket: socket, Env: append(os.Environ(), "SHELL=/bin/bash", fastExit), StartTimeout: 5 * time.Second,
+		Hook:    hook, Socket: socket, Env: append(os.Environ(), "SHELL=/bin/bash", fakecli.FastExit), StartTimeout: 5 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

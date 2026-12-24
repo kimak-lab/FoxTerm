@@ -1,0 +1,354 @@
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"sync"
+	"time"
+
+	"foxterm/internal/remote/access"
+	"foxterm/internal/remote/api"
+	"foxterm/internal/remote/wire"
+	"foxterm/internal/session"
+)
+
+const (
+	// maxRunning limits the requests of a connection that run side by side.
+	maxRunning = 16
+	maxWatches = 64
+	// history is how many lines above the screen a device gets.
+	history = 2000
+	// window is how much output can be on its way. ssh and the network would take much more, and an
+	// answer to a request would have to wait behind it.
+	window = 512 << 10
+	// maxOutput is the size of one frame of output, so that an answer can go in between.
+	maxOutput = 32 << 10
+	// staleAfter is the age at which a request is refused. The clock of the host can also be set back.
+	staleAfter = 5 * time.Second
+	// projectsEvery limits how often the list of projects is sent.
+	projectsEvery = 50 * time.Millisecond
+)
+
+// conn is a connection with one device, approved or not.
+type conn struct {
+	server  *Server
+	raw     net.Conn
+	tls     *wire.Conn
+	device  string // see access.DeviceID
+	address string
+	since   time.Time
+
+	ctx     context.Context // ends with the connection
+	cancel  context.CancelFunc
+	done    <-chan struct{}
+	running chan struct{}
+	changed chan struct{}
+	// Answers and events are sent before output.
+	first chan func(*wire.Writer) error
+	later chan func(*wire.Writer) error
+
+	mu         sync.Mutex
+	watches    map[uint32]*watch
+	subscribed bool
+	refused    map[string]bool // what is in the log already
+	unread     int             // bytes of output without an ack
+	acked      *sync.Cond
+}
+
+type watch struct {
+	terminal string
+	viewer   *session.Viewer
+}
+
+func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
+	c := &conn{
+		server: s, raw: raw, tls: tls, device: access.DeviceID(tls.Peer), address: address, since: time.Now(),
+		running: make(chan struct{}, maxRunning), changed: make(chan struct{}, 1),
+		first: make(chan func(*wire.Writer) error, maxRunning), later: make(chan func(*wire.Writer) error),
+		watches: map[uint32]*watch{}, refused: map[string]bool{},
+	}
+	c.ctx, c.cancel = context.WithCancel(context.Background())
+	c.done = c.ctx.Done()
+	c.acked = sync.NewCond(&c.mu)
+	return c
+}
+
+// close ends the connection at once. Closing tls instead could wait for the other side.
+func (c *conn) close() {
+	c.cancel()
+	c.raw.Close()
+	c.mu.Lock()
+	c.acked.Broadcast()
+	c.mu.Unlock()
+}
+
+// event starts an entry of the log about this device.
+func (c *conn) event(name, result string) access.Event {
+	e := access.Event{Event: name, Result: result, DeviceID: c.device, Address: c.address}
+	if d, ok := c.server.cfg.Access.Device(c.device); ok {
+		e.Device, e.Person = d.Name, string(d.Role)
+	}
+	return e
+}
+
+// run handles requests until the connection ends.
+func (c *conn) run() {
+	defer c.close()
+	go c.write()
+	go c.sendProjects()
+	r := wire.NewReader(c.tls, wire.MaxToHost)
+	for {
+		_ = c.raw.SetReadDeadline(time.Now().Add(idleTimeout))
+		kind, body, err := r.Next()
+		if err != nil {
+			return
+		}
+		var req api.Request
+		if kind != wire.JSON || wire.Decode(body, &req) != nil {
+			return // this is not a client that follows the protocol
+		}
+		c.handle(req)
+	}
+}
+
+func (c *conn) write() {
+	defer c.close()
+	w := wire.NewWriter(c.tls, wire.MaxToClient)
+	for {
+		var send func(*wire.Writer) error
+		select {
+		case send = <-c.first:
+		default:
+			select {
+			case send = <-c.first:
+			case send = <-c.later:
+			case <-c.done:
+				return
+			}
+		}
+		_ = c.raw.SetWriteDeadline(time.Now().Add(idleTimeout))
+		if send(w) != nil {
+			return
+		}
+	}
+}
+
+// send queues a message. It returns false if the connection has ended.
+func (c *conn) send(queue chan func(*wire.Writer) error, fn func(*wire.Writer) error) bool {
+	select {
+	case queue <- fn:
+		return true
+	case <-c.done:
+		return false
+	}
+}
+
+func (c *conn) answer(id uint64, result any, err error) {
+	if id == 0 {
+		return
+	}
+	m := api.Message{ID: id}
+	if err == nil {
+		m.Result, err = json.Marshal(result)
+	}
+	if err == nil && len(m.Result) > wire.MaxToClient/2 {
+		err = errors.New("The answer is too large.")
+	}
+	if err != nil {
+		m.Result = nil
+		if !errors.As(err, &m.Error) {
+			m.Error = &api.Error{Code: api.Failed, Message: err.Error()}
+		}
+	}
+	c.send(c.first, func(w *wire.Writer) error { return w.JSON(m) })
+}
+
+// handle runs a request. Requests that depend on the order run right away, and the others side by side.
+func (c *conn) handle(req api.Request) {
+	switch req.Op {
+	case api.Ping:
+		c.answer(req.ID, api.Pong{Now: time.Now().UnixMilli()}, nil)
+		return
+	case api.Enroll:
+		var args api.EnrollArgs
+		if err := wire.Decode(req.Args, &args); err != nil {
+			c.answer(req.ID, nil, err)
+			return
+		}
+		c.start(func() { c.answer(req.ID, struct{}{}, c.server.enroll(c, args.Name)) })
+		return
+	}
+
+	// The list of devices is asked every time, so that a device that was removed is refused even if
+	// its connection is still open.
+	if err := c.server.cfg.Access.Can(c.device, permission(req.Op)); err != nil {
+		c.refuse(req, err)
+		return
+	}
+	if req.Op == api.Ack {
+		var args api.AckArgs
+		if wire.Decode(req.Args, &args) == nil {
+			c.ack(args.Bytes)
+		}
+		return
+	}
+	o, ok := ops[req.Op]
+	if !ok {
+		c.refuse(req, access.ErrNoRight)
+		return
+	}
+	if age := time.Since(time.UnixMilli(req.At)); !o.late && (age > staleAfter || age < -staleAfter) {
+		c.answer(req.ID, nil, &api.Error{Code: api.Stale, Message: "This arrived too late on the other computer, so it was not done."})
+		return
+	}
+	run := func() {
+		result, err := o.run(c, req)
+		c.answer(req.ID, result, err)
+	}
+	if o.ordered {
+		run()
+	} else {
+		c.start(run)
+	}
+}
+
+// permission returns the operation whose right is needed. An ack only makes sense with a watch.
+func permission(op string) string {
+	if op == api.Ack {
+		return "watch"
+	}
+	return op
+}
+
+func (c *conn) refuse(req api.Request, err error) {
+	code := api.NoRight
+	if errors.Is(err, access.ErrUnknownDevice) {
+		code = api.UnknownDevice
+	}
+	op := access.CleanName(req.Op)
+	c.mu.Lock()
+	// A client that keeps trying must not push everything else out of the log.
+	logged := c.refused[string(code)]
+	c.refused[string(code)] = true
+	c.mu.Unlock()
+	if !logged {
+		c.server.cfg.Access.Log.Add(c.event("request "+op, "refused: "+string(code)))
+	}
+	c.answer(req.ID, nil, &api.Error{Code: code, Message: err.Error()})
+}
+
+func (c *conn) start(fn func()) {
+	select {
+	case c.running <- struct{}{}:
+	case <-c.done:
+		return
+	}
+	go func() {
+		defer func() { <-c.running }()
+		fn()
+	}()
+}
+
+func (c *conn) markChanged() {
+	select {
+	case c.changed <- struct{}{}:
+	default:
+	}
+}
+
+// sendProjects sends the list of projects after every change, once the client has asked for it.
+func (c *conn) sendProjects() {
+	for {
+		select {
+		case <-c.changed:
+		case <-c.done:
+			return
+		}
+		c.mu.Lock()
+		subscribed := c.subscribed
+		c.mu.Unlock()
+		if !subscribed || c.server.cfg.Access.Can(c.device, "projects") != nil {
+			continue
+		}
+		data := marshal(c.projects())
+		if len(data) > wire.MaxToClient/2 {
+			log.Print("the list of projects is too large for a device")
+			continue
+		}
+		c.send(c.first, func(w *wire.Writer) error { return w.JSON(api.Message{Event: api.Projects, Data: data}) })
+		select {
+		case <-time.After(projectsEvery):
+		case <-c.done:
+			return
+		}
+	}
+}
+
+// projects leaves out what clients do not show, because it can be large.
+func (c *conn) projects() []session.Project {
+	list := c.server.cfg.Manager.Projects()
+	for _, p := range list {
+		for i := range p.Terminals {
+			p.Terminals[i].LastMessage = ""
+		}
+	}
+	return list
+}
+
+func (c *conn) ack(n int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.unread = max(0, c.unread-max(0, n))
+	c.acked.Broadcast()
+}
+
+// follow sends what a terminal shows until the watch ends.
+func (c *conn) follow(number uint32, w *watch) {
+	event := func(name string, data any) bool {
+		m := api.Message{Event: name, Data: marshal(data)}
+		return c.send(c.later, func(w *wire.Writer) error { return w.JSON(m) })
+	}
+	defer event(api.End, api.OfWatch{Watch: number})
+	defer c.unwatch(number, w)
+	for {
+		u, err := w.viewer.Next(c.ctx)
+		if err != nil {
+			return
+		}
+		ok := true
+		switch {
+		case u.Screen != nil:
+			ok = event(api.Screen, api.SizeArgs{Watch: number, Cols: u.Screen.Cols, Rows: u.Screen.Rows}) &&
+				c.output(number, []byte(u.Screen.Data))
+		case u.Size != nil:
+			ok = event(api.Size, api.SizeArgs{Watch: number, Cols: u.Size.Cols, Rows: u.Size.Rows, By: u.Size.By})
+		default:
+			ok = c.output(number, u.Output)
+		}
+		if !ok {
+			return
+		}
+	}
+}
+
+// output sends output, and waits while the client is behind. If that takes long, the viewer drops
+// output and goes on with the screen, so the program never waits.
+func (c *conn) output(number uint32, data []byte) bool {
+	for len(data) > 0 {
+		part := data[:min(len(data), maxOutput)]
+		data = data[len(part):]
+		c.mu.Lock()
+		for c.unread >= window && c.ctx.Err() == nil {
+			c.acked.Wait()
+		}
+		c.unread += len(part)
+		c.mu.Unlock()
+		if !c.send(c.later, func(w *wire.Writer) error { return w.Output(number, part) }) {
+			return false
+		}
+	}
+	return true
+}

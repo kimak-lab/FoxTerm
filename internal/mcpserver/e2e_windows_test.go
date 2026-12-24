@@ -1,20 +1,10 @@
 package mcpserver
 
 import (
-	"os/exec"
-	"syscall"
-
 	"golang.org/x/sys/windows"
 
 	"foxterm/internal/session"
 )
-
-// hookShell runs a command in the way that Codex runs its hooks.
-func hookShell(command string) *exec.Cmd {
-	cmd := exec.Command("cmd.exe")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `cmd.exe /C "` + command + `"`}
-	return cmd
-}
 
 // printAndExit makes the shell print an escape sequence that asks for replies, and exit.
 const printAndExit = "[Console]::Write([char]27 + '[?2031h'); exit\r"
