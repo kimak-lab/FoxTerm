@@ -1,0 +1,224 @@
+// Package access decides which devices may use this computer from elsewhere, and keeps what that
+// needs: the keys, the list of devices, and the log.
+//
+// Only the app window may change any of it. Nothing here can be reached over MCP.
+package access
+
+import (
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/base32"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	"foxterm/internal/session"
+)
+
+const (
+	devicesFile = "devices.json"
+	hostKeyFile = "host.key"
+	logFile     = "access.log"
+	maxName     = 64
+)
+
+// Role is what a device may do. A role that this version does not know may do nothing.
+type Role string
+
+// Owner is for the devices of the person who uses this computer.
+const Owner Role = "owner"
+
+// rights lists the operations of each role. Whatever is not listed is refused, so that a new
+// operation is not open to anyone by accident.
+var rights = map[Role][]string{
+	Owner: {
+		"projects", "watch", "unwatch", "input", "resize", "take-control", "confirm",
+		"start", "open", "remove",
+		"create-project", "rename-project", "change-folder", "move-project", "remove-project",
+		"models", "defaults",
+	},
+}
+
+// Device is a computer that the owner has approved.
+type Device struct {
+	// ID is a short form of the key, so a device that is approved again has the same one.
+	ID    string            `json:"id"`
+	Name  string            `json:"name"`
+	Role  Role              `json:"role"`
+	Key   ed25519.PublicKey `json:"key"`
+	Added time.Time         `json:"added"`
+}
+
+// DeviceID returns the ID of the device with a key.
+func DeviceID(key ed25519.PublicKey) string {
+	sum := sha256.Sum256(key)
+	return strings.ToLower(base32.StdEncoding.EncodeToString(sum[:10]))
+}
+
+// CleanName makes a name safe to show and to log. The name that a device gives itself is only a
+// suggestion, and can contain anything.
+func CleanName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(name, ""))
+	runes := []rune(strings.TrimSpace(name))
+	return strings.TrimSpace(string(runes[:min(len(runes), maxName)]))
+}
+
+var (
+	// ErrUnknownDevice means that the owner has not approved the device, or has removed it.
+	ErrUnknownDevice = errors.New("This device is not approved on the other computer.")
+	// ErrNoRight means that the device may do other things, but not this.
+	ErrNoRight = errors.New("This device may not do that on the other computer.")
+)
+
+// Store has the devices and the key of this computer as a host. Every change is on disk before the
+// method returns, so that a device that was removed stays removed whatever happens next.
+type Store struct {
+	folder string
+	Log    *Log
+
+	mu      sync.Mutex
+	key     ed25519.PrivateKey
+	devices []Device
+}
+
+// Open reads the folder, and creates it with a new key the first time.
+func Open(folder string) (*Store, error) {
+	if err := makePrivate(folder); err != nil {
+		return nil, err
+	}
+	key, err := loadKey(filepath.Join(folder, hostKeyFile))
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{folder: folder, key: key, Log: openLog(filepath.Join(folder, logFile))}
+	body, err := os.ReadFile(filepath.Join(folder, devicesFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	} else if err != nil {
+		return nil, err
+	}
+	// Unlike for the settings, there is no safe guess for a list that cannot be read.
+	if err := json.Unmarshal(body, &s.devices); err != nil {
+		return nil, fmt.Errorf("the list of devices is corrupt: %w", err)
+	}
+	s.devices = slices.DeleteFunc(s.devices, func(d Device) bool {
+		return len(d.Key) != ed25519.PublicKeySize || d.ID != DeviceID(d.Key)
+	})
+	return s, nil
+}
+
+// Key returns the key that this computer proves itself with as a host.
+func (s *Store) Key() ed25519.PrivateKey {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.key
+}
+
+func (s *Store) Devices() []Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.devices)
+}
+
+// Device returns an approved device.
+func (s *Store) Device(id string) (Device, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.IndexFunc(s.devices, func(d Device) bool { return d.ID == id }); i >= 0 {
+		return s.devices[i], true
+	}
+	return Device{}, false
+}
+
+// Can returns why a device may not do something, or nil if it may.
+func (s *Store) Can(id, op string) error {
+	d, ok := s.Device(id)
+	if !ok {
+		return ErrUnknownDevice
+	}
+	if !slices.Contains(rights[d.Role], op) {
+		return ErrNoRight
+	}
+	return nil
+}
+
+// Add approves a device under the name that the owner chose.
+func (s *Store) Add(key ed25519.PublicKey, name string) (Device, error) {
+	if len(key) != ed25519.PublicKeySize {
+		return Device{}, errors.New("not a key")
+	}
+	if name = CleanName(name); name == "" {
+		return Device{}, errors.New("Enter a name for the device.")
+	}
+	d := Device{ID: DeviceID(key), Name: name, Role: Owner, Key: key, Added: time.Now().UTC().Truncate(time.Second)}
+	return d, s.change(func(list []Device) ([]Device, error) {
+		if slices.ContainsFunc(list, func(o Device) bool { return o.ID != d.ID && o.Name == name }) {
+			return nil, fmt.Errorf("Another device is already called %q.", name)
+		}
+		return append(slices.DeleteFunc(list, func(o Device) bool { return o.ID == d.ID }), d), nil
+	})
+}
+
+// Remove takes all rights from a device.
+func (s *Store) Remove(id string) error {
+	return s.change(func(list []Device) ([]Device, error) {
+		return slices.DeleteFunc(list, func(d Device) bool { return d.ID == id }), nil
+	})
+}
+
+// ReplaceKey gives this computer a new key and removes all devices, so that they have to be approved
+// again.
+func (s *Store) ReplaceKey() error {
+	if err := s.change(func([]Device) ([]Device, error) { return nil, nil }); err != nil {
+		return err
+	}
+	key, err := newKey(filepath.Join(s.folder, hostKeyFile))
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.key = key
+	return nil
+}
+
+func (s *Store) change(fn func([]Device) ([]Device, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next, err := fn(slices.Clone(s.devices))
+	if err != nil {
+		return err
+	}
+	if next == nil {
+		next = []Device{}
+	}
+	body, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := WriteFile(filepath.Join(s.folder, devicesFile), body); err != nil {
+		return err
+	}
+	s.devices = next
+	return nil
+}
+
+// WriteFile replaces a file in a folder of this package. Its contents survive a loss of power.
+func WriteFile(path string, body []byte) error {
+	if err := session.WriteFile(path, body); err != nil {
+		return err
+	}
+	return syncFolder(filepath.Dir(path))
+}
