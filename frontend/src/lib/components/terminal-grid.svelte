@@ -16,20 +16,40 @@
 	// owns the sizes, so size changes must not trigger a rebuild.
 	const shape = $derived(JSON.stringify([projects.project?.id, projects.rows.map((r) => r.tiles.map((t) => t.name))]));
 
+	type PaneGroup = ReturnType<typeof Resizable.PaneGroup>;
+	let rowPanes = $state.raw<PaneGroup>();
+	let columnPanes = $state<(PaneGroup | undefined)[]>([]);
+
 	let drag = $state.raw<{ name: string; over?: string; side?: Side }>();
 
 	const terminal = (name: string) => projects.terminals.find((t) => t.name === name);
 
+	const heights = () => projects.rows.map((r) => r.height);
+	const widths = (row: number) => projects.rows[row]?.tiles.map((t) => t.width) ?? [];
+
+	/** Whether the same panes have other sizes. */
+	const resized = (a: number[], b: number[]) => a.length === b.length && a.some((n, i) => Math.abs(n - b[i]) >= 0.01);
+
+	// Tidying up can change only sizes. They are applied to the panes on screen, because a rebuild
+	// would remount the terminals. While a divider is dragged, the sizes are already the same.
+	$effect(() => {
+		const wanted = [heights(), ...projects.rows.map((_, i) => widths(i))];
+		untrack(() => {
+			[rowPanes, ...columnPanes].forEach((group, i) => {
+				if (group && wanted[i] && resized(wanted[i], group.getLayout())) group.setLayout(wanted[i]);
+			});
+		});
+	});
+
 	function resizeRows(sizes: number[]) {
-		if (sizes.length !== projects.rows.length || sizes.every((n, i) => Math.abs(n - projects.rows[i].height) < 0.01)) return;
+		if (!resized(sizes, heights())) return;
 		projects.arrange(projects.rows.map((r, i) => ({ ...r, height: sizes[i] })));
 	}
 
 	function resizeColumns(row: number, sizes: number[]) {
-		const tiles = projects.rows[row]?.tiles ?? [];
-		if (sizes.length !== tiles.length || sizes.every((n, i) => Math.abs(n - tiles[i].width) < 0.01)) return;
+		if (!resized(sizes, widths(row))) return;
 		projects.arrange(
-			projects.rows.map((r, i) => (i === row ? { ...r, tiles: tiles.map((t, j) => ({ ...t, width: sizes[j] })) } : r))
+			projects.rows.map((r, i) => (i === row ? { ...r, tiles: r.tiles.map((t, j) => ({ ...t, width: sizes[j] })) } : r))
 		);
 	}
 
@@ -105,11 +125,11 @@
 		{#key shape}
 			{const initial = untrack(() => projects.rows)}
 			<div class="h-full" style:min-height="{initial.length * MIN_ROW_HEIGHT}px">
-				<Resizable.PaneGroup direction="vertical" onLayoutChange={resizeRows}>
+				<Resizable.PaneGroup bind:this={rowPanes} direction="vertical" onLayoutChange={resizeRows}>
 					{#each initial as row, i (row.tiles[0].name)}
 						{#if i}<Resizable.Handle class="my-1 bg-transparent" withHandle />{/if}
 						<Resizable.Pane defaultSize={row.height} minSize={Math.min(15, 100 / initial.length)} order={i}>
-							<Resizable.PaneGroup direction="horizontal" onLayoutChange={(sizes) => resizeColumns(i, sizes)}>
+							<Resizable.PaneGroup bind:this={columnPanes[i]} direction="horizontal" onLayoutChange={(sizes) => resizeColumns(i, sizes)}>
 								{#each row.tiles as tile, j (tile.name)}
 									{const t = $derived(terminal(tile.name))}
 									{#if j}<Resizable.Handle class="mx-1 bg-transparent" withHandle />{/if}
