@@ -1,12 +1,11 @@
 <script lang="ts">
-	import BotIcon from '@lucide/svelte/icons/bot';
 	import GripIcon from '@lucide/svelte/icons/grip-vertical';
 	import FitIcon from '@lucide/svelte/icons/scaling';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize-2';
 	import MinimizeIcon from '@lucide/svelte/icons/minimize-2';
-	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { SessionService } from '../../../bindings/foxterm';
+	import KindIcon from '#lib/components/kind-icon.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Side } from '#lib/layout.ts';
@@ -126,9 +125,7 @@
 				onkeydown={step}><GripIcon /></Button
 			>
 		{/if}
-		{#if t.kind === Kind.Shell}<TerminalIcon class="text-muted-foreground size-3.5 shrink-0" />{:else}<BotIcon
-				class="text-muted-foreground size-3.5 shrink-0"
-			/>{/if}
+		<KindIcon kind={t.kind} named class="text-muted-foreground size-3.5 shrink-0" />
 		<h2 class="truncate font-medium">{t.name}</h2>
 		<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
 		<div data-action class="flex shrink-0">

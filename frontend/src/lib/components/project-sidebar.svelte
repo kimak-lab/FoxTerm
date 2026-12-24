@@ -1,5 +1,4 @@
 <script lang="ts">
-	import BotIcon from '@lucide/svelte/icons/bot';
 	import LaptopIcon from '@lucide/svelte/icons/laptop';
 	import UpdateIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import ChevronIcon from '@lucide/svelte/icons/chevron-right';
@@ -8,8 +7,8 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
-	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import { onDestroy, tick } from 'svelte';
+	import KindIcon from '#lib/components/kind-icon.svelte';
 	import ProjectMenu, { type ProjectActions } from '#lib/components/project-menu.svelte';
 	import SidebarResizer from '#lib/components/sidebar-resizer.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -19,7 +18,6 @@
 	import {
 		Connection,
 		connectionLabel,
-		Kind,
 		needsYou,
 		projects,
 		statusColor,
@@ -235,7 +233,7 @@
 								>
 									{#snippet child({ props })}
 										<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(t)}>
-											{#if t.kind === Kind.Shell}<TerminalIcon />{:else}<BotIcon />{/if}
+											<KindIcon kind={t.kind} named />
 											<span class="truncate">{t.name}</span>
 											<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
 										</button>

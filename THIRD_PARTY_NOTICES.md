@@ -5,6 +5,18 @@ include the software below, which stays under its own license.
 
 The components in `frontend/src/lib/components/ui` are based on shadcn-svelte.
 
+## Logos of the AI CLIs
+
+`frontend/src/lib/components/kind-icon.svelte` contains logos that tell the AI CLIs apart. They are
+trademarks of their owners and are not covered by the Apache License 2.0. FoxTerm is not made,
+endorsed, or sponsored by these companies. The logos take the color of the text around them, and the
+empty space around them is changed; their shapes are those of the official files.
+
+- Claude Code: "Claude Spark - Clay.svg" from the [press kit of Anthropic](https://www.anthropic.com/press-kit),
+  under its [trademark guidelines](https://www.anthropic.com/legal/trademark-guidelines).
+- Codex: the OpenAI Blossom, "OAI_OpenAI-Blossom_Black.svg" from the [brand page of OpenAI](https://openai.com/brand/),
+  under its usage terms.
+
 ## Go standard library and runtime go1.27.3, golang.org/x/mod v0.41.0, golang.org/x/sync v0.23.0, golang.org/x/sys v0.48.0, golang.org/x/term v0.46.0, golang.org/x/time v0.15.0
 
 ````text

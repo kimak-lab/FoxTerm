@@ -20,6 +20,7 @@
 	import { settings } from '#lib/settings.svelte.ts';
 	import { fontFamily } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
+	import KindIcon from './kind-icon.svelte';
 	import Picker from './picker.svelte';
 	import RemoteSettings from './remote-settings.svelte';
 	import SettingsInput from './settings-input.svelte';
@@ -234,9 +235,9 @@
 								bind:value={() => current.kind as string, (kind) => kind && choose(() => ({ kind: kind as Kind }))}
 							>
 								{#each Object.entries(agents) as [value, agent] (value)}
-									<ToggleGroup.Item {value}><BotIcon /> {agent.label}</ToggleGroup.Item>
+									<ToggleGroup.Item {value}><KindIcon kind={value as Kind} /> {agent.label}</ToggleGroup.Item>
 								{/each}
-								<ToggleGroup.Item value={Kind.Shell}><TerminalIcon /> Shell</ToggleGroup.Item>
+								<ToggleGroup.Item value={Kind.Shell}><KindIcon kind={Kind.Shell} /> Shell</ToggleGroup.Item>
 							</ToggleGroup.Root>
 							<Field.Description>What the New terminal dialog starts with.</Field.Description>
 						</Field.Field>

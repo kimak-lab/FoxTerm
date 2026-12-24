@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { RemoteComputersService } from '../../../bindings/foxterm';
-	import BotIcon from '@lucide/svelte/icons/bot';
-	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
+	import KindIcon from '#lib/components/kind-icon.svelte';
 	import Picker from '#lib/components/picker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -80,9 +79,9 @@
 					<Field.Title>Type</Field.Title>
 					<ToggleGroup.Root type="single" variant="outline" aria-label="Terminal type" bind:value={() => kind, choose}>
 						{#each Object.entries(agents) as [value, agent] (value)}
-							<ToggleGroup.Item {value}><BotIcon /> {agent.label}</ToggleGroup.Item>
+							<ToggleGroup.Item {value}><KindIcon kind={value as Kind} /> {agent.label}</ToggleGroup.Item>
 						{/each}
-						<ToggleGroup.Item value={Kind.Shell}><TerminalIcon /> Shell</ToggleGroup.Item>
+						<ToggleGroup.Item value={Kind.Shell}><KindIcon kind={Kind.Shell} /> Shell</ToggleGroup.Item>
 					</ToggleGroup.Root>
 				</Field.Field>
 				<Field.Field>
