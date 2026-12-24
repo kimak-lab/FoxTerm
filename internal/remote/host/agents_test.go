@@ -905,12 +905,6 @@ func TestAgentArguments(t *testing.T) {
 	if n := len(a.manager.List()); n != 1 {
 		t.Error(n, "sessions")
 	}
-	if text, cut := end("añb", 2); text != "ñb" || !cut {
-		t.Error(text, cut)
-	}
-	if text, cut := end("añ", 2); text != "añ" || cut {
-		t.Error(text, cut)
-	}
 }
 
 // The owner can also decide while remote access is off.

@@ -184,28 +184,28 @@ func (c *Client) set(fn func()) {
 }
 
 // dial connects, and proves both computers to each other.
-func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn, command, os string, err error) {
+func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn, command string, hello wire.Hello, err error) {
 	raw, command, err := cfg.Open(ctx, cfg.Host.Address, cfg.Host.Command)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", hello, err
 	}
 	conn, err = wire.Client(ctx, raw, cfg.Key, accept)
 	if err != nil {
 		raw.Close()
-		return nil, "", "", err
+		return nil, "", hello, err
 	}
 	_ = conn.SetDeadline(time.Now().Add(openTimeout))
-	_, hello, err := wire.Greet(conn, api.Hello(cfg.App))
+	_, hello, err = wire.Greet(conn, api.Hello(cfg.App))
 	if err != nil {
 		raw.Close()
 		var version *wire.VersionError
 		if errors.As(err, &version) {
 			err = &Error{Permanent: true, Message: err.Error()}
 		}
-		return nil, "", "", err
+		return nil, "", hello, err
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return conn, command, hello.OS, nil
+	return conn, command, hello, nil
 }
 
 // session connects once, and returns when the connection has ended. online tells whether it was made.
@@ -215,7 +215,7 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	cfg.Host = c.host
 	c.mu.Unlock()
 	otherKey := false
-	conn, command, os, err := dial(ctx, cfg, func(key ed25519.PublicKey) error {
+	conn, command, hello, err := dial(ctx, cfg, func(key ed25519.PublicKey) error {
 		err := wire.Pin(cfg.Host.Key)(key)
 		otherKey = err != nil
 		return err
@@ -227,6 +227,7 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 		return false, err
 	}
 	l := newLink(conn, c.event, c.output)
+	l.features = hello.Features
 	defer func() {
 		l.close(errLost)
 		<-l.done
@@ -255,7 +256,7 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 		c.cfg.OnCommand(command)
 	}
 	c.mu.Lock()
-	c.host.Command, c.os = command, os
+	c.host.Command, c.os = command, hello.OS
 	c.link, c.status, c.message, c.login = l, Online, "", false
 	watches := slices.Clone(c.watches)
 	c.mu.Unlock()

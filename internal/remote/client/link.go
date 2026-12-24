@@ -23,6 +23,7 @@ const (
 var (
 	errLost    = &Error{Message: "The connection to the other computer was lost."}
 	errOffline = errors.New("The other computer is not connected.")
+	errTimeout = errors.New("The other computer did not answer in time.")
 )
 
 // link is one connection to the app on the host.
@@ -32,6 +33,8 @@ type link struct {
 	// event and output are called in order.
 	event  func(name string, data []byte)
 	output func(watch uint32, data []byte)
+	// features are the ones of the app on the host, see api.Hello.
+	features []string
 
 	mu      sync.Mutex
 	id      uint64
@@ -191,7 +194,7 @@ func (l *link) call(ctx context.Context, op string, args, result any) error {
 		case <-l.done:
 			return errLost
 		case <-ctx.Done():
-			return errors.New("The other computer did not answer in time.")
+			return errTimeout
 		}
 	}
 }

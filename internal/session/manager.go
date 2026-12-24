@@ -870,7 +870,7 @@ func (m *Manager) Submit(ctx context.Context, name string) (Info, error) {
 	}
 	m.update(s, func() { s.submission, s.confirmID = asking, rand.Text() })
 	s.sending.Unlock()
-	return m.until(ctx, s, confirmTimeout, waitUntil[ForAnswer]), nil
+	return m.until(ctx, s, confirmTimeout, ForAnswer.reachedBy), nil
 }
 
 // errQuestionChanged is for an answer that is late: what Enter does now is not what the user saw.
@@ -970,7 +970,7 @@ func (m *Manager) Wait(ctx context.Context, name string, timeout time.Duration) 
 	if err != nil {
 		return Info{}, err
 	}
-	return m.until(ctx, s, timeout, waitUntil[ForDone]), nil
+	return m.until(ctx, s, timeout, ForDone.reachedBy), nil
 }
 
 // WaitReady waits until the session is ready to accept a prompt after Start.
@@ -979,7 +979,7 @@ func (m *Manager) WaitReady(ctx context.Context, name string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	return m.until(ctx, s, m.cfg.StartTimeout, waitUntil[ForReady]), nil
+	return m.until(ctx, s, m.cfg.StartTimeout, ForReady.reachedBy), nil
 }
 
 // until returns the latest state once the condition is met, the session ends, or time runs out.

@@ -38,6 +38,7 @@ var (
 // refusals replace errors of package session that name tools which agents on a device do not have.
 var refusals = map[session.Status]error{
 	session.Working:  errors.New("The session is still working. Wait for it first."),
+	session.Confirm:  errors.New("The user has not decided yet whether to send the last text. Nothing was changed."),
 	session.Question: errors.New("The session is showing a multiple-choice question. Only the user may answer it."),
 	session.Ended:    errors.New("The session is not running. Only the user can reopen it."),
 	session.Saved:    errors.New("The session is not running. Only the user can reopen it."),
@@ -264,8 +265,8 @@ func (c *conn) agentRead(a api.AgentReadArgs) (any, error) {
 func (c *conn) agentView(d *session.Delegated, i session.Info, history int) (any, error) {
 	v := delegate.View{Session: agentSession(i), Waiting: i.Waiting, Error: i.Error, Draft: d.Draft()}
 	var cut [2]bool
-	v.LastMessage, cut[0] = end(i.LastMessage, delegate.MaxText)
-	v.Screen, cut[1] = end(d.Screen(history), delegate.MaxText)
+	v.LastMessage, cut[0] = delegate.End(i.LastMessage, delegate.MaxText)
+	v.Screen, cut[1] = delegate.End(d.Screen(history), delegate.MaxText)
 	v.Cut = cut[0] || cut[1]
 	// Again, now that everything is read: the owner may have taken the access away meanwhile.
 	if err := c.agentMay(i.ProjectID); err != nil {
@@ -288,12 +289,4 @@ func (c *conn) agentStop(a api.AgentArgs) (any, error) {
 	}
 	c.logAgent("agent-stop", d.Stop(), nil)
 	return struct{}{}, nil
-}
-
-// end returns the last characters of a text, and whether others were left out.
-func end(text string, limit int) (string, bool) {
-	if runes := []rune(text); len(runes) > limit {
-		return string(runes[len(runes)-limit:]), true
-	}
-	return text, false
 }

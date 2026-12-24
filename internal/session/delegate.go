@@ -80,15 +80,22 @@ const (
 	ForDone WaitFor = "done"
 )
 
-var waitUntil = map[WaitFor]func(Info) bool{
-	ForReady:  func(i Info) bool { return i.Status != Starting },
-	ForAnswer: func(i Info) bool { return i.Status != Confirm },
-	ForDone:   func(i Info) bool { return !slices.Contains([]Status{Working, Starting, Confirm}, i.Status) },
+// Reached reports whether there is nothing left to wait for with a status.
+func (w WaitFor) Reached(s Status) bool {
+	switch w {
+	case ForReady:
+		return s != Starting
+	case ForAnswer:
+		return s != Confirm
+	}
+	return !slices.Contains([]Status{Working, Starting, Confirm}, s)
 }
+
+func (w WaitFor) reachedBy(i Info) bool { return w.Reached(i.Status) }
 
 // Wait returns the latest state once that happens, the session ends, or time runs out.
 func (d *Delegated) Wait(ctx context.Context, until WaitFor, timeout time.Duration) Info {
-	return d.m.until(ctx, d.s, timeout, waitUntil[until])
+	return d.m.until(ctx, d.s, timeout, until.reachedBy)
 }
 
 // Screen reads the screen as plain text.
