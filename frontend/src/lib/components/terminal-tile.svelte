@@ -5,6 +5,7 @@
 	import MinimizeIcon from '@lucide/svelte/icons/minimize-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { SessionService } from '../../../bindings/foxterm';
+	import type { Answer } from '../../../bindings/foxterm/internal/session';
 	import KindIcon from '#lib/components/kind-icon.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
@@ -12,6 +13,7 @@
 	import { agentLabel, Connection, errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
 	import { focusTerminal, setControlled, setQuestion, showTerminal, takeControl } from '#lib/terminal.ts';
 	import { cn } from '#lib/utils.js';
+	import SendQuestion from './send-question.svelte';
 
 	interface Props {
 		terminal: Info;
@@ -34,7 +36,8 @@
 	const id = $derived(t.id);
 	const kind = $derived(t.kind);
 	$effect(() => setControlled(id, t.controller !== ''));
-	$effect(() => setQuestion(id, t.confirmId));
+	// The text of an agent on another computer is not in the terminal, so Enter there does not send it.
+	$effect(() => setQuestion(id, t.question ? '' : t.confirmId));
 	const offline = $derived((projects.computerOf(id)?.status ?? Connection.Online) !== Connection.Online);
 	const active = $derived(projects.current?.name === t.name);
 	const maximized = $derived(projects.maximized?.name === t.name);
@@ -60,12 +63,12 @@
 		}
 	}
 
-	/** Answers an agent that asks to press Enter. */
-	async function confirm(ok: boolean) {
+	/** Answers an agent that asks to press Enter, or to send a text. */
+	async function answer(a: Answer) {
 		confirming = true;
 		error = '';
 		try {
-			await SessionService.Confirm(t.id, t.confirmId, ok);
+			await SessionService.Answer(t.id, t.confirmId, a);
 			focusTerminal(t.id);
 		} catch (e) {
 			error = errorText(e);
@@ -127,6 +130,10 @@
 		{/if}
 		<KindIcon kind={t.kind} named class="text-muted-foreground size-3.5 shrink-0" />
 		<h2 class="truncate font-medium">{t.name}</h2>
+		{#if t.origin}
+			{const origin = $derived(`opened by an agent on ${t.origin?.name}`)}
+			<span class="text-muted-foreground min-w-0 shrink-[999] truncate" title={origin}>· {origin}</span>
+		{/if}
 		<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
 		<div data-action class="flex shrink-0">
 			{#if t.controller && !offline}
@@ -156,11 +163,13 @@
 	{#if error || t.error}
 		<p class="text-destructive bg-destructive/10 border-b px-3 py-1.5 text-xs wrap-anywhere" role="alert">{error || t.error}</p>
 	{/if}
-	{#if t.status === Status.Confirm}
+	{#if t.question}
+		<SendQuestion question={t.question} confirmId={t.confirmId} busy={confirming} onanswer={answer} />
+	{:else if t.status === Status.Confirm}
 		<div class="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-3 py-1.5 text-xs" role="status">
 			<p class="min-w-0 flex-1">An agent{projects.on(t.id)} wants to press Enter here. Check what is typed or selected in the terminal.</p>
-			<Button variant="outline" size="xs" disabled={confirming} onclick={() => confirm(false)}>Don't send</Button>
-			<Button size="xs" disabled={confirming} onclick={() => confirm(true)}>Send</Button>
+			<Button variant="outline" size="xs" disabled={confirming} onclick={() => answer({ ok: false, shown: false, empty: false })}>Don't send</Button>
+			<Button size="xs" disabled={confirming} onclick={() => answer({ ok: true, shown: false, empty: false })}>Send</Button>
 		</div>
 	{:else if needsYou(t)}
 		<p class="border-b bg-amber-500/10 px-3 py-1.5 text-xs wrap-anywhere" role="status">

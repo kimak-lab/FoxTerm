@@ -593,8 +593,8 @@ func (c *Client) TakeControl(id, viewer string) error {
 	return c.call("take-control", api.OfWatch{Watch: number}, nil)
 }
 
-func (c *Client) Confirm(id, confirmID string, ok bool) error {
-	return c.call("confirm", api.ConfirmArgs{Terminal: c.own(id), ConfirmID: confirmID, OK: ok}, nil)
+func (c *Client) Answer(id, confirmID string, a session.Answer) error {
+	return c.call("confirm", api.ConfirmArgs{Terminal: c.own(id), ConfirmID: confirmID, OK: a.OK, Shown: a.Shown, Empty: a.Empty}, nil)
 }
 
 // opened is for the operations that open a terminal.

@@ -156,9 +156,14 @@ func runApp() error {
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go func() {
 			shown := title
-			for range changed {
-				app.Event.Emit("projects", manager.Projects())
-				if t := windowTitle(manager.List()); t != shown {
+			for {
+				select {
+				case <-changed:
+					app.Event.Emit("projects", manager.Projects())
+				case <-computersChanged:
+					app.Event.Emit("remote-computers", computers.List())
+				}
+				if t := windowTitle(terminals.Waiting()); t != shown {
 					window.SetTitle(t)
 					shown = t
 				}
@@ -167,11 +172,6 @@ func runApp() error {
 		go func() {
 			for range remoteChanged {
 				app.Event.Emit("remote-access")
-			}
-		}()
-		go func() {
-			for range computersChanged {
-				app.Event.Emit("remote-computers", computers.List())
 			}
 		}()
 		if err := computers.Start(); err != nil {
@@ -200,17 +200,11 @@ func notify(c chan<- struct{}) {
 	}
 }
 
-func windowTitle(list []session.Info) string {
-	n := 0
-	for _, s := range list {
-		if s.Status == session.Permission || s.Status == session.Question || s.Status == session.Confirm {
-			n++
-		}
-	}
-	if n == 0 {
+func windowTitle(waiting int) string {
+	if waiting == 0 {
 		return title
 	}
-	return fmt.Sprintf("(%d waiting for you) %s", n, title)
+	return fmt.Sprintf("(%d waiting for you) %s", waiting, title)
 }
 
 func exists(path string) bool {
