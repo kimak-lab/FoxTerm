@@ -1,0 +1,730 @@
+[
+	{
+		"op": "create-project",
+		"request": {
+			"cwd": "{folder}",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "store",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			},
+			"project": {
+				"id": "{id1}",
+				"layout": null,
+				"name": "store",
+				"path": "{folder}",
+				"pinned": false,
+				"terminals": []
+			}
+		}
+	},
+	{
+		"op": "update-project",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "store",
+			"newName": "shop",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			},
+			"project": {
+				"id": "{id1}",
+				"layout": null,
+				"name": "shop",
+				"path": "{folder}",
+				"pinned": false,
+				"terminals": []
+			}
+		}
+	},
+	{
+		"op": "list-projects",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			},
+			"projects": [
+				{
+					"id": "{id1}",
+					"layout": null,
+					"name": "shop",
+					"path": "{folder}",
+					"pinned": false,
+					"terminals": []
+				}
+			]
+		}
+	},
+	{
+		"op": "start",
+		"request": {
+			"cwd": "{folder}",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "sonnet",
+			"name": "b",
+			"permissionMode": "plan",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "{folder}",
+				"declined": false,
+				"error": "",
+				"id": "{id2}",
+				"kind": "claude",
+				"lastMessage": "",
+				"name": "b",
+				"project": "shop",
+				"projectId": "{id1}",
+				"resumable": false,
+				"sessionId": "sid",
+				"status": "idle",
+				"waiting": []
+			}
+		}
+	},
+	{
+		"op": "rename",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "shop/b",
+			"newName": "a",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "{folder}",
+				"declined": false,
+				"error": "",
+				"id": "{id2}",
+				"kind": "claude",
+				"lastMessage": "",
+				"name": "a",
+				"project": "shop",
+				"projectId": "{id1}",
+				"resumable": false,
+				"sessionId": "sid",
+				"status": "idle",
+				"waiting": []
+			}
+		}
+	},
+	{
+		"op": "type",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "shop/a",
+			"permissionMode": "",
+			"projectId": "",
+			"text": "hello"
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "{folder}",
+				"declined": false,
+				"error": "",
+				"id": "{id2}",
+				"kind": "claude",
+				"lastMessage": "",
+				"name": "a",
+				"project": "shop",
+				"projectId": "{id1}",
+				"resumable": false,
+				"sessionId": "sid",
+				"status": "idle",
+				"waiting": []
+			}
+		}
+	},
+	{
+		"op": "submit",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "shop/a",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "{folder}",
+				"declined": false,
+				"error": "",
+				"id": "{id2}",
+				"kind": "claude",
+				"lastMessage": "",
+				"name": "a",
+				"project": "shop",
+				"projectId": "{id1}",
+				"resumable": false,
+				"sessionId": "sid",
+				"status": "working",
+				"waiting": []
+			}
+		}
+	},
+	{
+		"op": "wait",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "shop/a",
+			"permissionMode": "",
+			"projectId": "",
+			"timeout": 10000000000
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "{folder}",
+				"declined": false,
+				"error": "",
+				"id": "{id2}",
+				"kind": "claude",
+				"lastMessage": "echo: hello",
+				"name": "a",
+				"project": "shop",
+				"projectId": "{id1}",
+				"resumable": true,
+				"sessionId": "sid",
+				"status": "idle",
+				"waiting": []
+			}
+		}
+	},
+	{
+		"op": "hook",
+		"request": {
+			"cwd": "",
+			"event": {
+				"detail": "rm x",
+				"key": "k",
+				"name": "PermissionRequest",
+				"sessionId": "sid",
+				"tool": "Bash"
+			},
+			"id": "{id2}",
+			"kind": "",
+			"model": "",
+			"name": "",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			}
+		}
+	},
+	{
+		"op": "list",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			},
+			"list": [
+				{
+					"confirmId": "",
+					"controller": "",
+					"cwd": "{folder}",
+					"declined": false,
+					"error": "",
+					"id": "{id2}",
+					"kind": "claude",
+					"lastMessage": "echo: hello",
+					"name": "a",
+					"project": "shop",
+					"projectId": "{id1}",
+					"resumable": true,
+					"sessionId": "sid",
+					"status": "permission",
+					"waiting": [
+						"Bash rm x"
+					]
+				}
+			]
+		}
+	},
+	{
+		"op": "key",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"keys": [
+				"Enter"
+			],
+			"kind": "",
+			"model": "",
+			"name": "shop/a",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"error": "The session is waiting for a permission decision. Only the user may answer it.",
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			}
+		}
+	},
+	{
+		"op": "hook",
+		"request": {
+			"cwd": "",
+			"event": {
+				"detail": "rm x",
+				"key": "k",
+				"name": "PostToolUse",
+				"sessionId": "sid",
+				"tool": "Bash"
+			},
+			"id": "{id2}",
+			"kind": "",
+			"model": "",
+			"name": "",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			}
+		}
+	},
+	{
+		"op": "key",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"keys": [
+				"Space"
+			],
+			"kind": "",
+			"model": "",
+			"name": "shop/a",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "{folder}",
+				"declined": false,
+				"error": "",
+				"id": "{id2}",
+				"kind": "claude",
+				"lastMessage": "echo: hello",
+				"name": "a",
+				"project": "shop",
+				"projectId": "{id1}",
+				"resumable": true,
+				"sessionId": "sid",
+				"status": "idle",
+				"waiting": []
+			}
+		}
+	},
+	{
+		"op": "screen",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"history": 10,
+			"kind": "",
+			"model": "",
+			"name": "shop/a",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			},
+			"screen": "FAKE source=startup model=true nested=\"\" child=1 mode=plan using=sonnet\nhello"
+		}
+	},
+	{
+		"op": "in-child",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "",
+			"permissionMode": "",
+			"pids": [
+				1
+			],
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			}
+		}
+	},
+	{
+		"op": "show",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			}
+		}
+	},
+	{
+		"op": "resume",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "shop/a",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"error": "The terminal is still running.",
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			}
+		}
+	},
+	{
+		"op": "stop",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "shop/a",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "{folder}",
+				"declined": false,
+				"error": "",
+				"id": "{id2}",
+				"kind": "claude",
+				"lastMessage": "echo: hello",
+				"name": "a",
+				"project": "shop",
+				"projectId": "{id1}",
+				"resumable": true,
+				"sessionId": "sid",
+				"status": "idle",
+				"waiting": []
+			}
+		}
+	},
+	{
+		"op": "delete-project",
+		"request": {
+			"cwd": "",
+			"event": {
+				"name": ""
+			},
+			"kind": "",
+			"model": "",
+			"name": "shop",
+			"permissionMode": "",
+			"projectId": ""
+		},
+		"response": {
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			}
+		}
+	},
+	{
+		"op": "send",
+		"request": {
+			"name": "shop/a",
+			"text": "hello"
+		},
+		"response": {
+			"error": "This MCP server is older than the running app. Ask the user to reconnect it.",
+			"info": {
+				"confirmId": "",
+				"controller": "",
+				"cwd": "",
+				"declined": false,
+				"error": "",
+				"id": "",
+				"kind": "",
+				"lastMessage": "",
+				"name": "",
+				"project": "",
+				"projectId": "",
+				"resumable": false,
+				"sessionId": "",
+				"status": "",
+				"waiting": null
+			}
+		}
+	}
+]
