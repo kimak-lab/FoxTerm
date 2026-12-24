@@ -45,8 +45,8 @@ type startArgs struct {
 	Name           string `json:"name" jsonschema:"Terminal name within the project: lowercase letters, digits, and hyphens"`
 	Agent          string `json:"agent,omitempty" jsonschema:"AI CLI to run"`
 	Cwd            string `json:"cwd" jsonschema:"Absolute working folder. The session joins the project that contains this folder; if there is none, a new project is created"`
-	Model          string `json:"model,omitempty" jsonschema:"Model alias or ID, for example sonnet for claude"`
-	PermissionMode string `json:"permission_mode,omitempty" jsonschema:"Initial permission mode of the session. codex does not support plan, and in every mode it runs commands inside its sandbox without asking"`
+	Model          string `json:"model,omitempty" jsonschema:"Model alias or ID, for example sonnet for claude. If omitted, the one in the app settings"`
+	PermissionMode string `json:"permission_mode,omitempty" jsonschema:"Initial permission mode of the session. If omitted, the one in the app settings, which may be auto or leave it to the configuration of the CLI. codex does not support plan, and in every mode listed here it runs commands inside its sandbox without asking"`
 }
 
 type renameArgs struct {
@@ -141,14 +141,13 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			return "Project removed. Its folder was not touched.", nil
 		})
 
-	add(server, &mcp.Tool{Name: "start", Description: "Opens a new interactive Claude Code or Codex session in the app."},
+	add(server, &mcp.Tool{Name: "start", Description: "Opens a new interactive Claude Code or Codex session in the app. Pass model and permission_mode only if the user asks for them: without them, the app settings apply."},
 		func(p map[string]*jsonschema.Schema) {
 			p["name"].Pattern = session.NamePattern
 			p["agent"].Enum = enum(session.AgentKinds)
 			p["agent"].Default = []byte(`"claude"`)
 			p["model"].Pattern = session.ModelPattern
 			p["permission_mode"].Enum = enum(session.PermissionModes)
-			p["permission_mode"].Default = []byte(`"manual"`)
 		},
 		func(ctx context.Context, a startArgs) (string, error) {
 			if err := launch(ctx); err != nil {

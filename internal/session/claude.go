@@ -12,8 +12,12 @@ func claudeCommand(cfg Config, id string, t spec) (string, []string, []string, e
 	if err != nil {
 		return "", nil, nil, err
 	}
-	// The permission mode is always passed: without it, a manual session could resume in a different default mode.
-	args := []string{"--settings", settings, "--permission-mode", t.PermissionMode}
+	args := []string{"--settings", settings}
+	// Without the flag, a manual session could resume in a different default mode. Only DefaultMode
+	// leaves it out: Claude's own "default" value for the flag means manual.
+	if t.PermissionMode != DefaultMode {
+		args = append(args, "--permission-mode", t.PermissionMode)
+	}
 	if t.Conversation != "" {
 		// Claude continues with the conversation's last model.
 		args = append(args, "--resume", t.Conversation)

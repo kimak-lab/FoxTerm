@@ -133,6 +133,10 @@ func (s *SettingsService) dark(theme settings.Theme) bool {
 func sessionOptions(state SettingsState) session.Options {
 	p, found := state.Settings.Programs, state.Detected
 	return session.Options{
+		Presets: map[session.Kind]session.Preset{
+			session.Claude: session.Preset(state.Settings.Claude),
+			session.Codex:  session.Preset(state.Settings.Codex),
+		},
 		Claude:      cmp.Or(p.Claude, found.Claude),
 		Codex:       cmp.Or(p.Codex, found.Codex),
 		Shell:       cmp.Or(p.Shell, found.Shell),

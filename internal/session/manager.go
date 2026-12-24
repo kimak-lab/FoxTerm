@@ -36,9 +36,14 @@ var (
 	PermissionModes = []string{"manual", "plan", "acceptEdits"}
 )
 
-// AutoMode leaves permission decisions to the CLI's own classifier. Only the user may open a
-// session in it, in the UI. Over MCP, the Shift+Tab key can still switch a running session to it.
+// AutoMode leaves permission decisions to the CLI's own classifier. Only the user may choose it, in
+// the UI: for a new terminal, or in the settings, which MCP sessions follow. Over MCP, the Shift+Tab
+// key can still switch a running session to it.
 const AutoMode = "auto"
+
+// DefaultMode passes no permission flag, so the CLI's own configuration decides, which may allow
+// more than AutoMode. Like AutoMode, only the user may choose it.
+const DefaultMode = "default"
 
 const (
 	defaultCols, defaultRows = 140, 45
@@ -67,8 +72,18 @@ const (
 	Shell Kind = "shell"
 )
 
+// Preset is the model and permission mode that the settings give an AI CLI. An empty model means
+// the CLI's own default.
+type Preset struct {
+	Model          string
+	PermissionMode string
+}
+
 // Options are the settings that can change while the app is running.
 type Options struct {
+	// Presets are used by sessions opened over MCP, by type, where the agent names no model or
+	// permission mode.
+	Presets map[Kind]Preset
 	// Claude is the path or name of the claude program.
 	Claude string
 	// Codex is the path or name of the codex program.
@@ -329,6 +344,16 @@ func (m *Manager) Busy() bool {
 	return m.find(func(s *session) bool { return s.pty != nil && !s.dead }) != nil
 }
 
+// WithPreset fills in the model and permission mode that o leaves empty from the settings.
+func (m *Manager) WithPreset(o StartOptions) StartOptions {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := m.cfg.Presets[cmp.Or(o.Kind, Claude)]
+	o.Model = cmp.Or(o.Model, p.Model)
+	o.PermissionMode = cmp.Or(o.PermissionMode, p.PermissionMode)
+	return o
+}
+
 // Start opens a new terminal and returns right away without waiting for it to be ready.
 func (m *Manager) Start(o StartOptions) (Info, error) {
 	m.mu.Lock()
@@ -495,7 +520,7 @@ func CheckAgent(kind Kind, model, permissionMode string) error {
 	if model != "" && !modelRE.MatchString(model) {
 		return fmt.Errorf("Invalid model: %s", model)
 	}
-	if permissionMode != AutoMode && !slices.Contains(a.modes, permissionMode) {
+	if permissionMode != AutoMode && permissionMode != DefaultMode && !slices.Contains(a.modes, permissionMode) {
 		return fmt.Errorf("Invalid permission mode for %s: %s", a.label, permissionMode)
 	}
 	return nil

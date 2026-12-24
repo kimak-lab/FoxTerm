@@ -37,13 +37,15 @@ export const agents: Partial<Record<Kind, { label: string; resume: string }>> = 
 /** The permission modes the user can choose, by terminal type. */
 export const permissionModes: Partial<Record<string, { value: string; label: string }[]>> = {
 	[Kind.Claude]: [
+		{ value: 'default', label: 'Default, from your Claude Code settings' },
 		{ value: 'manual', label: 'Always ask' },
 		{ value: 'acceptEdits', label: 'Accept file edits automatically' },
 		{ value: 'plan', label: 'Plan only' },
 		{ value: 'auto', label: 'Auto, checked by a classifier' }
 	],
-	// Codex runs commands inside its sandbox without asking.
+	// Except with its own config, Codex runs commands inside its sandbox without asking.
 	[Kind.Codex]: [
+		{ value: 'default', label: 'Default, from your Codex config' },
 		{ value: 'manual', label: 'Read only, ask for the rest' },
 		{ value: 'acceptEdits', label: 'Edit and run in this folder, ask for the rest' },
 		{ value: 'auto', label: 'Auto, checked by a classifier' }

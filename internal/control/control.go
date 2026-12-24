@@ -146,10 +146,11 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 		if in.Kind = cmp.Or(in.Kind, session.Claude); !in.Kind.IsAgent() {
 			return errors.New("Only the user may open this type of terminal, in the app window.")
 		}
-		if in.PermissionMode == session.AutoMode {
-			return errors.New("Only the user may choose the auto permission mode, in the app window.")
+		if in.PermissionMode == session.AutoMode || in.PermissionMode == session.DefaultMode {
+			return fmt.Errorf("Only the user may choose the %s permission mode, in the app window.", in.PermissionMode)
 		}
-		i, err := m.Start(in.StartOptions)
+		// Applied after the check above: the settings may choose auto or default, an agent may not.
+		i, err := m.Start(m.WithPreset(in.StartOptions))
 		if err != nil {
 			return err
 		}

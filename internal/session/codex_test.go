@@ -73,6 +73,14 @@ func TestCodexCommand(t *testing.T) {
 			t.Errorf("%s: %s", mode, got)
 		}
 	}
+	// The default mode leaves the permissions to Codex's config, also when resuming.
+	for _, s := range []spec{{PermissionMode: DefaultMode}, {PermissionMode: DefaultMode, Conversation: "c"}} {
+		for _, flag := range []string{"-a", "-s", "--approve-for-me"} {
+			if a := args("1", s); slices.Contains(a, flag) {
+				t.Errorf("default mode passes %s: %q", flag, a)
+			}
+		}
+	}
 	// Otherwise Codex would ask the user to approve the hooks again for every session.
 	a, b := args("1", spec{Model: "m"}), args("2", spec{Model: "m"})
 	if !slices.Equal(a, b) {

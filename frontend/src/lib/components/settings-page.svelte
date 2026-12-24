@@ -277,7 +277,7 @@
 										</Select.Root>
 									</Field.Field>
 								</div>
-								<Field.Description>What the New terminal dialog starts with. Sessions opened over MCP do not use these.</Field.Description>
+								<Field.Description>What the New terminal dialog starts with, and sessions opened over MCP that name no model or mode.</Field.Description>
 							</div>
 							{@render program(key, label)}
 						</Field.Group>
