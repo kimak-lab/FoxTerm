@@ -153,6 +153,8 @@ type DeviceInfo struct {
 	ID    string    `json:"id"`
 	Name  string    `json:"name"`
 	Added time.Time `json:"added"`
+	// Agents is what agents on the device may use.
+	Agents AgentAccess `json:"agents"`
 }
 
 // State also has the devices while remote access is off, so that one can be removed before it is
@@ -165,7 +167,7 @@ func (w *Switch) State() (SwitchState, error) {
 	}
 	if store != nil {
 		for _, d := range store.Devices() {
-			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added})
+			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added, Agents: agentAccess(w.cfg.Manager, d)})
 		}
 	}
 	w.mu.Lock()
@@ -233,6 +235,27 @@ func (w *Switch) RemoveDevice(id string) error {
 		return err
 	}
 	return s.Remove(id)
+}
+
+// SetAgents changes what agents on a device may use. See Server.SetAgents.
+func (w *Switch) SetAgents(id string, a access.Agents, closeSessions bool) error {
+	w.setting.Lock()
+	defer w.setting.Unlock()
+	s, err := w.anyway()
+	if err != nil {
+		return err
+	}
+	return s.SetAgents(id, a, closeSessions)
+}
+
+// Answered writes to the log what the user answered an agent. It does nothing on nil, like Changed.
+func (w *Switch) Answered(i session.Info, ok bool) {
+	if w == nil {
+		return
+	}
+	if s, err := w.running(); err == nil {
+		s.Answered(i, ok)
+	}
 }
 
 // ReplaceKey removes all devices and gives this computer another key.

@@ -43,7 +43,51 @@ var rights = map[Role][]string{
 		"start", "open", "remove",
 		"create-project", "rename-project", "change-folder", "move-project", "remove-project",
 		"models", "defaults", "list-folder",
+		// These also need the owner to allow agents on the device, see Agents.
+		"agent-list", "agent-start", "agent-draft", "agent-submit", "agent-wait", "agent-read", "agent-stop",
 	},
+}
+
+// AgentPrefix is what the operations for agents on a device start with.
+const AgentPrefix = "agent-"
+
+// AgentMode says which projects the agents on a device may use. A mode that this version does not know
+// is the same as AgentsOff.
+type AgentMode string
+
+const (
+	AgentsOff    AgentMode = "off"
+	AgentsChosen AgentMode = "chosen"
+	// AgentsAll includes projects that are added later.
+	AgentsAll AgentMode = "all"
+)
+
+// Agents is what the owner allows agents on a device. It decides where they may open sessions and
+// which ones they see. It is not a sandbox: a session can reach files outside of its project.
+//
+// Without this, a device cannot tell its agents apart from its user, who may do everything.
+type Agents struct {
+	Mode AgentMode `json:"mode"`
+	// Projects are only used by AgentsChosen.
+	Projects []AgentProject `json:"projects,omitempty"`
+}
+
+// AgentProject is a project that the owner has chosen. An agent on this computer can move a project to
+// another folder, so the choice only holds for the folder that the owner saw.
+type AgentProject struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+}
+
+// Allows reports whether agents may use a project that is in a folder now.
+func (a Agents) Allows(projectID, path string) bool {
+	switch a.Mode {
+	case AgentsAll:
+		return true
+	case AgentsChosen:
+		return slices.Contains(a.Projects, AgentProject{projectID, path})
+	}
+	return false
 }
 
 // Device is a computer that the owner has approved.
@@ -54,6 +98,8 @@ type Device struct {
 	Role  Role              `json:"role"`
 	Key   ed25519.PublicKey `json:"key"`
 	Added time.Time         `json:"added"`
+	// Agents is off for a device that was just approved, also if it was approved before.
+	Agents Agents `json:"agents,omitzero"`
 }
 
 // DeviceID returns the ID of the device with a key.
@@ -80,6 +126,8 @@ var (
 	ErrUnknownDevice = errors.New("This device is not approved on the other computer.")
 	// ErrNoRight means that the device may do other things, but not this.
 	ErrNoRight = errors.New("This device may not do that on the other computer.")
+	// ErrAgentsOff means that the owner has not allowed agents on the device.
+	ErrAgentsOff = errors.New("Agents on this device may not use the other computer.")
 )
 
 // Store has the devices and the key of this computer as a host. Every change is on disk before the
@@ -151,7 +199,39 @@ func (s *Store) Can(id, op string) error {
 	if !slices.Contains(rights[d.Role], op) {
 		return ErrNoRight
 	}
+	if strings.HasPrefix(op, AgentPrefix) && d.Agents.Mode != AgentsChosen && d.Agents.Mode != AgentsAll {
+		return ErrAgentsOff
+	}
 	return nil
+}
+
+// MayUse reports whether agents on a device may use a project that is in a folder now.
+func (s *Store) MayUse(id, projectID, path string) bool {
+	d, ok := s.Device(id)
+	return ok && slices.Contains(rights[d.Role], AgentPrefix+"list") && d.Agents.Allows(projectID, path)
+}
+
+// SetAgents changes what agents on a device may use.
+func (s *Store) SetAgents(id string, a Agents) error {
+	switch a.Mode {
+	case AgentsOff, AgentsAll:
+		a.Projects = nil
+	case AgentsChosen:
+		if len(a.Projects) == 0 {
+			return errors.New("Choose at least one project.")
+		}
+		a.Projects = slices.Clone(a.Projects)
+	default:
+		return fmt.Errorf("Unknown choice for agents: %s", a.Mode)
+	}
+	return s.change(func(list []Device) ([]Device, error) {
+		i := slices.IndexFunc(list, func(d Device) bool { return d.ID == id })
+		if i < 0 {
+			return nil, errors.New("This device is no longer approved.")
+		}
+		list[i].Agents = a
+		return list, nil
+	})
 }
 
 // Add approves a device under the name that the owner chose.

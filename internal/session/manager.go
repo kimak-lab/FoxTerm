@@ -111,6 +111,8 @@ type Config struct {
 	StartTimeout time.Duration
 	// OnChange is called whenever the list or a session's status changes.
 	OnChange func()
+	// OnAnswer is called when the user has answered an agent on another computer.
+	OnAnswer func(i Info, ok bool)
 }
 
 // StartOptions selects the project by ProjectID, or by Cwd if ProjectID is empty.
@@ -888,7 +890,8 @@ func (m *Manager) Answer(id, confirmID string, a Answer) error {
 	}
 	bracketed := s.term.mode(2004)
 	m.mu.Lock()
-	switch open := m.infoLocked(s).ConfirmID; {
+	asked := m.infoLocked(s)
+	switch open := asked.ConfirmID; {
 	case open == "":
 		err = errors.New("There is nothing to confirm anymore.")
 	case open != confirmID:
@@ -908,6 +911,9 @@ func (m *Manager) Answer(id, confirmID string, a Answer) error {
 	m.mu.Unlock()
 	if err != nil {
 		return err
+	}
+	if asked.Question != nil && m.cfg.OnAnswer != nil {
+		m.cfg.OnAnswer(asked, a.OK)
 	}
 	m.changed()
 	return nil

@@ -57,6 +57,13 @@ type Server struct {
 	conns     []*conn
 	enrolment *enrolment
 	closed    bool
+	// revoked is closed, and replaced, when agents may lose access.
+	revoked chan struct{}
+
+	// agents keeps what agents may use the same while something is done for one of them.
+	agents sync.RWMutex
+	// starting keeps two agents from opening the last session at the same time.
+	starting sync.Mutex
 
 	// work counts the connections in conns until remove has returned, and what they still do. Only add
 	// starts from zero, and not anymore once closed is set.
@@ -67,7 +74,7 @@ func New(cfg Config) *Server {
 	if cfg.OnChange == nil {
 		cfg.OnChange = func() {}
 	}
-	return &Server{cfg: cfg}
+	return &Server{cfg: cfg, revoked: make(chan struct{})}
 }
 
 // Listen opens the socket for Serve. The caller has the single-instance lock, so a socket that exists
@@ -242,7 +249,7 @@ func (s *Server) Remove(id string) error {
 	if !ok {
 		return nil
 	}
-	if err := s.cfg.Access.Remove(id); err != nil {
+	if err := s.revoke(func() error { return s.cfg.Access.Remove(id) }); err != nil {
 		return err
 	}
 	s.drop(func(c *conn) bool { return c.device == id })
@@ -253,7 +260,7 @@ func (s *Server) Remove(id string) error {
 
 // ReplaceKey gives this computer another key. All devices have to be approved again.
 func (s *Server) ReplaceKey() error {
-	err := s.cfg.Access.ReplaceKey()
+	err := s.revoke(s.cfg.Access.ReplaceKey)
 	// Even if there is no new key, the devices may have been removed.
 	s.drop(func(*conn) bool { return true })
 	if err != nil {
@@ -272,6 +279,10 @@ func (s *Server) Close() {
 	s.mu.Unlock()
 	s.CloseEnrolment()
 	s.drop(func(*conn) bool { return true })
+	// Nothing can be asked again: the connections have ended, and agentMay checks that with this lock.
+	s.agents.Lock()
+	s.cfg.Manager.Withdraw(func(session.Info) bool { return true })
+	s.agents.Unlock()
 	done := make(chan struct{})
 	go func() { s.work.Wait(); close(done) }()
 	select {

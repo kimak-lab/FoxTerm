@@ -38,6 +38,12 @@ func (s *RemoteAccessService) Refuse(requestID string) error { return s.host.Ref
 // RemoveDevice takes all rights from a device and disconnects it.
 func (s *RemoteAccessService) RemoveDevice(id string) error { return s.host.RemoveDevice(id) }
 
+// SetAgents changes which projects agents on a device may use here. closeSessions also closes the
+// sessions that they lose access to.
+func (s *RemoteAccessService) SetAgents(id string, agents access.Agents, closeSessions bool) error {
+	return s.host.SetAgents(id, agents, closeSessions)
+}
+
 // ReplaceKey removes all devices and gives this computer another key.
 func (s *RemoteAccessService) ReplaceKey() error { return s.host.ReplaceKey() }
 

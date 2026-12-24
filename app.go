@@ -75,6 +75,7 @@ func runApp() error {
 			notify(changed)
 			remote.Changed()
 		},
+		OnAnswer: func(i session.Info, ok bool) { remote.Answered(i, ok) },
 	})
 	if err != nil {
 		return err

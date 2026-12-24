@@ -37,6 +37,8 @@ type Event struct {
 	Address  string `json:"address,omitempty"`
 	Project  string `json:"project,omitempty"`
 	Terminal string `json:"terminal,omitempty"`
+	// Via is "agent" if an agent on the device did it, not its user.
+	Via string `json:"via,omitempty"`
 }
 
 // Log is a file with one JSON object per line.

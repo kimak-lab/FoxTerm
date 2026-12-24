@@ -126,14 +126,28 @@ func (d *Delegated) Ask() (Info, error) {
 // not use the Manager. A text that the user has already agreed to is still sent.
 func (m *Manager) Withdraw(match func(Info) bool) {
 	m.mu.Lock()
+	withdrawn := m.withdrawLocked(func(s *session) bool { return match(m.infoLocked(s)) })
+	m.mu.Unlock()
+	if withdrawn {
+		m.changed()
+	}
+}
+
+func (m *Manager) withdrawLocked(match func(*session) bool) (withdrawn bool) {
 	for _, s := range m.sessions {
-		if s.spec.Origin != nil && s.draft != "" && match(m.infoLocked(s)) {
+		if s.draft != "" && match(s) {
 			s.discardLocked()
 			s.changedLocked()
+			withdrawn = true
 		}
 	}
-	m.mu.Unlock()
-	m.changed()
+	return withdrawn
+}
+
+// movedLocked is called when a project gets another folder. What the user has allowed agents on other
+// computers was for the old one.
+func (m *Manager) movedLocked(p *project) {
+	m.withdrawLocked(func(s *session) bool { return s.project == p })
 }
 
 func (s *session) discardLocked() {
