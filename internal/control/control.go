@@ -93,6 +93,7 @@ func (l *lockedListener) Close() error {
 type request struct {
 	session.StartOptions
 	ID      string        `json:"id,omitempty"`
+	NewName string        `json:"newName,omitempty"`
 	Text    string        `json:"text,omitempty"`
 	Keys    []string      `json:"keys,omitempty"`
 	History int           `json:"history,omitempty"`
@@ -101,11 +102,12 @@ type request struct {
 }
 
 type response struct {
-	Info    session.Info    `json:"info"`
-	Project session.Project `json:"project,omitzero"`
-	List    []session.Info  `json:"list,omitempty"`
-	Screen  string          `json:"screen,omitempty"`
-	Error   string          `json:"error,omitempty"`
+	Info     session.Info      `json:"info"`
+	Project  session.Project   `json:"project,omitzero"`
+	Projects []session.Project `json:"projects,omitempty"`
+	List     []session.Info    `json:"list,omitempty"`
+	Screen   string            `json:"screen,omitempty"`
+	Error    string            `json:"error,omitempty"`
 }
 
 // Serve handles requests until the listener is closed. show is called when the app is opened again.
@@ -130,6 +132,17 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 		out.Project, err = m.CreateProject(in.Name, in.Cwd)
 		return err
 	})
+	handle("list-projects", func(_ context.Context, _ request, out *response) error {
+		out.Projects = m.Projects()
+		return nil
+	})
+	handle("update-project", func(_ context.Context, in request, out *response) (err error) {
+		out.Project, err = m.UpdateProject(in.Name, in.NewName, in.Cwd)
+		return err
+	})
+	handle("delete-project", func(_ context.Context, in request, _ *response) error {
+		return m.DeleteProject(in.Name)
+	})
 	handle("start", func(ctx context.Context, in request, out *response) (err error) {
 		// Clients from before Codex was supported send no kind.
 		if in.Kind = cmp.Or(in.Kind, session.Claude); !in.Kind.IsAgent() {
@@ -152,9 +165,21 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 		out.Info, err = m.WaitReady(ctx, in.Name)
 		return err
 	})
-	handle("send", func(ctx context.Context, in request, out *response) (err error) {
-		out.Info, err = m.Send(ctx, in.Name, in.Text)
+	handle("rename", func(_ context.Context, in request, out *response) (err error) {
+		out.Info, err = m.Rename(in.Name, in.NewName)
 		return err
+	})
+	handle("type", func(_ context.Context, in request, out *response) (err error) {
+		out.Info, err = m.Type(in.Name, in.Text)
+		return err
+	})
+	handle("submit", func(ctx context.Context, in request, out *response) (err error) {
+		out.Info, err = m.Submit(ctx, in.Name)
+		return err
+	})
+	// Clients from before the user had to confirm typed and submitted in one step.
+	handle("send", func(context.Context, request, *response) error {
+		return errors.New("This MCP server is older than the running app. Ask the user to reconnect it.")
 	})
 	handle("key", func(_ context.Context, in request, out *response) (err error) {
 		out.Info, err = m.Key(in.Name, in.Keys)
@@ -234,6 +259,23 @@ func (c *Client) CreateProject(ctx context.Context, name, path string) (session.
 	return r.Project, err
 }
 
+func (c *Client) Projects(ctx context.Context) ([]session.Project, error) {
+	r, err := c.call(ctx, "list-projects", request{})
+	return r.Projects, err
+}
+
+// UpdateProject changes the name, the folder, or both. An empty value is left as it is.
+func (c *Client) UpdateProject(ctx context.Context, name, newName, path string) (session.Project, error) {
+	r, err := c.call(ctx, "update-project", request{StartOptions: session.StartOptions{Name: name, Cwd: path}, NewName: newName})
+	return r.Project, err
+}
+
+// DeleteProject removes a project that has no terminals. Its folder is not touched.
+func (c *Client) DeleteProject(ctx context.Context, name string) error {
+	_, err := c.call(ctx, "delete-project", named(name))
+	return err
+}
+
 func (c *Client) Start(ctx context.Context, o session.StartOptions) (session.Info, error) {
 	r, err := c.call(ctx, "start", request{StartOptions: o})
 	return r.Info, err
@@ -246,10 +288,25 @@ func (c *Client) Resume(ctx context.Context, name string) (session.Info, error) 
 	return r.Info, err
 }
 
-func (c *Client) Send(ctx context.Context, name, text string) (session.Info, error) {
+// Rename changes the terminal part of a session's full name.
+func (c *Client) Rename(ctx context.Context, name, newName string) (session.Info, error) {
+	in := named(name)
+	in.NewName = newName
+	r, err := c.call(ctx, "rename", in)
+	return r.Info, err
+}
+
+// Type types text without submitting it.
+func (c *Client) Type(ctx context.Context, name, text string) (session.Info, error) {
 	in := named(name)
 	in.Text = text
-	r, err := c.call(ctx, "send", in)
+	r, err := c.call(ctx, "type", in)
+	return r.Info, err
+}
+
+// Submit asks the user to confirm pressing Enter.
+func (c *Client) Submit(ctx context.Context, name string) (session.Info, error) {
+	r, err := c.call(ctx, "submit", named(name))
 	return r.Info, err
 }
 

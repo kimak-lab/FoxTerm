@@ -290,6 +290,39 @@ func (h *harness) deny(tool string, args map[string]any) {
 	}
 }
 
+// answer confirms or declines sending as the user would, once the session asks for it.
+func (h *harness) answer(name string, ok bool) {
+	h.t.Helper()
+	h.eventually("confirmation of "+name, func() bool {
+		return slices.ContainsFunc(h.manager.List(), func(i session.Info) bool {
+			return i.Address() == name && i.Status == session.Confirm && h.manager.Confirm(i.ID, ok) == nil
+		})
+	})
+}
+
+// send types text and submits it, with the user's confirmation.
+func (h *harness) send(pattern, name, text string) {
+	h.t.Helper()
+	h.want(`not submitted`, "input_prompt", args{"name": name, "text": text})
+	type result struct {
+		text  string
+		isErr bool
+	}
+	done := make(chan result, 1)
+	go func() {
+		r, err := h.mcp.CallTool(h.t.Context(), &mcp.CallToolParams{Name: "send", Arguments: args{"name": name}})
+		if err != nil {
+			done <- result{err.Error(), true}
+			return
+		}
+		done <- result{r.Content[0].(*mcp.TextContent).Text, r.IsError}
+	}()
+	h.answer(name, true)
+	if r := <-done; r.isErr || !regexp.MustCompile("(?s)"+pattern).MatchString(r.text) {
+		h.t.Fatalf("send: does not match %q:\n%s", pattern, r.text)
+	}
+}
+
 func (h *harness) eventually(what string, ok func() bool) {
 	h.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
@@ -318,17 +351,22 @@ func TestConversation(t *testing.T) {
 	h.want(`session: shop/a\n.*status: idle.*nested="" child=1`, "start", args{"name": "a", "cwd": cwd})
 	h.deny("start", args{"name": "a", "cwd": cwd})
 
-	h.want(`status:`, "send", args{"name": "shop/a", "text": "hello; world;"})
+	h.send(`status:`, "shop/a", "hello; world;")
 	h.want(`status: idle.*echo: hello; world;`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.want(`status: idle`, "key", args{"name": "shop/a", "keys": []string{"Shift+Tab"}})
+	// The fake CLI reads the bytes of the key as part of the next line.
+	h.send(`status:`, "shop/a", "again")
+	h.want(`status: idle.*echo: [^\n]*\[Zagain`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 
-	h.want(`status:`, "send", args{"name": "shop/a", "text": "need permission"})
+	h.send(`status:`, "shop/a", "need permission")
 	h.want(`status: permission.*Bash rm x.*window`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 	h.eventually("dialog shown", func() bool {
 		text, _ := h.call("screen", args{"name": "shop/a", "history": 10})
 		return strings.Contains(text, "Allow rm x?")
 	})
 	h.deny("key", args{"name": "shop/a", "keys": []string{"Enter"}})
-	h.deny("send", args{"name": "shop/a", "text": "yes"})
+	h.deny("key", args{"name": "shop/a", "keys": []string{"Shift+Tab"}})
+	h.deny("input_prompt", args{"name": "shop/a", "text": "yes"})
 	h.want(`^shop/a\tpermission\t`, "list", nil)
 
 	// The user answers from the UI.
@@ -343,6 +381,58 @@ func TestConversation(t *testing.T) {
 	h.want(`No sessions`, "list", nil)
 }
 
+// Nothing is submitted over MCP until the user agrees.
+func TestSendNeedsConfirmation(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	id := h.manager.List()[0].ID
+	status := func() session.Status { return h.manager.List()[0].Status }
+	ask := func() {
+		t.Helper()
+		// The agent stops waiting, but the question stays open.
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		_, _ = h.client.Submit(ctx, "shop/a")
+		if status() != session.Confirm {
+			t.Fatal(status())
+		}
+	}
+
+	if h.manager.Confirm(id, true) == nil {
+		t.Fatal("confirmed without a question")
+	}
+	h.want(`status: idle\nThe text is not submitted`, "input_prompt", args{"name": "shop/a", "text": "one"})
+	h.deny("input_prompt", args{"name": "shop/a", "text": "two\nlines"})
+	h.deny("key", args{"name": "shop/a", "keys": []string{"Enter"}})
+	h.deny("send", args{"name": "shop/a", "text": "one"})
+
+	ask()
+	h.deny("input_prompt", args{"name": "shop/a", "text": "x"})
+	h.deny("key", args{"name": "shop/a", "keys": []string{"Escape"}})
+	h.deny("send", args{"name": "shop/a"})
+	h.want(`status: confirm.*has not confirmed`, "wait", args{"name": "shop/a", "timeout_seconds": 1})
+	h.answer("shop/a", false)
+	h.want(`status: idle\n.*declined to send`, "wait", args{"name": "shop/a", "timeout_seconds": 5})
+
+	// The declined text is still there. wait covers both the confirmation and the turn.
+	h.want(`status: idle`, "input_prompt", args{"name": "shop/a", "text": "two"})
+	ask()
+	go h.answer("shop/a", true)
+	h.want(`status: idle.*echo: onetwo$`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+
+	// Pressing Enter in the terminal counts as a confirmation and submits only once.
+	h.want(`status: idle`, "input_prompt", args{"name": "shop/a", "text": "three"})
+	ask()
+	if err := h.manager.Input(id, "\r"); err != nil {
+		t.Fatal(err)
+	}
+	h.want(`status: idle.*echo: three$`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	if h.manager.Confirm(id, true) == nil {
+		t.Fatal("confirmed twice")
+	}
+}
+
 func TestCodexConversation(t *testing.T) {
 	t.Parallel()
 	store := filepath.Join(t.TempDir(), "projects.json")
@@ -354,16 +444,16 @@ func TestCodexConversation(t *testing.T) {
 	h.want(`session: shop/a\n.*status: idle.*source=startup model=true child=1`, "start", args{"agent": "codex", "name": "a", "cwd": cwd, "model": "m"})
 	h.want(`^shop/a\tidle\t[^\t]*\tcodex$`, "list", nil)
 
-	h.want(`status:`, "send", args{"name": "shop/a", "text": "hello"})
+	h.send(`status:`, "shop/a", "hello")
 	h.want(`status: idle.*echo: hello`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
-	h.deny("send", args{"name": "shop/a", "text": "/permissions"})
+	h.deny("input_prompt", args{"name": "shop/a", "text": "/permissions"})
 	h.deny("key", args{"name": "shop/a", "keys": []string{"Left"}})
 
-	h.want(`status:`, "send", args{"name": "shop/a", "text": "need permission"})
+	h.send(`status:`, "shop/a", "need permission")
 	h.eventually("permission", func() bool { return h.manager.List()[0].Status == session.Permission })
 	h.want(`status: permission.*Bash rm x.*window`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 	h.deny("key", args{"name": "shop/a", "keys": []string{"Enter"}})
-	h.deny("send", args{"name": "shop/a", "text": "yes"})
+	h.deny("input_prompt", args{"name": "shop/a", "text": "yes"})
 	if err := h.manager.Input(h.manager.List()[0].ID, "\r"); err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +466,7 @@ func TestCodexConversation(t *testing.T) {
 	h = openHarness(t, store)
 	h.want(`^shop/a\tsaved\t`, "list", nil)
 	h.want(`status: idle.*source=resume model=false`, "resume", args{"name": "shop/a"})
-	h.want(`status:`, "send", args{"name": "shop/a", "text": "again"})
+	h.send(`status:`, "shop/a", "again")
 	h.want(`echo: again`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 	h.want(`codex resume cid`, "stop", args{"name": "shop/a"})
 }
@@ -386,7 +476,7 @@ func TestCodexWithoutHooks(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.want(`status: idle`, "start", args{"agent": "codex", "name": "a", "cwd": folder(t, "nohooks")})
-	h.want(`status: working`, "send", args{"name": "nohooks/a", "text": "hello"})
+	h.send(`status: working`, "nohooks/a", "hello")
 	h.want(`status: idle.*error: .*/hooks`, "wait", args{"name": "nohooks/a", "timeout_seconds": 10})
 	if h.manager.List()[0].Resumable {
 		t.Fatal("there is no conversation ID to resume")
@@ -441,7 +531,7 @@ func TestExitedProcess(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.want(`status: idle`, "start", args{"name": "c", "cwd": folder(t, "shop")})
-	h.call("send", args{"name": "shop/c", "text": "exit"})
+	h.send(`status`, "shop/c", "exit")
 	h.want(`status: ended.*FAKE`, "wait", args{"name": "shop/c", "timeout_seconds": 5})
 	h.want(`status: idle.*source=resume`, "resume", args{"name": "shop/c"})
 	h.want(`Session closed`, "stop", args{"name": "shop/c"})
@@ -456,10 +546,10 @@ func TestInvalidArguments(t *testing.T) {
 	h.deny("start", args{"name": "d", "cwd": t.TempDir(), "model": "--dangerously-skip-permissions"})
 	h.deny("screen", args{"name": "does-not/exist"})
 	h.deny("screen", args{"name": "no-project"})
-	h.deny("key", args{"name": "x/d", "keys": []string{"Shift+Tab"}})
+	h.deny("key", args{"name": "x/d", "keys": []string{"Ctrl+Z"}})
 }
 
-// Auto mode is for the UI only, even if the MCP schema is bypassed, and it survives reopening the session.
+// Starting in auto mode is for the UI only, even if the MCP schema is bypassed, and it survives reopening the session.
 func TestAutoModeIsOnlyForUI(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -477,7 +567,7 @@ func TestAutoModeIsOnlyForUI(t *testing.T) {
 	if _, err := h.manager.WaitReady(t.Context(), "shop/a"); err != nil {
 		t.Fatal(err)
 	}
-	h.want(`status: working`, "send", args{"name": "shop/a", "text": "exit"})
+	h.send(`status: working`, "shop/a", "exit")
 	h.want(`status: ended.*mode=auto`, "wait", args{"name": "shop/a", "timeout_seconds": 5})
 	h.want(`status: idle.*source=resume.*mode=auto`, "resume", args{"name": "shop/a"})
 }
@@ -557,8 +647,148 @@ func TestCreateProject(t *testing.T) {
 	}
 }
 
+func TestListProjects(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.want(`^No projects\.$`, "list_projects", nil)
+	shop, blog := folder(t, "shop"), folder(t, "blog")
+	h.want(`^project: shop\n`, "create_project", args{"path": shop})
+	h.want(`^session: blog/a\n`, "start", args{"name": "a", "cwd": blog})
+	h.want(`^shop\t`+regexp.QuoteMeta(shop)+`\nblog\t`+regexp.QuoteMeta(blog)+`$`, "list_projects", nil)
+}
+
+func TestUpdateProject(t *testing.T) {
+	t.Parallel()
+	store := filepath.Join(t.TempDir(), "projects.json")
+	h := openHarness(t, store)
+	shop, moved, blog := folder(t, "shop"), folder(t, "moved"), folder(t, "blog")
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": shop})
+	h.want(`^project: blog\n`, "create_project", args{"path": blog})
+
+	// A running session keeps running under its new full name.
+	h.want(`^project: store\npath: `+regexp.QuoteMeta(shop)+`$`, "update_project", args{"name": "shop", "new_name": "store"})
+	h.deny("input_prompt", args{"name": "shop/a", "text": "hello"})
+	h.send(`status:`, "store/a", "hello")
+	h.want(`status: idle.*echo: hello`, "wait", args{"name": "store/a", "timeout_seconds": 10})
+
+	h.want(`^project: store\npath: `+regexp.QuoteMeta(moved)+`$`, "update_project", args{"name": "store", "path": moved + "/"})
+	h.want(`^store/a\tidle\t`+regexp.QuoteMeta(shop)+`\t`, "list", nil)
+	h.want(`^session: store/b\n`, "start", args{"name": "b", "cwd": moved})
+	// The current values are not a conflict with the project itself.
+	h.want(`^project: store\n`, "update_project", args{"name": "store", "new_name": "store", "path": moved})
+
+	h.deny("update_project", args{"name": "store"})
+	h.deny("update_project", args{"name": "shop", "new_name": "other"})
+	h.deny("update_project", args{"name": "store", "new_name": "Bad Name"})
+	h.deny("update_project", args{"name": "store", "new_name": "blog"})
+	h.deny("update_project", args{"name": "store", "path": blog})
+	// One invalid value means that the other is not applied either.
+	h.deny("update_project", args{"name": "store", "new_name": "other", "path": filepath.Join(shop, "missing")})
+	h.deny("update_project", args{"name": "store", "new_name": "other", "path": "relative"})
+	h.deny("update_project", args{"name": "store", "new_name": "blog", "path": shop})
+	h.manager.Shutdown()
+
+	h = openHarness(t, store)
+	h.want(`^store\t`+regexp.QuoteMeta(moved)+`\nblog\t`+regexp.QuoteMeta(blog)+`$`, "list_projects", nil)
+	h.want(`^store/a\tsaved\t`, "list", nil)
+}
+
+func TestDeleteProject(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	shop := folder(t, "shop")
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": shop})
+	shell, err := h.manager.Start(session.StartOptions{ProjectID: h.manager.Projects()[0].ID, Kind: session.Shell})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.deny("delete_project", args{"name": "shop"})
+	h.want(`Session closed`, "stop", args{"name": "shop/a"})
+	// The shell belongs to the user, so it must survive.
+	if text, isErr := h.call("delete_project", args{"name": "shop"}); !isErr || !strings.Contains(text, "app window") {
+		t.Fatal(text)
+	}
+	if p := h.manager.Projects(); len(p) != 1 || len(p[0].Terminals) != 1 || p[0].Terminals[0].Status != session.Running {
+		t.Fatalf("%+v", p)
+	}
+	if err := h.manager.Remove(shell.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	h.want(`^Project removed`, "delete_project", args{"name": "shop"})
+	h.want(`^No projects`, "list_projects", nil)
+	h.deny("delete_project", args{"name": "shop"})
+	if _, err := os.Stat(shop); err != nil {
+		t.Fatal("the project folder was deleted too")
+	}
+}
+
+func TestRename(t *testing.T) {
+	t.Parallel()
+	store := filepath.Join(t.TempDir(), "projects.json")
+	h := openHarness(t, store)
+	cwd := folder(t, "shop")
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": cwd})
+	h.want(`status: idle`, "start", args{"name": "b", "cwd": cwd})
+	p := h.manager.Projects()[0]
+	if _, err := h.manager.Start(session.StartOptions{ProjectID: p.ID, Kind: session.Shell}); err != nil {
+		t.Fatal(err)
+	}
+	// "api" is left over from a closed terminal.
+	layout := []session.Row{
+		{Height: 70, Tiles: []session.Tile{{Name: "b", Width: 30}, {Name: "a", Width: 70}}},
+		{Height: 30, Tiles: []session.Tile{{Name: "api", Width: 50}, {Name: "shell", Width: 50}}},
+	}
+	if err := h.manager.SetLayout(p.ID, layout); err != nil {
+		t.Fatal(err)
+	}
+
+	h.send(`status: working`, "shop/a", "hello")
+	h.want(`^session: shop/api\nstatus: \w+$`, "rename", args{"name": "shop/a", "new_name": "api"})
+	h.want(`^session: shop/api\n.*status: idle.*echo: hello`, "wait", args{"name": "shop/api", "timeout_seconds": 10})
+	h.deny("screen", args{"name": "shop/a"})
+	h.want(`^session: shop/api\n`, "rename", args{"name": "shop/api", "new_name": "api"})
+	want := []session.Row{
+		{Height: 70, Tiles: []session.Tile{{Name: "b", Width: 30}, {Name: "api", Width: 70}}},
+		{Height: 30, Tiles: []session.Tile{{Name: "shell", Width: 50}}},
+	}
+	if got := h.manager.Projects()[0].Layout; !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v", got)
+	}
+	if layout[0].Tiles[1].Name != "a" {
+		t.Error("the old layout was changed in place")
+	}
+
+	h.deny("rename", args{"name": "shop/api"})
+	h.deny("rename", args{"name": "shop/api", "new_name": "b"})
+	h.deny("rename", args{"name": "shop/api", "new_name": "shell"})
+	h.deny("rename", args{"name": "shop/api", "new_name": "other/api"})
+	h.deny("rename", args{"name": "shop/missing", "new_name": "c"})
+	h.deny("rename", args{"name": "shop/shell", "new_name": "c"})
+	h.manager.Shutdown()
+
+	h = openHarness(t, store)
+	h.want(`^session: shop/web\nstatus: saved$`, "rename", args{"name": "shop/api", "new_name": "web"})
+	h.want(`^session: shop/web\n.*source=resume`, "resume", args{"name": "shop/web"})
+	h.want(`Session closed`, "stop", args{"name": "shop/web"})
+}
+
+func TestToolsNeedTheApp(t *testing.T) {
+	t.Parallel()
+	c := control.NewClient(filepath.Join(t.TempDir(), "s"))
+	h := &harness{t: t, client: c, mcp: connect(t, c, false)}
+	for tool, a := range map[string]args{
+		"list_projects": {}, "update_project": {"name": "shop", "new_name": "store"}, "delete_project": {"name": "shop"},
+		"rename": {"name": "shop/a", "new_name": "b"},
+	} {
+		if text, isErr := h.call(tool, a); !isErr || !strings.Contains(text, "not running") {
+			t.Errorf("%s: %s", tool, text)
+		}
+	}
+}
+
 // After an update, the MCP server can be newer than the app that is still running.
-func TestCreateProjectInOlderApp(t *testing.T) {
+func TestToolsInOlderApp(t *testing.T) {
 	t.Parallel()
 	dir, err := os.MkdirTemp("", "aci")
 	if err != nil {
@@ -571,9 +801,15 @@ func TestCreateProjectInOlderApp(t *testing.T) {
 	}
 	t.Cleanup(func() { l.Close() })
 	go http.Serve(l, http.NewServeMux())
-	_, err = control.NewClient(l.Addr().String()).CreateProject(t.Context(), "", dir)
-	if err == nil || !strings.Contains(err.Error(), "older version") {
-		t.Fatal(err)
+	c := control.NewClient(l.Addr().String())
+	_, create := c.CreateProject(t.Context(), "", dir)
+	_, list := c.Projects(t.Context())
+	_, update := c.UpdateProject(t.Context(), "shop", "store", "")
+	_, rename := c.Rename(t.Context(), "shop/a", "b")
+	for _, err := range []error{create, list, update, rename, c.DeleteProject(t.Context(), "shop")} {
+		if err == nil || !strings.Contains(err.Error(), "older version") {
+			t.Error(err)
+		}
 	}
 }
 
@@ -590,7 +826,7 @@ func TestShellIsOnlyForTheUser(t *testing.T) {
 	}
 	h.want(`No sessions`, "list", nil)
 	for tool, a := range map[string]args{
-		"send": {"text": "ls"}, "key": {"keys": []string{"Enter"}}, "screen": {}, "wait": {}, "stop": {}, "resume": {},
+		"input_prompt": {"text": "ls"}, "send": {}, "key": {"keys": []string{"Enter"}}, "screen": {}, "wait": {}, "stop": {}, "resume": {},
 	} {
 		a["name"] = "shop/shell"
 		h.deny(tool, a)
@@ -720,7 +956,7 @@ func TestTerminalsSurviveRestart(t *testing.T) {
 	h := openHarness(t, store)
 	cwd := folder(t, "shop")
 	h.want(`source=startup model=true`, "start", args{"name": "old", "cwd": cwd, "model": "sonnet", "permission_mode": "plan"})
-	h.want(`status`, "send", args{"name": "shop/old", "text": "hello"})
+	h.send(`status`, "shop/old", "hello")
 	h.want(`echo: hello`, "wait", args{"name": "shop/old", "timeout_seconds": 10})
 	h.want(`status: idle`, "start", args{"name": "empty", "cwd": cwd})
 	p := h.manager.Projects()[0]
@@ -758,7 +994,7 @@ func TestTerminalsSurviveRestart(t *testing.T) {
 			t.Error("a saved terminal can be attached")
 		}
 	}
-	h.deny("send", args{"name": "shop/old", "text": "hello"})
+	h.deny("input_prompt", args{"name": "shop/old", "text": "hello"})
 	h.want(`status: idle.*source=resume model=false`, "resume", args{"name": "shop/old"})
 	h.deny("resume", args{"name": "shop/old"})
 	h.want(`status: idle.*source=startup`, "resume", args{"name": "shop/empty"})

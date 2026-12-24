@@ -49,8 +49,9 @@ var agents = map[Kind]agent{
 		apply:        (*state).applyCodex,
 		title:        codexTitle,
 		checkCommand: checkCodexCommand,
-		// Left opens Codex's list of all sessions, including ones with other permissions.
-		blockedKeys: []string{"Left"},
+		// Left opens Codex's list of all sessions, including ones with other permissions. Tab can
+		// submit the prompt, which needs the user's confirmation.
+		blockedKeys: []string{"Left", "Tab"},
 		lost:        "No saved session found",
 		resume:      "codex resume",
 	},

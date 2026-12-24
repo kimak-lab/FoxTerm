@@ -50,6 +50,17 @@ export function fit(saved: readonly SavedRow[] | null | undefined, names: readon
 	return tidy(out);
 }
 
+/** Follows renamed terminals, given as old name to new name. Tiles of closed terminals make way for them. */
+export function rename(rows: readonly Row[], names: ReadonlyMap<string, string>): Row[] {
+	const taken = new Set(names.values());
+	return rows.map((r) => ({
+		...r,
+		tiles: r.tiles
+			.filter((t) => names.has(t.name) || !taken.has(t.name))
+			.map((t) => ({ ...t, name: names.get(t.name) ?? t.name }))
+	}));
+}
+
 /** Swaps two terminals without changing the sizes of their places. */
 export function swap(rows: readonly Row[], a: string, b: string): Row[] {
 	const out = copy(rows);

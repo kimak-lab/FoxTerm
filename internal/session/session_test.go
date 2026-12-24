@@ -83,28 +83,34 @@ func TestResumableConversation(t *testing.T) {
 }
 
 func TestGuard(t *testing.T) {
-	for _, text := range []string{"hello\nworld;", "/compact", "a ! b"} {
-		if err := checkSend(Claude, Idle, text); err != nil {
+	for _, text := range []string{"hello\nworld;", "/compact", "/", "a ! b"} {
+		if err := checkInput(Claude, Idle, text); err != nil {
 			t.Errorf("%q was rejected: %v", text, err)
 		}
 	}
-	for _, text := range []string{"", " ", "!ls", "  !ls", "/permissions", "/PERMIS", "/", "/config x", "a\x1b[201~b", "a\u009bb"} {
-		if checkSend(Claude, Idle, text) == nil {
+	for _, text := range []string{"", " ", "!ls", "  !ls", "/permissions", "/PERMIS", "/config x", "a\x1b[201~b", "a\u009bb"} {
+		if checkInput(Claude, Idle, text) == nil {
 			t.Errorf("%q should be rejected", text)
 		}
 	}
-	for _, s := range []Status{Starting, Working, Question, Permission, Ended, Saved} {
-		if checkSend(Claude, s, "hello") == nil {
+	for _, s := range []Status{Starting, Working, Question, Permission, Confirm, Ended, Saved} {
+		if checkInput(Claude, s, "hello") == nil || checkSubmit(s) == nil {
 			t.Errorf("send while %s should be rejected", s)
 		}
 	}
-	for _, s := range []Status{Starting, Permission, Ended, Saved} {
+	for _, s := range []Status{Starting, Permission, Confirm, Ended, Saved} {
 		if checkKey(Claude, s, "Enter") == nil || checkKey(Claude, s, "Escape") == nil {
 			t.Errorf("key while %s should be rejected", s)
 		}
 	}
-	if checkKey(Claude, Working, "Enter") == nil || checkKey(Claude, Working, "Escape") != nil || checkKey(Claude, Question, "Enter") != nil {
+	if checkKey(Claude, Working, "Enter") == nil || checkKey(Claude, Working, "Escape") != nil || checkKey(Claude, Question, "Enter") != nil || checkKey(Claude, Idle, "Enter") == nil {
 		t.Error("wrong key rules")
+	}
+	if k, ok := findKey("Shift+Tab"); !ok || k.normal != "\x1b[Z" {
+		t.Errorf("wrong Shift+Tab: %+v", k)
+	}
+	if checkKey(Claude, Idle, "Shift+Tab") != nil || checkKey(Claude, Working, "Shift+Tab") == nil || checkKey(Claude, Permission, "Shift+Tab") == nil {
+		t.Error("wrong Shift+Tab rules")
 	}
 }
 

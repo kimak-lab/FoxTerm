@@ -37,8 +37,8 @@ var (
 	PermissionModes = []string{"manual", "plan", "acceptEdits"}
 )
 
-// AutoMode leaves permission decisions to the CLI's own classifier. Only the user may choose it,
-// in the UI, because over MCP this mode would bypass the permission guards.
+// AutoMode leaves permission decisions to the CLI's own classifier. Only the user may open a
+// session in it, in the UI. Over MCP, the Shift+Tab key can still switch a running session to it.
 const AutoMode = "auto"
 
 const (
@@ -50,6 +50,8 @@ const (
 	sendTimeout = 3 * time.Second
 	keyDelay    = 200 * time.Millisecond
 	killTimeout = 3 * time.Second
+	// How long Submit waits for the user. MCP clients give up on calls that take much longer.
+	confirmTimeout = 50 * time.Second
 	// Output is collected briefly so that the UI is not flooded with small events.
 	flushDelay = 8 * time.Millisecond
 	// Codex shows Ready for a moment before it starts its MCP servers.
@@ -132,12 +134,25 @@ type Info struct {
 	Waiting     []string `json:"waiting"`
 	// Resumable means there is a conversation that can be continued.
 	Resumable bool `json:"resumable"`
+	// Declined means the user refused the last request to send.
+	Declined bool `json:"declined"`
 
 	events int
 }
 
 // Address is the terminal's full name in MCP.
 func (i Info) Address() string { return i.Project + "/" + i.Name }
+
+// submission is the progress of a request over MCP to press Enter.
+type submission int
+
+const (
+	noSubmission submission = iota
+	asking
+	// submitted lasts until the program reacts. Local slash commands never do, so it is limited.
+	submitted
+	declined
+)
 
 type session struct {
 	id      string
@@ -157,8 +172,9 @@ type session struct {
 	state state
 	dead  bool
 	// shown is the last status read from the terminal title.
-	shown   Status
-	changed chan struct{}
+	shown      Status
+	submission submission
+	changed    chan struct{}
 }
 
 type Manager struct {
@@ -218,6 +234,16 @@ func (m *Manager) infoLocked(s *session) Info {
 		ID: s.id, ProjectID: s.project.id, Project: s.project.name, Kind: s.spec.Kind, Name: s.spec.Name, Cwd: s.spec.Cwd,
 		Status: s.state.status(), SessionID: s.state.sessionID, Resumable: s.state.conversation != "",
 		LastMessage: s.state.lastMessage, Error: s.state.err, Waiting: s.state.waiting(), events: s.state.events,
+	}
+	if i.Status == Idle {
+		switch s.submission {
+		case asking:
+			i.Status = Confirm
+		case submitted:
+			i.Status = Working
+		case declined:
+			i.Declined = true
+		}
 	}
 	if s.dead {
 		i.Status, i.Waiting = Ended, []string{}
@@ -329,13 +355,10 @@ func (m *Manager) createLocked(o StartOptions) (*session, error) {
 		p = &project{id: rand.Text(), name: m.projectNameLocked(o.Cwd), path: filepath.Clean(o.Cwd)}
 	}
 
-	taken := func(name string) bool {
-		return slices.ContainsFunc(m.sessions, func(s *session) bool { return s.project == p && s.spec.Name == name })
-	}
 	if o.Name == "" {
-		o.Name = freeName(string(o.Kind), taken)
-	} else if taken(o.Name) {
-		return nil, fmt.Errorf("Terminal %q already exists in project %q.", o.Name, p.name)
+		o.Name = freeName(string(o.Kind), func(name string) bool { return m.terminalLocked(p, name) != nil })
+	} else if m.terminalLocked(p, o.Name) != nil {
+		return nil, errTerminalExists(o.Name, p)
 	}
 
 	t := spec{Kind: o.Kind, Name: o.Name, Cwd: o.Cwd}
@@ -351,6 +374,46 @@ func (m *Manager) createLocked(o StartOptions) (*session, error) {
 	}
 	m.sessions = append(m.sessions, s)
 	return s, nil
+}
+
+func (m *Manager) terminalLocked(p *project, name string) *session {
+	if i := slices.IndexFunc(m.sessions, func(s *session) bool { return s.project == p && s.spec.Name == name }); i >= 0 {
+		return m.sessions[i]
+	}
+	return nil
+}
+
+func errTerminalExists(name string, p *project) error {
+	return fmt.Errorf("Terminal %q already exists in project %q.", name, p.name)
+}
+
+// Rename changes the name of a session within its project, on behalf of MCP. It keeps running and
+// keeps its place on screen.
+func (m *Manager) Rename(address, name string) (Info, error) {
+	if !nameRE.MatchString(name) {
+		return Info{}, errName
+	}
+	s, err := m.byName(address)
+	if err != nil {
+		return Info{}, err
+	}
+	m.mu.Lock()
+	if !slices.Contains(m.sessions, s) {
+		m.mu.Unlock()
+		return Info{}, errors.New("The terminal has already been opened or closed.")
+	}
+	if other := m.terminalLocked(s.project, name); other != nil && other != s {
+		m.mu.Unlock()
+		return Info{}, errTerminalExists(name, s.project)
+	}
+	if s.spec.Name != name {
+		s.project.layout = renameTile(s.project.layout, s.spec.Name, name)
+		s.spec.Name = name
+	}
+	info := m.infoLocked(s)
+	m.mu.Unlock()
+	m.changed()
+	return info, nil
 }
 
 // Open restarts a saved or ended terminal. An AI CLI continues its last conversation;
@@ -640,7 +703,10 @@ func (m *Manager) title(s *session, next Status) {
 			})
 		})
 	default:
-		m.update(s, func() { s.state.show(next) })
+		m.update(s, func() {
+			s.state.show(next)
+			s.reactedLocked()
+		})
 	}
 }
 
@@ -651,35 +717,103 @@ func (m *Manager) Hook(id string, e Event) error {
 		return err
 	}
 	if a, ok := agents[s.spec.Kind]; ok {
-		m.update(s, func() { a.apply(&s.state, e) })
+		m.update(s, func() {
+			a.apply(&s.state, e)
+			s.reactedLocked()
+		})
 	}
 	return nil
 }
 
-// Send types text and then Enter on behalf of MCP.
-func (m *Manager) Send(ctx context.Context, name, text string) (Info, error) {
+// reactedLocked ends a submission once the program reacts to it, or moves on without it.
+func (s *session) reactedLocked() {
+	if s.submission == submitted || s.state.status() != Idle {
+		s.submission = noSubmission
+	}
+}
+
+// Type types text without Enter on behalf of MCP.
+func (m *Manager) Type(name, text string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
 		return Info{}, err
 	}
 	s.sending.Lock()
 	defer s.sending.Unlock()
-	if err := checkSend(s.spec.Kind, m.info(s).Status, text); err != nil {
+	if err := checkInput(s.spec.Kind, m.info(s).Status, text); err != nil {
 		return Info{}, err
 	}
 	text = strings.TrimSpace(text)
 	if s.term.mode(2004) {
 		text = "\x1b[200~" + text + "\x1b[201~"
+	} else if strings.Contains(text, "\n") {
+		return Info{}, errors.New("The session does not accept text with several lines right now, because each line could be submitted.")
 	}
 	s.input.push([]byte(text))
 	time.Sleep(pasteDelay)
+	return m.info(s), nil
+}
 
-	now := m.info(s)
-	if now.Status != Idle {
-		return Info{}, fmt.Errorf("The status changed to %s. The text was typed but not submitted.", now.Status)
+// Submit asks the user to confirm on behalf of MCP, and Confirm then presses Enter. If the user takes
+// too long, the question stays open.
+func (m *Manager) Submit(ctx context.Context, name string) (Info, error) {
+	s, err := m.byName(name)
+	if err != nil {
+		return Info{}, err
 	}
-	s.input.push([]byte("\r"))
-	return m.until(ctx, s, sendTimeout, func(i Info) bool { return i.events > now.events }), nil
+	// Not held while waiting, so that other input is rejected instead of blocked.
+	s.sending.Lock()
+	if err := checkSubmit(m.info(s).Status); err != nil {
+		s.sending.Unlock()
+		return Info{}, err
+	}
+	m.update(s, func() { s.submission = asking })
+	s.sending.Unlock()
+	return m.until(ctx, s, confirmTimeout, func(i Info) bool { return i.Status != Confirm }), nil
+}
+
+// Confirm answers Submit. It is only available from the UI.
+func (m *Manager) Confirm(id string, ok bool) error {
+	s, err := m.running(id)
+	if err != nil {
+		return err
+	}
+	next := declined
+	if ok {
+		next = submitted
+	}
+	if !m.answer(s, next) {
+		return errors.New("There is nothing to confirm anymore.")
+	}
+	if ok {
+		s.input.push([]byte("\r"))
+	}
+	return nil
+}
+
+// answer closes the question of Submit. It returns false if none is open.
+func (m *Manager) answer(s *session, next submission) bool {
+	m.mu.Lock()
+	open := m.infoLocked(s).Status == Confirm
+	events := s.state.events
+	if open {
+		s.submission = next
+	}
+	m.mu.Unlock()
+	if !open {
+		return false
+	}
+	m.update(s, func() {})
+	if next == submitted {
+		time.AfterFunc(sendTimeout, func() {
+			m.update(s, func() {
+				if s.submission == submitted && s.state.events == events {
+					s.submission = noSubmission
+				}
+			})
+		})
+	}
+	return true
 }
 
 // Key presses keys in order on behalf of MCP.
@@ -708,13 +842,14 @@ func (m *Manager) Key(name string, names []string) (Info, error) {
 	return m.info(s), nil
 }
 
-// Wait blocks until the session finishes working, asks a question, or needs permission.
+// Wait blocks until the session finishes working, asks a question, or needs permission. It also waits
+// for the user to answer Submit.
 func (m *Manager) Wait(ctx context.Context, name string, timeout time.Duration) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
 		return Info{}, err
 	}
-	return m.until(ctx, s, timeout, func(i Info) bool { return i.Status != Working && i.Status != Starting }), nil
+	return m.until(ctx, s, timeout, func(i Info) bool { return i.Status != Working && i.Status != Starting && i.Status != Confirm }), nil
 }
 
 // WaitReady waits until the session is ready to accept a prompt after Start.
@@ -780,6 +915,10 @@ func (m *Manager) Input(id, data string) error {
 	s, err := m.running(id)
 	if err != nil {
 		return err
+	}
+	// Pressing Enter in the terminal answers the question of Submit too.
+	if data == "\r" {
+		m.answer(s, submitted)
 	}
 	s.input.push([]byte(data))
 	return nil

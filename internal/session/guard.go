@@ -25,6 +25,8 @@ var keys = []keySeq{
 	{name: "Right", normal: "\x1b[C", app: "\x1bOC"},
 	{name: "Left", normal: "\x1b[D", app: "\x1bOD"},
 	{name: "Tab", normal: "\t"},
+	// Cycles the permission mode, including to auto.
+	{name: "Shift+Tab", normal: "\x1b[Z"},
 	{name: "Space", normal: " "},
 	{name: "Backspace", normal: "\x7f"},
 	{name: "PageUp", normal: "\x1b[5~"},
@@ -58,6 +60,8 @@ func needsHuman(s Status) error {
 	switch s {
 	case Permission:
 		return errors.New("The session is waiting for a permission decision. Only the user may answer it.")
+	case Confirm:
+		return errors.New("The session is waiting for the user to confirm sending. Only the user may answer it. Call wait.")
 	case Starting:
 		return errors.New("The session is not ready, possibly waiting on a folder trust or login dialog. Only the user may answer it.")
 	case Ended, Saved:
@@ -66,7 +70,8 @@ func needsHuman(s Status) error {
 	return nil
 }
 
-func checkSend(k Kind, s Status, text string) error {
+// checkSubmit decides whether the user may be asked to confirm pressing Enter.
+func checkSubmit(s Status) error {
 	if err := needsHuman(s); err != nil {
 		return err
 	}
@@ -75,6 +80,13 @@ func checkSend(k Kind, s Status, text string) error {
 		return errors.New("The session is still working. Call wait first, or key Escape to interrupt it.")
 	case Question:
 		return errors.New("The session is showing a multiple-choice question. Answer it with the key tool.")
+	}
+	return nil
+}
+
+func checkInput(k Kind, s Status, text string) error {
+	if err := checkSubmit(s); err != nil {
+		return err
 	}
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
@@ -89,7 +101,8 @@ func checkSend(k Kind, s Status, text string) error {
 		return errors.New("The ! prefix runs a shell command without a permission dialog, so it is not allowed.")
 	}
 	word := strings.ToLower(strings.Fields(trimmed)[0])
-	if strings.HasPrefix(word, "/") {
+	// A slash alone opens the list of commands. The user sees which one is chosen before confirming.
+	if strings.HasPrefix(word, "/") && trimmed != "/" {
 		return agents[k].checkCommand(word)
 	}
 	return nil
@@ -101,6 +114,9 @@ func checkKey(k Kind, s Status, key string) error {
 	}
 	if slices.Contains(agents[k].blockedKeys, key) {
 		return fmt.Errorf("Only the user may press %s in %s.", key, agents[k].label)
+	}
+	if s == Idle && key == "Enter" {
+		return errors.New("Enter can submit a prompt, so the user has to confirm it. Use the send tool.")
 	}
 	if s == Working && key != "Escape" && key != "Ctrl+C" {
 		return errors.New("While the session is working only Escape and Ctrl+C are allowed, because a permission dialog can appear at any time.")

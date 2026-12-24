@@ -77,7 +77,7 @@ func runApp() error {
 	updates := &UpdateService{enabled: func() bool { return prefs.get().CheckUpdates }}
 	app = application.New(application.Options{
 		Name:        title,
-		Description: "Interactive AI CLI sessions",
+		Description: "Control your AI CLIs from one window",
 		Icon:        icon,
 		Services: []application.Service{
 			application.NewService(&SessionService{manager: manager}),
@@ -146,7 +146,7 @@ func runApp() error {
 func windowTitle(list []session.Info) string {
 	n := 0
 	for _, s := range list {
-		if s.Status == session.Permission || s.Status == session.Question {
+		if s.Status == session.Permission || s.Status == session.Question || s.Status == session.Confirm {
 			n++
 		}
 	}

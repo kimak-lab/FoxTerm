@@ -15,7 +15,9 @@ const (
 	Working    Status = "working"
 	Question   Status = "question"
 	Permission Status = "permission"
-	Ended      Status = "ended"
+	// Confirm means an agent asked to press Enter over MCP, and the user has not answered yet.
+	Confirm Status = "confirm"
+	Ended   Status = "ended"
 	// Running is an open shell. Shells have no hooks, so whether one is busy is unknown.
 	Running Status = "running"
 	// Saved is a terminal from an earlier run that has not been reopened yet.

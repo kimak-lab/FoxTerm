@@ -4,7 +4,7 @@
 
 # FoxTerm
 
-**All your Claude Code and Codex sessions in one window, grouped by project.**
+**Control your AI CLIs from one window: Claude Code and Codex sessions, side by side and grouped by project.**
 
 [![Build](https://github.com/kimak-lab/FoxTerm/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/kimak-lab/FoxTerm/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/kimak-lab/FoxTerm)](https://github.com/kimak-lab/FoxTerm/releases/latest)
@@ -100,7 +100,7 @@ The first time you open Codex, it shows "Hooks need review" for the three hooks 
 |---|---|
 | `manual` | A read-only sandbox. Asks before going beyond it |
 | `acceptEdits` | A sandbox that can write in the working folder. Asks before going beyond it |
-| `auto` | Requests reviewed by Codex itself. Only in the app window |
+| `auto` | Requests reviewed by Codex itself. Can only be chosen in the app window |
 
 Unlike Claude Code, Codex runs commands inside its sandbox without asking in every mode. These modes replace the approval and sandbox settings in your Codex configuration.
 
@@ -109,27 +109,35 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in eve
 | Tool | Purpose |
 |---|---|
 | `create_project` | Adds the existing folder `path` as an empty project, with an optional `name`. The agent asks you for the path if you have not given it |
+| `list_projects` | Lists the projects and their folders, including projects without sessions |
+| `update_project` | Changes the name of a project with `new_name`, its folder with `path`, or both. Sessions keep running in the working folder they have, but their full names follow the new project name |
+| `delete_project` | Removes a project that has no terminals, without touching its folder |
 | `start` | Opens a session in `cwd`, with an `agent` (`claude` or `codex`), a `model`, and a `permission_mode` (`manual`, `acceptEdits`, or, for Claude only, `plan`) |
 | `resume` | Reopens a `saved` or `ended` session and continues its conversation |
-| `send` | Types a prompt or slash command, then presses Enter; only while `idle` |
-| `key` | Presses keys, such as `Down`, `Enter`, `Escape` |
+| `rename` | Gives a session a `new_name` within its project. It keeps running and keeps its place on screen |
+| `input_prompt` | Types a prompt or slash command without submitting it; only while `idle` |
+| `send` | Asks you to confirm in the app window, then presses Enter; only while `idle` |
+| `key` | Presses keys, such as `Up`, `Down`, `Escape`, or `Shift+Tab` to switch the permission mode |
 | `wait` | Waits until the session finishes or needs something, then returns the last answer |
 | `screen` | Reads the screen and scrollback |
 | `list`, `stop` | List and close sessions |
 
 Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none. Use `create_project` to choose the project name yourself, or to make a subfolder of a project its own project.
 
-The status is not derived from the screen text. For Claude Code it comes from hooks installed per session through `--settings`. For Codex it comes from the terminal title, which is set to show only the run state, and hooks supply the rest. The statuses are `starting`, `idle`, `working`, `question`, `permission`, `ended`, plus `saved` for sessions that have not been reopened yet. Your own hooks and settings still apply.
+The status is not derived from the screen text. For Claude Code it comes from hooks installed per session through `--settings`. For Codex it comes from the terminal title, which is set to show only the run state, and hooks supply the rest. The statuses are `starting`, `idle`, `working`, `question`, `permission`, `confirm`, `ended`, plus `saved` for sessions that have not been reopened yet. Your own hooks and settings still apply.
 
 ## Limitations
 
 - Permission, plan approval, and folder trust dialogs can only be answered in the app window. All MCP input is rejected while such a dialog is open.
+- Nothing that an agent types is submitted until you choose **Send** above the terminal, or press Enter in it yourself. If you choose **Don't send**, the text stays typed. The `key` tool can press Enter only in a multiple-choice question of Claude Code.
 - In Claude Code, the status stays `permission` after a permission is granted until the tool finishes running.
 - Codex questions are shown as `permission` too, so only the user can answer them.
 - The Codex status depends on the format of its terminal title. If a new version changes it, sessions stay `starting` and MCP input is rejected. Tested with Codex 0.180.0.
-- The `auto` permission mode, which leaves approvals to the CLI's own classifier, can only be chosen in the app window. An `auto` session created by the user can still be used and resumed over MCP.
+- The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be chosen with `start`. An agent can still switch a session to it with `Shift+Tab`, without asking you. An `auto` session created by the user can be used and resumed over MCP.
+- A mode chosen with `Shift+Tab` is not saved: a session that is reopened starts in the mode it was created with.
 - Shells are not visible over MCP, because typing in a shell would bypass permission dialogs.
-- The `!` prefix, Shift+Tab, and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
+- A project that still has terminals, including shells, cannot be removed over MCP. Remove it in the app window, or close its terminals first.
+- The `!` prefix and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
 - Inside a session, this MCP server offers no tools, so that sessions cannot spawn sessions endlessly.
 

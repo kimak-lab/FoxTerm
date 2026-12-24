@@ -85,16 +85,16 @@ func TestCodexCommand(t *testing.T) {
 
 func TestCodexGuard(t *testing.T) {
 	for _, text := range []string{"hello", "/compact", "/review the diff", "/home/me is full"} {
-		if err := checkSend(Codex, Idle, text); err != nil {
+		if err := checkInput(Codex, Idle, text); err != nil {
 			t.Errorf("%q was rejected: %v", text, err)
 		}
 	}
-	for _, text := range []string{"!ls", "/", "/permissions", "/approve", "/hooks", "/PRESETS", "/comp", "/something-new"} {
-		if checkSend(Codex, Idle, text) == nil {
+	for _, text := range []string{"!ls", "/permissions", "/approve", "/hooks", "/PRESETS", "/comp", "/something-new"} {
+		if checkInput(Codex, Idle, text) == nil {
 			t.Errorf("%q should be rejected", text)
 		}
 	}
-	if checkKey(Codex, Idle, "Left") == nil || checkKey(Codex, Idle, "Down") != nil || checkKey(Codex, Permission, "Enter") == nil {
+	if checkKey(Codex, Idle, "Left") == nil || checkKey(Codex, Idle, "Tab") == nil || checkKey(Codex, Idle, "Down") != nil || checkKey(Codex, Permission, "Enter") == nil {
 		t.Error("wrong key rules")
 	}
 }

@@ -2,7 +2,7 @@ import { Events } from '@wailsio/runtime';
 import { SvelteMap } from 'svelte/reactivity';
 import { SessionService } from '../../bindings/foxterm';
 import { Kind, Status, type Info, type Project, type StartOptions } from '../../bindings/foxterm/internal/session';
-import { fit, type Row } from '#lib/layout.ts';
+import { fit, rename, type Row } from '#lib/layout.ts';
 
 export { Kind, Status, type Info, type Project };
 
@@ -13,12 +13,13 @@ export const statusLabel: Record<Status, string> = {
 	[Status.Working]: 'Working',
 	[Status.Question]: 'Asking',
 	[Status.Permission]: 'Needs permission',
+	[Status.Confirm]: 'Confirm sending',
 	[Status.Ended]: 'Ended',
 	[Status.Running]: 'Shell',
 	[Status.Saved]: 'Saved'
 };
 
-export const needsYou = (t: Info) => t.status === Status.Permission || t.status === Status.Question;
+export const needsYou = (t: Info) => t.status === Status.Permission || t.status === Status.Question || t.status === Status.Confirm;
 
 export function statusColor(t: Info) {
 	if (needsYou(t)) return 'text-amber-600 dark:text-amber-400';
@@ -78,12 +79,32 @@ class Projects {
 		let fresh = false;
 		const off = Events.On('projects', (e) => {
 			fresh = true;
-			this.list = e.data ?? [];
+			this.#update(e.data ?? []);
 		});
 		void SessionService.Projects().then((list) => {
 			if (!fresh) this.list = list ?? [];
 		});
 		return off;
+	}
+
+	/** Takes over a new list. This window refers to terminals by name, so it has to follow renames. */
+	#update(list: Project[]) {
+		const before = new Map(this.list.flatMap((p) => (p.terminals ?? []).map((t) => [t.id, t.name] as const)));
+		for (const p of list) {
+			const names = new Map<string, string>();
+			for (const t of p.terminals ?? []) {
+				const old = before.get(t.id);
+				if (old && old !== t.name) names.set(old, t.name);
+			}
+			if (!names.size) continue;
+			const rows = this.#layouts.get(p.id);
+			if (rows) this.#layouts.set(p.id, rename(rows, names));
+			if (p.id === this.project?.id) {
+				this.#name = names.get(this.#name ?? '') ?? this.#name;
+				this.#maximized = names.get(this.#maximized ?? '') ?? this.#maximized;
+			}
+		}
+		this.list = list;
 	}
 
 	show(projectId: string) {
@@ -122,7 +143,8 @@ class Projects {
 		clearTimeout(this.#saves.get(id));
 		this.#saves.set(
 			id,
-			setTimeout(() => void SessionService.SetLayout(id, rows).catch(() => {}), SAVE_DELAY)
+			// Read again when saving, because a terminal can be renamed in the meantime.
+			setTimeout(() => void SessionService.SetLayout(id, this.#layouts.get(id) ?? rows).catch(() => {}), SAVE_DELAY)
 		);
 	}
 }

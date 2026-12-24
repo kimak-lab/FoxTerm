@@ -41,7 +41,7 @@ add_to_menu() {
 [Desktop Entry]
 Type=Application
 Name=FoxTerm
-Comment=Interactive Claude Code sessions
+Comment=Control your AI CLIs from one window
 Exec="$command"
 Icon=foxterm
 Terminal=false

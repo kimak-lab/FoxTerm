@@ -4,7 +4,7 @@ version: '3'
 info:
   productName: "FoxTerm"
   productIdentifier: "io.github.kimak_lab.foxterm"
-  description: "Interactive Claude Code sessions"
+  description: "Control your AI CLIs from one window"
 
 dev_mode:
   root_path: .

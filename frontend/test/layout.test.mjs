@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fit, move, neighbour, swap } from '../src/lib/layout.ts';
+import { fit, move, neighbour, rename, swap } from '../src/lib/layout.ts';
 
 const names = (rows) => rows.map((r) => r.tiles.map((t) => t.name).join(' ')).join(' | ');
 const sizes = (rows) => rows.map((r) => [Math.round(r.height), ...r.tiles.map((t) => Math.round(t.width))]);
@@ -9,6 +9,17 @@ test('new terminals fill two columns', () => {
 	assert.equal(names(fit(null, [])), '');
 	assert.equal(names(fit(null, ['a', 'b', 'c'])), 'a b | c');
 	assert.deepEqual(sizes(fit(null, ['a', 'b', 'c'])), [[50, 50, 50], [50, 100]]);
+});
+
+test('renamed terminals keep their place', () => {
+	const rows = [
+		{ height: 70, tiles: [{ name: 'a', width: 30 }, { name: 'b', width: 70 }] },
+		{ height: 30, tiles: [{ name: 'closed', width: 50 }, { name: 'c', width: 50 }] }
+	];
+	assert.equal(names(rename(rows, new Map([['a', 'b'], ['b', 'a']]))), 'b a | closed c');
+	assert.equal(names(rename(rows, new Map([['a', 'closed']]))), 'closed b | c');
+	assert.deepEqual(sizes(rename(rows, new Map([['a', 'x']]))), [[70, 30, 70], [30, 50, 50]]);
+	assert.equal(names(rows), 'a b | closed c');
 });
 
 test('a saved layout is fitted to the terminals that exist', () => {

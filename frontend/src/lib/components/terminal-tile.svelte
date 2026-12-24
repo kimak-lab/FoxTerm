@@ -28,6 +28,7 @@
 
 	let error = $state('');
 	let opening = $state(false);
+	let confirming = $state(false);
 
 	// Read separately, so that a status change does not remount the terminal.
 	const id = $derived(t.id);
@@ -53,6 +54,20 @@
 			error = errorText(e);
 		} finally {
 			opening = false;
+		}
+	}
+
+	/** Answers an agent that asks to press Enter. */
+	async function confirm(ok: boolean) {
+		confirming = true;
+		error = '';
+		try {
+			await SessionService.Confirm(t.id, ok);
+			focusTerminal(t.id);
+		} catch (e) {
+			error = errorText(e);
+		} finally {
+			confirming = false;
 		}
 	}
 
@@ -119,7 +134,13 @@
 	{#if error || t.error}
 		<p class="text-destructive bg-destructive/10 border-b px-3 py-1.5 text-xs wrap-anywhere" role="alert">{error || t.error}</p>
 	{/if}
-	{#if needsYou(t)}
+	{#if t.status === Status.Confirm}
+		<div class="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-3 py-1.5 text-xs" role="status">
+			<p class="min-w-0 flex-1">An agent wants to press Enter here. Check what is typed or selected in the terminal.</p>
+			<Button variant="outline" size="xs" disabled={confirming} onclick={() => confirm(false)}>Don't send</Button>
+			<Button size="xs" disabled={confirming} onclick={() => confirm(true)}>Send</Button>
+		</div>
+	{:else if needsYou(t)}
 		<p class="border-b bg-amber-500/10 px-3 py-1.5 text-xs wrap-anywhere" role="status">
 			{agentLabel(t)} {t.status === Status.Permission && t.waiting?.length ? 'is waiting for your permission' : 'is waiting for your answer'}{#if t.status === Status.Permission && t.waiting?.length}:
 				<code class="font-mono">{t.waiting.join(' · ')}</code>{/if}

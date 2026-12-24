@@ -45,6 +45,9 @@ func (s *SessionService) Detach(id string) { s.manager.Detach(id) }
 // Input forwards what the user types to the session's terminal.
 func (s *SessionService) Input(id, data string) error { return s.manager.Input(id, data) }
 
+// Confirm answers an agent that asks to press Enter in the session.
+func (s *SessionService) Confirm(id string, ok bool) error { return s.manager.Confirm(id, ok) }
+
 func (s *SessionService) Resize(id string, cols, rows int) error {
 	return s.manager.Resize(id, cols, rows)
 }
