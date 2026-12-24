@@ -4,20 +4,25 @@
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import XIcon from '@lucide/svelte/icons/x';
 	import { SessionService } from '../../bindings/ai-cli-interactive';
 	import Confirm, { type Question } from '#lib/components/confirm.svelte';
 	import NewProject from '#lib/components/new-project.svelte';
 	import NewTerminal from '#lib/components/new-terminal.svelte';
 	import ProjectSidebar from '#lib/components/project-sidebar.svelte';
+	import SettingsPage from '#lib/components/settings-page.svelte';
 	import TerminalGrid from '#lib/components/terminal-grid.svelte';
 	import UpdateDialog from '#lib/components/update-dialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { agentLabel, agents, errorText, Kind, projects, Status, type Info, type Project } from '#lib/projects.svelte.ts';
+	import { settings } from '#lib/settings.svelte.ts';
+	import { restyleTerminals } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import type { Update } from '../../bindings/ai-cli-interactive';
 
+	let settingsOpen = $state(false);
 	let creatingProject = $state(false);
 	let creatingIn = $state.raw<Project>();
 	let question = $state.raw<Question>();
@@ -29,6 +34,20 @@
 
 	$effect(() => projects.connect());
 	$effect(() => updates.connect());
+	$effect(() => settings.connect());
+	$effect(() => restyleTerminals());
+
+	function newProject() {
+		settingsOpen = false;
+		creatingProject = true;
+	}
+
+	function newTerminal(p: Project) {
+		settingsOpen = false;
+		creatingIn = p;
+	}
+
+	const update = () => (updating = updates.available ?? undefined);
 
 	async function openAll() {
 		error = '';
@@ -59,11 +78,14 @@
 </script>
 
 <Sidebar.Provider class="h-svh">
-	<ProjectSidebar onnewproject={() => (creatingProject = true)} onnewterminal={(p) => (creatingIn = p)} onupdate={() => (updating = updates.available ?? undefined)} />
+	<ProjectSidebar bind:settingsOpen onnewproject={newProject} onnewterminal={newTerminal} onupdate={update} />
 	<Sidebar.Inset class="min-h-0 min-w-0">
 		<header class="flex h-11 shrink-0 items-center gap-2 border-b px-2">
 			<Sidebar.Trigger />
-			{#if project}
+			{#if settingsOpen}
+				<h2 class="flex-1 text-sm font-medium">Settings</h2>
+				<Button variant="ghost" size="icon-sm" aria-label="Close settings" title="Close settings" onclick={() => (settingsOpen = false)}><XIcon /></Button>
+			{:else if project}
 				<h2 class="text-sm font-medium whitespace-nowrap">{project.name}</h2>
 				<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path}</span>
 				{#if saved.length > 1}
@@ -78,9 +100,11 @@
 				</Button>
 			{/if}
 		</header>
-		{#if error}<p class="text-destructive bg-destructive/10 border-b px-3 py-1.5 text-xs" role="alert">{error}</p>{/if}
+		{#if error && !settingsOpen}<p class="text-destructive bg-destructive/10 border-b px-3 py-1.5 text-xs" role="alert">{error}</p>{/if}
 		<div class="min-h-0 flex-1">
-			{#if projects.terminals.length}
+			{#if settingsOpen}
+				<SettingsPage onupdate={update} />
+			{:else if projects.terminals.length}
 				<TerminalGrid onclose={askClose} />
 			{:else}
 				<Empty.Root class="h-full">

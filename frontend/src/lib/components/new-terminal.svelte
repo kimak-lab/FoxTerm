@@ -1,36 +1,30 @@
 <script lang="ts">
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
+	import Picker from '#lib/components/picker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { agents, errorText, Kind, projects, type Project } from '#lib/projects.svelte.ts';
+	import { agents, errorText, Kind, permissionModes, projects, type Project } from '#lib/projects.svelte.ts';
+	import { models } from '#lib/catalog.svelte.ts';
+	import { settings } from '#lib/settings.svelte.ts';
 	import { focusTerminal } from '#lib/terminal.ts';
 
-	const permissionModes: Partial<Record<string, { value: string; label: string }[]>> = {
-		[Kind.Claude]: [
-			{ value: 'manual', label: 'Always ask' },
-			{ value: 'acceptEdits', label: 'Accept file edits automatically' },
-			{ value: 'plan', label: 'Plan only' },
-			{ value: 'auto', label: 'Auto, checked by a classifier' }
-		],
-		// Codex runs commands inside its sandbox without asking.
-		[Kind.Codex]: [
-			{ value: 'manual', label: 'Read only, ask for the rest' },
-			{ value: 'acceptEdits', label: 'Edit and run in this folder, ask for the rest' },
-			{ value: 'auto', label: 'Auto, checked by a classifier' }
-		]
+	/** What the settings say a new terminal starts with. */
+	const defaults = (kind: string) => {
+		const { claude, codex } = settings.current;
+		return kind === Kind.Codex ? codex : claude;
 	};
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
-	let kind = $state<string>(Kind.Claude);
+	let kind = $state<string>(settings.current.kind);
 	let name = $state('');
-	let model = $state('');
-	let permissionMode = $state('manual');
+	let model = $state(defaults(settings.current.kind).model);
+	let permissionMode = $state(defaults(settings.current.kind).permissionMode);
 	const modes = $derived(permissionModes[kind]);
 	let error = $state('');
 	let busy = $state(false);
@@ -39,8 +33,7 @@
 		if (!v) return;
 		kind = v;
 		// Models and modes differ per CLI.
-		model = '';
-		permissionMode = 'manual';
+		({ model, permissionMode } = defaults(v));
 	}
 
 	async function submit(e: SubmitEvent) {
@@ -48,7 +41,7 @@
 		busy = true;
 		error = '';
 		try {
-			const t = await projects.start({ projectId: project.id, kind: kind as Kind, name, model: model.trim(), permissionMode });
+			const t = await projects.start({ projectId: project.id, kind: kind as Kind, name, model, permissionMode });
 			focusTerminal(t.id);
 			onclose();
 		} catch (e) {
@@ -90,8 +83,17 @@
 				</Field.Field>
 				{#if modes}
 					<Field.Field>
-						<Field.Label for="model">Model (optional)</Field.Label>
-						<Input id="model" bind:value={model} spellcheck="false" placeholder="{agents[kind as Kind]?.label} default" />
+						<Field.Label for="model">Model</Field.Label>
+						{#key kind}
+							<Picker
+								id="model"
+								catalog={kind === Kind.Codex ? models.codex : models.claude}
+								value={model}
+								defaultLabel="{agents[kind as Kind]?.label} default"
+								searchLabel="Search models…"
+								onselect={(next) => (model = next)}
+							/>
+						{/key}
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for="mode">Permission mode</Field.Label>

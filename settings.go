@@ -1,0 +1,158 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"log"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"ai-cli-interactive/internal/session"
+	"ai-cli-interactive/internal/settings"
+)
+
+// SettingsState is what the UI needs to show the settings.
+type SettingsState struct {
+	Settings settings.Settings `json:"settings"`
+	// Dark is the theme to show, after following the desktop if needed.
+	Dark bool `json:"dark"`
+	// Detected are the programs used where the settings name none.
+	Detected settings.Programs `json:"detected"`
+}
+
+// SettingsService is the settings API used by the UI.
+type SettingsService struct {
+	path    string
+	app     *application.App
+	window  *application.WebviewWindow
+	manager *session.Manager
+
+	// saving keeps two changes from being applied in a different order than they are saved.
+	saving sync.Mutex
+
+	mu      sync.Mutex
+	current settings.Settings
+}
+
+// loadSettings never fails: without a readable file the app opens with the defaults.
+func loadSettings(path string) *SettingsService {
+	s, err := settings.Load(path)
+	if err != nil {
+		log.Print(err)
+	}
+	return &SettingsService{path: path, current: s}
+}
+
+// follow applies the theme once the app runs, because the desktop's theme is not known before
+// that, and again whenever the desktop changes it.
+func (s *SettingsService) follow() {
+	refresh := func(*application.ApplicationEvent) {
+		if s.get().Theme != settings.System {
+			return
+		}
+		go func() {
+			s.saving.Lock()
+			defer s.saving.Unlock()
+			// Save returns its result instead, so that the UI never sees changes out of order.
+			s.app.Event.Emit("settings", s.apply())
+		}()
+	}
+	s.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, refresh)
+	s.app.Event.OnApplicationEvent(events.Common.ThemeChanged, refresh)
+}
+
+func (s *SettingsService) get() settings.Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current
+}
+
+func (s *SettingsService) Get() SettingsState {
+	current := s.get()
+	return SettingsState{Settings: current, Dark: s.dark(current.Theme), Detected: detectPrograms()}
+}
+
+// Save checks and stores the settings, then applies them right away.
+func (s *SettingsService) Save(next settings.Settings) (SettingsState, error) {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	if err := next.Check(s.get()); err != nil {
+		return SettingsState{}, err
+	}
+	if err := next.Save(s.path); err != nil {
+		return SettingsState{}, err
+	}
+	s.mu.Lock()
+	s.current = next
+	s.mu.Unlock()
+	return s.apply(), nil
+}
+
+// Fonts lists the installed monospace fonts.
+func (s *SettingsService) Fonts(ctx context.Context) ([]string, error) { return settings.Fonts(ctx) }
+
+// Models asks an AI CLI which models the user can choose. This takes a moment.
+func (s *SettingsService) Models(ctx context.Context, kind session.Kind) ([]session.Model, error) {
+	return s.manager.Models(ctx, kind)
+}
+
+// PickProgram opens a file picker. The result is empty if it is cancelled.
+func (s *SettingsService) PickProgram(current string) (string, error) {
+	dir := filepath.Dir(current)
+	if !filepath.IsAbs(current) || !exists(dir) {
+		dir = "/usr/bin"
+	}
+	return application.Get().Dialog.OpenFile().
+		CanChooseFiles(true).
+		CanChooseDirectories(false).
+		ShowHiddenFiles(true).
+		SetTitle("Choose a program").
+		SetDirectory(dir).
+		PromptForSingleSelection()
+}
+
+// apply passes the settings on. The caller holds saving.
+func (s *SettingsService) apply() SettingsState {
+	state := s.Get()
+	s.manager.Configure(sessionOptions(state))
+	s.window.SetBackgroundColour(windowColour(state.Dark))
+	return state
+}
+
+func (s *SettingsService) dark(theme settings.Theme) bool {
+	if theme == settings.System {
+		return s.app != nil && s.app.Env.IsDarkMode()
+	}
+	return theme == settings.Dark
+}
+
+func sessionOptions(state SettingsState) session.Options {
+	p, found := state.Settings.Programs, state.Detected
+	return session.Options{
+		Claude:     cmp.Or(p.Claude, found.Claude),
+		Codex:      cmp.Or(p.Codex, found.Codex),
+		Shell:      cmp.Or(p.Shell, found.Shell),
+		Scrollback: state.Settings.Scrollback,
+		Light:      !state.Dark,
+	}
+}
+
+// windowColour is shown until the page has loaded.
+func windowColour(dark bool) application.RGBA {
+	if dark {
+		return application.NewRGB(22, 24, 29)
+	}
+	return application.NewRGB(255, 255, 255)
+}
+
+func detectPrograms() settings.Programs {
+	return settings.Programs{
+		Claude: findProgram("CLAUDE_BIN", "claude"),
+		Codex:  findProgram("CODEX_BIN", "codex"),
+		Shell:  cmp.Or(os.Getenv("SHELL"), "/bin/sh"),
+	}
+}

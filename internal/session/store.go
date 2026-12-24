@@ -75,7 +75,7 @@ func (m *Manager) save() {
 		return
 	}
 	if err == nil {
-		err = writeFile(m.cfg.Store, body)
+		err = WriteFile(m.cfg.Store, body)
 	}
 	if err != nil {
 		log.Printf("cannot save the project list: %v", err)
@@ -100,8 +100,8 @@ func (m *Manager) snapshot() ([]byte, error) {
 	return json.MarshalIndent(file, "", "  ")
 }
 
-// writeFile replaces the file atomically, so that it is never left half-written.
-func writeFile(path string, body []byte) error {
+// WriteFile replaces the file atomically, so that it is never left half-written.
+func WriteFile(path string, body []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

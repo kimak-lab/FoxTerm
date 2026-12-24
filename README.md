@@ -53,6 +53,18 @@ Open AI CLI Interactive from the application menu, run `ai-cli-interactive`, or 
 - "Stop all terminals and quit" in the tray menu stops all processes.
 - In a terminal: `Ctrl+Shift+C` copies, `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex.
 
+### Settings
+
+Open **Settings** at the bottom of the sidebar. Changes are saved and applied right away.
+
+- **Appearance**: a dark or light theme, or the one of your desktop.
+- **Terminal**: the font, chosen from the monospace fonts installed on the computer (this needs `fc-list`), its size, and the number of scrollback lines.
+- **New terminals**: the type, model, and permission mode that the New terminal dialog starts with. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP do not use them.
+- **Programs**: the paths of `claude`, `codex`, and the shell, for terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`.
+- **Updates**: the version, a check for updates, and whether the app checks by itself.
+
+Settings cannot be read or changed over MCP.
+
 ### Codex
 
 The first time you open Codex, it shows "Hooks need review" for the three hooks of this app. Check that the commands point to `ai-cli-interactive`, then trust them. Codex remembers this, and asks again only if the app moves to another folder. Without the hooks the status still works, but the last answer is not available and the conversation cannot be continued later.
@@ -98,18 +110,19 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 
 | Location | Contents |
 |---|---|
-| `main.go`, `app.go`, `service.go` | Subcommands, the Wails window, and the API for the UI |
+| `main.go`, `app.go`, `service.go`, `settings.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
 | `internal/session` | Projects, storage, PTY, terminal emulator, status, and input guards |
+| `internal/settings` | The user's settings: storage, defaults, and checks |
 | `internal/control` | Unix socket between the app, `mcp`, and `hook` |
 | `internal/mcpserver` | MCP tools |
 | `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
 
-The socket and log are in `$XDG_RUNTIME_DIR/ai-cli-interactive/`. The project list is in `~/.config/ai-cli-interactive/projects.json`.
+The socket and log are in `$XDG_RUNTIME_DIR/ai-cli-interactive/`. The project list and the settings are in `~/.config/ai-cli-interactive/`, as `projects.json` and `settings.json`.
 
 | Variable | Purpose |
 |---|---|
-| `CLAUDE_BIN`, `CODEX_BIN` | Path to a different `claude` or `codex` |
-| `AI_CLI_INTERACTIVE_SOCKET` | Name of the folder for the socket and project list, for running a separate instance |
+| `CLAUDE_BIN`, `CODEX_BIN` | Path to a different `claude` or `codex`, unless the settings name one |
+| `AI_CLI_INTERACTIVE_SOCKET` | Name of the folder for the socket, project list, and settings, for running a separate instance |
 
 ## Development
 
@@ -122,7 +135,7 @@ The tests use a fake Claude and a fake Codex, so they do not use any quota.
 
 ## Updates
 
-A release checks GitHub for a newer version when it opens and every 6 hours. If there is one, a button appears in the sidebar. Nothing is downloaded until you click it and confirm. The app then restarts, which stops all running terminals.
+A release checks GitHub for a newer version when it opens and every 6 hours, unless you turn this off in the settings. You can also check from there. If there is one, a button appears in the sidebar. Nothing is downloaded until you click it and confirm. The app then restarts, which stops all running terminals.
 
 An update is only installed if `SHA256SUMS` is signed with the release key built into the app and the archive matches it. Builds from source never check for updates.
 

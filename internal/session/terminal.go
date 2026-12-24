@@ -1,7 +1,9 @@
 package session
 
 import (
+	"cmp"
 	"fmt"
+	"image/color"
 	"slices"
 	"strings"
 	"sync"
@@ -10,7 +12,16 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const scrollbackLines = 10_000
+const defaultScrollback = 10_000
+
+// The colors of the terminal in the UI, see frontend/src/lib/terminal.ts. Programs ask for them
+// to choose readable colors of their own.
+var (
+	darkBackground  = color.RGBA{0x0a, 0x0a, 0x0a, 0xff}
+	darkForeground  = color.RGBA{0xdf, 0xe1, 0xe7, 0xff}
+	lightBackground = color.RGBA{0xff, 0xff, 0xff, 0xff}
+	lightForeground = color.RGBA{0x24, 0x29, 0x2f, 0xff}
+)
 
 // restorableModes are the DEC modes that must be restored when the UI reattaches:
 // application cursor keys, mouse, focus, and bracketed paste.
@@ -24,6 +35,7 @@ type terminal struct {
 	emu        *cvt.Emulator
 	modes      map[int]bool
 	cols, rows int
+	scrollback int
 	// out is output not yet sent to the UI. It is only filled while a UI is attached.
 	out      []byte
 	attached bool
@@ -35,7 +47,7 @@ type terminal struct {
 
 func newTerminal(cols, rows int) *terminal {
 	t := &terminal{emu: cvt.NewEmulator(cols, rows), modes: map[int]bool{}, cols: cols, rows: rows}
-	t.emu.SetScrollbackSize(scrollbackLines)
+	t.configure(Options{})
 	t.emu.SetCallbacks(cvt.Callbacks{Title: func(title string) { t.titles = append(t.titles, title) }})
 	track := func(on bool) cvt.CsiHandler {
 		return func(params ansi.Params) bool {
@@ -53,6 +65,22 @@ func newTerminal(cols, rows int) *terminal {
 	// xterm.js sends keys in the regular format, so the Kitty keyboard protocol is not advertised.
 	t.emu.RegisterCsiHandler(ansi.Command('?', 0, 'u'), func(ansi.Params) bool { return true })
 	return t
+}
+
+// configure applies the options for how the terminal looks.
+func (t *terminal) configure(o Options) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if n := cmp.Or(o.Scrollback, defaultScrollback); n != t.scrollback {
+		t.scrollback = n
+		t.emu.SetScrollbackSize(n)
+	}
+	fg, bg := darkForeground, darkBackground
+	if o.Light {
+		fg, bg = lightForeground, lightBackground
+	}
+	t.emu.SetDefaultForegroundColor(fg)
+	t.emu.SetDefaultBackgroundColor(bg)
 }
 
 func (t *terminal) write(p []byte) {

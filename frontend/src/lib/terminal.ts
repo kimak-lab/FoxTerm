@@ -1,10 +1,12 @@
 import { Browser, Clipboard, Events } from '@wailsio/runtime';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
-import { Terminal } from '@xterm/xterm';
+import { Terminal, type ITerminalOptions, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
+import { untrack } from 'svelte';
 import { SessionService } from '../../bindings/ai-cli-interactive';
 import { Kind } from '../../bindings/ai-cli-interactive/internal/session';
+import { settings } from '#lib/settings.svelte.ts';
 
 interface Output {
 	id: string;
@@ -12,7 +14,8 @@ interface Output {
 	data: string;
 }
 
-const theme = {
+// The background and foreground must match the ones in internal/session/terminal.go.
+const darkTheme: ITheme = {
 	background: '#0a0a0a',
 	foreground: '#dfe1e7',
 	cursor: '#e8a15c',
@@ -35,6 +38,52 @@ const theme = {
 	brightCyan: '#8ed7da',
 	brightWhite: '#f5f6f8'
 };
+
+const lightTheme: ITheme = {
+	background: '#ffffff',
+	foreground: '#24292f',
+	cursor: '#b45309',
+	cursorAccent: '#ffffff',
+	selectionBackground: '#b6d7ff',
+	black: '#24292f',
+	red: '#cf222e',
+	green: '#116329',
+	yellow: '#7d4e00',
+	blue: '#0969da',
+	magenta: '#8250df',
+	cyan: '#1b7c83',
+	white: '#6e7781',
+	brightBlack: '#57606a',
+	brightRed: '#a40e26',
+	brightGreen: '#1a7f37',
+	brightYellow: '#633c01',
+	brightBlue: '#0550ae',
+	brightMagenta: '#6639ba',
+	brightCyan: '#3192aa',
+	brightWhite: '#8c959f'
+};
+
+/** The CSS font list for a font from the settings. */
+export const fontFamily = (font: string) =>
+	`${font ? `"${font}", ` : ''}"JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace`;
+
+function look(): ITerminalOptions {
+	const { font, fontSize, scrollback } = settings.current;
+	return {
+		theme: settings.dark ? darkTheme : lightTheme,
+		// Programs that expect a dark background can print colors that are unreadable on a light one.
+		minimumContrastRatio: settings.dark ? 1 : 4.5,
+		fontFamily: fontFamily(font),
+		fontSize,
+		scrollback
+	};
+}
+
+/** Applies the settings to the terminals on screen. */
+export function restyleTerminals() {
+	const options = look();
+	for (const view of views.values()) view.restyle(options);
+}
 
 const decode = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
@@ -67,6 +116,7 @@ function silenceReplies(term: Terminal) {
 interface View {
 	host: HTMLElement;
 	focus: () => void;
+	restyle: (options: ITerminalOptions) => void;
 	dispose: () => void;
 }
 
@@ -114,10 +164,8 @@ export function showTerminal(element: HTMLElement, id: string, kind: Kind) {
 
 function createView(host: HTMLElement, id: string, kind: Kind): View {
 	const term = new Terminal({
-		theme,
-		fontFamily: '"JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace',
-		fontSize: 13,
-		scrollback: 10_000,
+		// A change of settings must not remount the terminal.
+		...untrack(look),
 		linkHandler: { activate: openLink }
 	});
 	const fit = new FitAddon();
@@ -181,12 +229,14 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	// Dragging a grid divider changes the size continuously, so the program is only told once
 	// it has paused for a moment.
 	let resizing: ReturnType<typeof setTimeout> | undefined;
-	const observer = new ResizeObserver(() => {
+	const refit = () => {
 		clearTimeout(resizing);
 		resizing = setTimeout(() => {
 			if (host.clientWidth && host.clientHeight) fit.fit();
 		}, 60);
-	});
+	};
+	const observer = new ResizeObserver(refit);
+	let ready = false;
 
 	void SessionService.Attach(id).then(
 		(screen) => {
@@ -198,6 +248,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 				term.onBinary((data) => void send(data));
 				term.onResize(({ cols, rows }) => void SessionService.Resize(id, cols, rows).catch(() => {}));
 				observer.observe(host);
+				ready = true;
 				if (requested === id || lostFocus(id)) term.focus();
 				if (requested === id) requested = undefined;
 			});
@@ -211,6 +262,10 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	return {
 		host,
 		focus: () => term.focus(),
+		restyle(options) {
+			term.options = options;
+			if (ready) refit(); // the size of a character may have changed
+		},
 		dispose() {
 			closed = true;
 			off();

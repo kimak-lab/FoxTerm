@@ -40,6 +40,15 @@ func TestMain(m *testing.M) {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case slices.Contains(os.Args, "--safe-mode"):
+		fakeModels(`{"type":"control_response","response":{"subtype":"success","response":{"models":[
+			{"value":"default","displayName":"Default"},
+			{"value":"opus","displayName":"Opus","description":"Big"},
+			{"value":"--bad","displayName":"Bad"}]}}}`)
+	case len(os.Args) == 2 && os.Args[1] == "app-server":
+		fakeModels(`{"id":0,"result":{}}`, `{"method":"note"}`, `{"id":1,"result":{"data":[
+			{"id":"x","model":"gpt-x","displayName":"GPT-X","description":"New","hidden":false},
+			{"id":"y","model":"gpt-y","displayName":"GPT-Y","hidden":true}]}}`)
 	case slices.Contains(os.Args, "--settings"):
 		fakeClaude()
 	case slices.Contains(os.Args, "--no-daemon"):
@@ -49,6 +58,19 @@ func TestMain(m *testing.M) {
 	default:
 		os.Exit(m.Run())
 	}
+}
+
+// fakeModels answers a request for the models, then waits for more input like the real CLIs.
+func fakeModels(answers ...string) {
+	in := bufio.NewScanner(os.Stdin)
+	in.Scan()
+	fmt.Println("not JSON")
+	for _, a := range answers {
+		fmt.Println(strings.ReplaceAll(a, "\n", ""))
+	}
+	for in.Scan() {
+	}
+	time.Sleep(time.Minute)
 }
 
 func fakeClaude() {
@@ -217,7 +239,8 @@ func openHarness(t *testing.T, store string) *harness {
 		t.Fatal(ok, err)
 	}
 	m, err := session.NewManager(session.Config{
-		Claude: exe, Codex: exe, Hook: []string{exe, "hook"}, Socket: socket, Env: append(os.Environ(), "CLAUDECODE=1", "SHELL=/bin/bash", fastExit),
+		Options: session.Options{Claude: exe, Codex: exe},
+		Hook:    []string{exe, "hook"}, Socket: socket, Env: append(os.Environ(), "CLAUDECODE=1", "SHELL=/bin/bash", fastExit),
 		Store: store, StartTimeout: 3 * time.Second,
 	})
 	if err != nil {
@@ -593,6 +616,101 @@ func TestShellIsOnlyForTheUser(t *testing.T) {
 	h.eventually("program stopped", func() bool {
 		_, err := os.Stat("/proc/" + pid)
 		return os.IsNotExist(err)
+	})
+}
+
+func TestModels(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	for kind, want := range map[session.Kind]session.Model{
+		session.Claude: {ID: "opus", Label: "Opus", Description: "Big"},
+		session.Codex:  {ID: "gpt-x", Label: "GPT-X", Description: "New"},
+	} {
+		if got, err := h.manager.Models(t.Context(), kind); err != nil || !slices.Equal(got, []session.Model{want}) {
+			t.Errorf("%s: %+v %v", kind, got, err)
+		}
+	}
+	if _, err := h.manager.Models(t.Context(), session.Shell); err == nil {
+		t.Error("a shell has no models")
+	}
+
+	// A CLI that is too old says why on stderr. One that is missing must not hang either.
+	old := filepath.Join(t.TempDir(), "old")
+	if err := os.WriteFile(old, []byte("#!/bin/sh\necho 'unknown option' >&2\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.manager.Configure(session.Options{Claude: old, Codex: old + "x"})
+	if _, err := h.manager.Models(t.Context(), session.Claude); err == nil || !strings.Contains(err.Error(), "unknown option") {
+		t.Error(err)
+	}
+	if _, err := h.manager.Models(t.Context(), session.Codex); err == nil {
+		t.Error("a missing program gave models")
+	}
+}
+
+// Options can change while terminals are running, ended, or not reopened yet.
+func TestConfigure(t *testing.T) {
+	t.Parallel()
+	store := filepath.Join(t.TempDir(), "projects.json")
+	first := openHarness(t, store)
+	p, err := first.manager.CreateProject("shop", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.manager.Start(session.StartOptions{ProjectID: p.ID, Kind: session.Shell, Name: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	first.manager.Shutdown()
+
+	h := openHarness(t, store)
+	start := func(name string) session.Info {
+		i, err := h.manager.Start(session.StartOptions{ProjectID: h.manager.Projects()[0].ID, Kind: session.Shell, Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i
+	}
+	status := func(name string) session.Status {
+		for _, i := range h.manager.Projects()[0].Terminals {
+			if i.Name == name {
+				return i.Status
+			}
+		}
+		return ""
+	}
+	ended := start("ended")
+	if err := h.manager.Input(ended.ID, "printf '\\033[?2031h'; exit\r"); err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("shell ended", func() bool { return status("ended") == session.Ended })
+	start("running")
+	if got := status("saved"); got != session.Saved {
+		t.Fatal(got)
+	}
+
+	shell := filepath.Join(p.Path, "my-shell")
+	if err := os.WriteFile(shell, []byte("#!/bin/sh\necho mine > used\nexec sleep 300\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		for i := range 4 {
+			h.manager.Configure(session.Options{Shell: shell, Scrollback: 1000 + i, Light: i%2 == 0})
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Configure hangs")
+	}
+	if got := status("running"); got != session.Running {
+		t.Fatal(got)
+	}
+	start("next")
+	h.eventually("the new shell is used", func() bool {
+		_, err := os.Stat(filepath.Join(p.Path, "used"))
+		return err == nil
 	})
 }
 

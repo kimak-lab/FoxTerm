@@ -10,6 +10,9 @@ type agent struct {
 	modes []string
 	// command returns the program, its arguments, and extra environment variables.
 	command func(cfg Config, id string, t spec) (path string, args, env []string, err error)
+	// program is the path or name of the CLI, and models asks it for its models.
+	program func(cfg Config) string
+	models  modelQuery
 	// apply records a hook event.
 	apply func(*state, Event)
 	// title derives the status from the terminal title. It is nil if the hooks are enough,
@@ -30,6 +33,8 @@ var agents = map[Kind]agent{
 		label:        "Claude Code",
 		modes:        PermissionModes,
 		command:      claudeCommand,
+		program:      func(cfg Config) string { return cfg.Claude },
+		models:       claudeModels,
 		apply:        (*state).apply,
 		checkCommand: checkClaudeCommand,
 		lost:         "No conversation found",
@@ -39,6 +44,8 @@ var agents = map[Kind]agent{
 		label:        "Codex",
 		modes:        []string{"manual", "acceptEdits"},
 		command:      codexCommand,
+		program:      func(cfg Config) string { return cfg.Codex },
+		models:       codexModels,
 		apply:        (*state).applyCodex,
 		title:        codexTitle,
 		checkCommand: checkCodexCommand,

@@ -66,11 +66,22 @@ const (
 	Shell Kind = "shell"
 )
 
-type Config struct {
+// Options are the settings that can change while the app is running.
+type Options struct {
 	// Claude is the path or name of the claude program.
 	Claude string
 	// Codex is the path or name of the codex program.
 	Codex string
+	// Shell is the path of the shell; it defaults to $SHELL.
+	Shell string
+	// Scrollback is the number of lines kept above the screen; it defaults to 10,000.
+	Scrollback int
+	// Light means the UI shows terminals on a light background.
+	Light bool
+}
+
+type Config struct {
+	Options
 	// Hook is the hook command. It is told the Socket and the session ID, as arguments or in
 	// the environment.
 	Hook   []string
@@ -173,6 +184,22 @@ func NewManager(cfg Config) (*Manager, error) {
 	cfg.StartTimeout = cmp.Or(cfg.StartTimeout, 15*time.Second)
 	m := &Manager{cfg: cfg}
 	return m, m.load()
+}
+
+// Configure changes the options. Programs apply to terminals opened from now on, the rest also to
+// terminals that are already open.
+func (m *Manager) Configure(o Options) {
+	m.mu.Lock()
+	m.cfg.Options = o
+	open := slices.Clone(m.sessions)
+	m.mu.Unlock()
+	// A program can be told about the new background, which waits for its input to be read. So
+	// this must not hold Manager.mu.
+	for _, s := range open {
+		if s.term != nil {
+			s.term.configure(o)
+		}
+	}
 }
 
 func (m *Manager) changed() {
@@ -384,15 +411,21 @@ func (t spec) check() error {
 	if t.Kind == Shell {
 		return nil
 	}
-	a, ok := agents[t.Kind]
+	return CheckAgent(t.Kind, t.Model, t.PermissionMode)
+}
+
+// CheckAgent reports whether an AI CLI can be started with this model and permission mode. An
+// empty model means the CLI's own default.
+func CheckAgent(kind Kind, model, permissionMode string) error {
+	a, ok := agents[kind]
 	if !ok {
-		return fmt.Errorf("Unknown terminal type: %s", t.Kind)
+		return fmt.Errorf("Unknown terminal type: %s", kind)
 	}
-	if t.Model != "" && !modelRE.MatchString(t.Model) {
-		return fmt.Errorf("Invalid model: %s", t.Model)
+	if model != "" && !modelRE.MatchString(model) {
+		return fmt.Errorf("Invalid model: %s", model)
 	}
-	if t.PermissionMode != AutoMode && !slices.Contains(a.modes, t.PermissionMode) {
-		return fmt.Errorf("Invalid permission mode for %s: %s", a.label, t.PermissionMode)
+	if permissionMode != AutoMode && !slices.Contains(a.modes, permissionMode) {
+		return fmt.Errorf("Invalid permission mode for %s: %s", a.label, permissionMode)
 	}
 	return nil
 }
@@ -411,8 +444,9 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 		term: newTerminal(defaultCols, defaultRows), input: newQueue(),
 		exit: make(chan struct{}), changed: make(chan struct{}),
 	}
+	s.term.configure(m.cfg.Options)
 	if t.Kind == Shell {
-		s.cmd = exec.Command(userShell(m.cfg.Env))
+		s.cmd = exec.Command(cmp.Or(m.cfg.Shell, userShell(m.cfg.Env)))
 		s.cmd.Env = ShellEnv(m.cfg.Env)
 	} else {
 		a := agents[t.Kind]

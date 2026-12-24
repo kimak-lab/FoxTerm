@@ -229,3 +229,46 @@ func TestAttachTrimsBlankCells(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// configure must reach a program that asks for the background color.
+func TestConfigureTerminal(t *testing.T) {
+	term := newTerminal(20, 5)
+	replies := make(chan string, 8)
+	go func() {
+		buf := make([]byte, 256)
+		for {
+			n, err := term.emu.Read(buf)
+			if err != nil {
+				return
+			}
+			replies <- string(buf[:n])
+		}
+	}()
+	defer term.emu.Close()
+	want := func(part string) {
+		t.Helper()
+		select {
+		case r := <-replies:
+			if !strings.Contains(r, part) {
+				t.Errorf("reply %q, want %q", r, part)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("no reply")
+		}
+	}
+	term.write([]byte(strings.Repeat("line\r\n", 3000) + "\x1b]11;?\a"))
+	want("rgb:0a0a/0a0a/0a0a")
+	if n := term.emu.Scrollback().Len(); n < 2900 {
+		t.Fatalf("scrollback %d", n)
+	}
+
+	// Mode 2031 asks to be told when the background turns light or dark.
+	term.write([]byte("\x1b[?2031h"))
+	term.configure(Options{Light: true, Scrollback: 1000})
+	want("\x1b[?997;2n")
+	term.write([]byte("\x1b]11;?\a"))
+	want("rgb:ffff/ffff/ffff")
+	if n := term.emu.Scrollback().Len(); n != 1000 {
+		t.Errorf("scrollback %d", n)
+	}
+}

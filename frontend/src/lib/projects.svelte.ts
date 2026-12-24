@@ -21,9 +21,9 @@ export const statusLabel: Record<Status, string> = {
 export const needsYou = (t: Info) => t.status === Status.Permission || t.status === Status.Question;
 
 export function statusColor(t: Info) {
-	if (needsYou(t)) return 'text-amber-400';
-	if (t.status === Status.Working) return 'text-blue-400';
-	if (t.status === Status.Idle) return 'text-emerald-400';
+	if (needsYou(t)) return 'text-amber-600 dark:text-amber-400';
+	if (t.status === Status.Working) return 'text-blue-600 dark:text-blue-400';
+	if (t.status === Status.Idle) return 'text-emerald-600 dark:text-emerald-400';
 	return 'text-muted-foreground';
 }
 
@@ -31,6 +31,22 @@ export function statusColor(t: Info) {
 export const agents: Partial<Record<Kind, { label: string; resume: string }>> = {
 	[Kind.Claude]: { label: 'Claude Code', resume: 'claude --resume' },
 	[Kind.Codex]: { label: 'Codex', resume: 'codex resume' }
+};
+
+/** The permission modes the user can choose, by terminal type. */
+export const permissionModes: Partial<Record<string, { value: string; label: string }[]>> = {
+	[Kind.Claude]: [
+		{ value: 'manual', label: 'Always ask' },
+		{ value: 'acceptEdits', label: 'Accept file edits automatically' },
+		{ value: 'plan', label: 'Plan only' },
+		{ value: 'auto', label: 'Auto, checked by a classifier' }
+	],
+	// Codex runs commands inside its sandbox without asking.
+	[Kind.Codex]: [
+		{ value: 'manual', label: 'Read only, ask for the rest' },
+		{ value: 'acceptEdits', label: 'Edit and run in this folder, ask for the rest' },
+		{ value: 'auto', label: 'Auto, checked by a classifier' }
+	]
 };
 
 export const agentLabel = (t: Info) => agents[t.kind]?.label ?? 'The program';

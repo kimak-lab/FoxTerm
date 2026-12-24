@@ -4,6 +4,7 @@
 	import ChevronIcon from '@lucide/svelte/icons/chevron-right';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
@@ -13,11 +14,25 @@
 	import { cn } from '#lib/utils.js';
 	import logo from '../../../../build/logo.svg';
 
-	let { onnewproject, onnewterminal, onupdate }: { onnewproject: () => void; onnewterminal: (p: Project) => void; onupdate: () => void } = $props();
+	interface Props {
+		/** Whether the settings are shown instead of the terminals. */
+		settingsOpen: boolean;
+		onnewproject: () => void;
+		onnewterminal: (p: Project) => void;
+		onupdate: () => void;
+	}
+
+	let { settingsOpen = $bindable(), onnewproject, onnewterminal, onupdate }: Props = $props();
 
 	const waiting = (p: Project) => p.terminals?.filter(needsYou).length ?? 0;
 
+	function show(p: Project) {
+		settingsOpen = false;
+		projects.show(p.id);
+	}
+
 	function select(t: Info) {
+		settingsOpen = false;
 		projects.select(t);
 		focusTerminal(t.id);
 	}
@@ -34,11 +49,11 @@
 				{#each projects.list as p (p.id)}
 					<Collapsible.Root open class="group/collapsible">
 						<Sidebar.MenuItem>
-							<Sidebar.MenuButton class="pr-14" isActive={p.id === projects.project?.id} title={p.path} onclick={() => projects.show(p.id)}>
+							<Sidebar.MenuButton class="pr-14" isActive={!settingsOpen && p.id === projects.project?.id} title={p.path} onclick={() => show(p)}>
 								<FolderIcon />
 								<span class="truncate">{p.name}</span>
 								{#if waiting(p)}
-									<span class="ml-auto shrink-0 text-xs text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
+									<span class="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
 								{/if}
 							</Sidebar.MenuButton>
 							<Sidebar.MenuAction class="right-7" aria-label="New terminal in {p.name}" title="New terminal" onclick={() => onnewterminal(p)}>
@@ -57,7 +72,7 @@
 										<Sidebar.MenuSubItem>
 											<Sidebar.MenuSubButton
 												size="sm"
-												isActive={p.id === projects.project?.id && t.name === projects.current?.name}
+												isActive={!settingsOpen && p.id === projects.project?.id && t.name === projects.current?.name}
 											>
 												{#snippet child({ props })}
 													<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(t)}>
@@ -84,5 +99,6 @@
 			<Sidebar.MenuButton onclick={onupdate}><UpdateIcon /> Update to v{updates.available.version}</Sidebar.MenuButton>
 		{/if}
 		<Sidebar.MenuButton variant="outline" onclick={onnewproject}><PlusIcon /> New project</Sidebar.MenuButton>
+		<Sidebar.MenuButton isActive={settingsOpen} onclick={() => (settingsOpen = true)}><SettingsIcon /> Settings</Sidebar.MenuButton>
 	</Sidebar.Footer>
 </Sidebar.Root>

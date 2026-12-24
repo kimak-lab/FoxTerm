@@ -42,6 +42,7 @@ func runApp() error {
 	if err != nil {
 		return err
 	}
+	prefs := loadSettings(filepath.Join(filepath.Dir(store), "settings.json"))
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -50,10 +51,9 @@ func runApp() error {
 	var app *application.App
 	changed := make(chan struct{}, 1)
 	manager, err := session.NewManager(session.Config{
-		Claude: findProgram("CLAUDE_BIN", "claude"),
-		Codex:  findProgram("CODEX_BIN", "codex"),
-		Hook:   []string{exe, "hook"},
-		Socket: socket,
+		Options: sessionOptions(prefs.Get()),
+		Hook:    []string{exe, "hook"},
+		Socket:  socket,
 		// Captured before Wails can add variables of its own.
 		Env:      os.Environ(),
 		Store:    store,
@@ -69,13 +69,14 @@ func runApp() error {
 		return err
 	}
 
-	updates := &UpdateService{}
+	updates := &UpdateService{enabled: func() bool { return prefs.get().CheckUpdates }}
 	app = application.New(application.Options{
 		Name:        title,
 		Description: "Interactive AI CLI sessions",
 		Icon:        icon,
 		Services: []application.Service{
 			application.NewService(&SessionService{manager: manager}),
+			application.NewService(prefs),
 			application.NewService(updates),
 		},
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
@@ -96,9 +97,11 @@ func runApp() error {
 		Height:           780,
 		MinWidth:         720,
 		MinHeight:        420,
-		BackgroundColour: application.NewRGB(22, 24, 29),
+		BackgroundColour: windowColour(prefs.Get().Dark),
 		URL:              "/",
 	})
+	prefs.app, prefs.window, prefs.manager = app, window, manager
+	prefs.follow()
 	show := func() { window.Show().Focus() }
 
 	// Closing the window does not kill terminals that are still running.

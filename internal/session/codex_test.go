@@ -55,7 +55,7 @@ func TestCodexStatus(t *testing.T) {
 }
 
 func TestCodexCommand(t *testing.T) {
-	cfg := Config{Codex: "codex", Hook: []string{"/it's here/app", "hook"}, Socket: "/s"}
+	cfg := Config{Options: Options{Codex: "codex"}, Hook: []string{"/it's here/app", "hook"}, Socket: "/s"}
 	args := func(id string, s spec) []string {
 		path, args, env, err := codexCommand(cfg, id, s)
 		if err != nil || path != "codex" || !reflect.DeepEqual(env, []string{HookSocketEnv + "=/s", HookIDEnv + "=" + id}) {

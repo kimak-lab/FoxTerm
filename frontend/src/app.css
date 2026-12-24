@@ -121,10 +121,17 @@
 		@apply border-border outline-ring/50;
 	}
 	:root {
+		color-scheme: light;
+	}
+	.dark {
 		color-scheme: dark;
 	}
 	body {
 		@apply bg-background text-foreground overflow-hidden;
+	}
+	/* Until the theme is known, the window's own background shows through. */
+	html:not(.light, .dark) body {
+		background: transparent;
 	}
 	html {
 		@apply font-sans;

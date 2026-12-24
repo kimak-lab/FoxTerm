@@ -23,8 +23,18 @@ type Update struct {
 	NotesURL string `json:"notesUrl"`
 }
 
+// AppInfo describes the running app.
+type AppInfo struct {
+	Version string `json:"version"`
+	// Updatable is false for a build that never updates itself.
+	Updatable bool `json:"updatable"`
+}
+
 // UpdateService is the update API used by the UI.
 type UpdateService struct {
+	// enabled reports whether the user lets the app look for updates by itself.
+	enabled func() bool
+
 	app      *application.App
 	provider *update.Provider
 
@@ -54,8 +64,10 @@ func (s *UpdateService) watch(ctx context.Context) {
 	tick := time.NewTicker(checkInterval)
 	defer tick.Stop()
 	for {
-		if err := s.check(ctx); err != nil && ctx.Err() == nil {
-			log.Print("cannot check for updates: ", err)
+		if s.enabled() {
+			if err := s.check(ctx); err != nil && ctx.Err() == nil {
+				log.Print("cannot check for updates: ", err)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -81,6 +93,21 @@ func (s *UpdateService) check(ctx context.Context) error {
 	s.mu.Unlock()
 	s.app.Event.Emit("update", available)
 	return nil
+}
+
+func (s *UpdateService) Info() AppInfo {
+	return AppInfo{Version: version, Updatable: version != devVersion}
+}
+
+// Check looks for an update right away. It returns nil if there is none.
+func (s *UpdateService) Check(ctx context.Context) (*Update, error) {
+	if s.app == nil {
+		return nil, updater.ErrNotConfigured
+	}
+	if err := s.check(ctx); err != nil {
+		return nil, err
+	}
+	return s.Available(), nil
 }
 
 // Available returns the newer release, or nil if there is none.
