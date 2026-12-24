@@ -46,7 +46,7 @@ Exec="$command"
 Icon=foxterm
 Terminal=false
 Categories=Development;
-StartupWMClass=io.github.kimak-lab.foxterm
+StartupWMClass=io.github.kimak_lab.foxterm
 EOF
     # Makes the desktop notice the new icon, even if it has an icon cache.
     touch "$data/icons/hicolor"

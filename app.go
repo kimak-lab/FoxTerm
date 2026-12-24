@@ -22,8 +22,9 @@ import (
 const title = "FoxTerm"
 
 // appID is the name of the window for the desktop. It must equal StartupWMClass in install.sh, so that
-// the window gets the icon of the app.
-const appID = "io.github.kimak-lab.foxterm"
+// the window gets the icon of the app. Only its last part may contain "-": xdg-desktop-portal 1.21
+// crashes on other IDs.
+const appID = "io.github.kimak_lab.foxterm"
 
 func runApp() error {
 	// During an update this process may be the helper that replaces the binary. It must get
