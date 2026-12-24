@@ -1,8 +1,29 @@
-<img src="build/logo.svg" width="112" alt="FoxTerm" />
+<div align="center">
+
+<img src="build/logo.svg" width="112" alt="" />
 
 # FoxTerm
 
-A desktop app for running interactive Claude Code and Codex sessions and shells, grouped by project. It is also an MCP server that lets other agents control its AI sessions. Built with Wails v3 and SvelteKit.
+**All your Claude Code and Codex sessions in one window, grouped by project.**
+
+[![Build](https://github.com/kimak-lab/FoxTerm/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/kimak-lab/FoxTerm/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/kimak-lab/FoxTerm)](https://github.com/kimak-lab/FoxTerm/releases/latest)
+[![License](https://img.shields.io/github/license/kimak-lab/FoxTerm)](LICENSE)
+
+[Installation](#installation) · [Usage](#usage) · [MCP tools](#mcp-tools) · [Limitations](#limitations) · [Contributing](CONTRIBUTING.md)
+
+</div>
+
+FoxTerm is a Linux desktop app for running interactive Claude Code and Codex sessions and shells. It is also an MCP server that lets other agents control its AI sessions, while you watch and answer their permission dialogs yourself.
+
+- **Projects**: one folder is one project, with as many terminals as you need, side by side in a grid that you can rearrange.
+- **Sessions that continue**: projects and terminals are saved, and Claude Code and Codex pick up their last conversation.
+- **Status at a glance**: the window title tells you how many sessions are waiting for you.
+- **Control over MCP**: an agent can start a session, send a prompt, wait for the answer, and read the screen.
+- **You keep the approvals**: permission and folder trust dialogs can only be answered in the app window.
+- **Signed updates**: every release is signed, and the app checks the signature before it updates itself.
+
+Built with [Go](https://go.dev), [Wails v3](https://wails.io), [SvelteKit](https://svelte.dev), and [xterm.js](https://xtermjs.org).
 
 ## Installation
 
@@ -20,13 +41,17 @@ To choose a version or another folder:
 curl -fsSL https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.sh | VERSION=v1.2.3 INSTALL_DIR=~/bin bash
 ```
 
-Choose a folder you can write to, so that the app can update itself. Then let Claude Code control the app:
+Choose a folder you can write to, so that the app can update itself.
+
+### Connect your agents
+
+This step is optional: it lets an agent open and control sessions in the app. For Claude Code:
 
 ```bash
 claude mcp add -s user foxterm -- ~/.local/bin/foxterm mcp
 ```
 
-Or let Codex control it:
+For Codex:
 
 ```bash
 codex mcp add foxterm -- ~/.local/bin/foxterm mcp
@@ -34,11 +59,13 @@ codex mcp add foxterm -- ~/.local/bin/foxterm mcp
 
 ### From source
 
-Also requires Go 1.27+, Node.js, and `wails3`.
+Install the [development requirements](CONTRIBUTING.md#requirements), then:
 
 ```bash
-wails3 build
-claude mcp add -s user foxterm -- "$PWD/bin/foxterm" mcp
+git clone https://github.com/kimak-lab/FoxTerm.git
+cd FoxTerm
+wails3 task build
+./bin/foxterm
 ```
 
 ## Usage
@@ -106,16 +133,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
 - Inside a session, this MCP server offers no tools, so that sessions cannot spawn sessions endlessly.
 
-## Structure
-
-| Location | Contents |
-|---|---|
-| `main.go`, `app.go`, `service.go`, `settings.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
-| `internal/session` | Projects, storage, PTY, terminal emulator, status, and input guards |
-| `internal/settings` | The user's settings: storage, defaults, and checks |
-| `internal/control` | Unix socket between the app, `mcp`, and `hook` |
-| `internal/mcpserver` | MCP tools |
-| `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
+## Files and environment variables
 
 The socket and log are in `$XDG_RUNTIME_DIR/foxterm/`. The project list and the settings are in `~/.config/foxterm/`, as `projects.json` and `settings.json`.
 
@@ -124,37 +142,31 @@ The socket and log are in `$XDG_RUNTIME_DIR/foxterm/`. The project list and the 
 | `CLAUDE_BIN`, `CODEX_BIN` | Path to a different `claude` or `codex`, unless the settings name one |
 | `FOXTERM_SOCKET` | Name of the folder for the socket, project list, and settings, for running a separate instance |
 
-## Development
-
-```bash
-wails3 task dev    # hot reload
-wails3 task test   # vet, Go tests, and the frontend type check and tests
-```
-
-The tests use a fake Claude and a fake Codex, so they do not use any quota.
-
 ## Updates
 
 A release checks GitHub for a newer version when it opens and every 6 hours, unless you turn this off in the settings. You can also check from there. If there is one, a button appears in the sidebar. Nothing is downloaded until you click it and confirm. The app then restarts, which stops all running terminals.
 
 An update is only installed if `SHA256SUMS` is signed with the release key built into the app and the archive matches it. Builds from source never check for updates.
 
-MCP servers that are already running keep using the old version until the agent reconnects to them. The protocol in `internal/control` must therefore stay compatible with the previous release.
+MCP servers that are already running keep using the old version until the agent reconnects to them.
 
-## Releases
+### Verify a download
 
-GitHub Actions builds and tests every pull request and every push to `main`. The binaries are attached to the workflow run for 14 days.
-
-To publish a release, push a tag, then approve the `release` job in GitHub Actions. The tag is the only source of the version, so there is no version to change in the code:
-
-```bash
-git tag v0.2.0
-git push origin v0.2.0
-```
-
-Releases are signed with the `RELEASE_KEY` secret of the `release` environment. To verify a download, put `SHA256SUMS` and `SHA256SUMS.sig` next to it and use [`build/release.pub`](build/release.pub):
+Put `SHA256SUMS`, `SHA256SUMS.sig`, and [`release.pub`](build/release.pub) next to the downloaded file, then run:
 
 ```bash
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -in SHA256SUMS -sigfile SHA256SUMS.sig
 sha256sum -c --ignore-missing SHA256SUMS
 ```
+
+## Contributing
+
+Bug reports, ideas, and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test, and change the app.
+
+Please report security problems privately, as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+FoxTerm is licensed under the [Apache License 2.0](LICENSE). It includes third-party software under other licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+FoxTerm is an independent project. It is not affiliated with or endorsed by Anthropic or OpenAI. Claude and Codex belong to their respective owners.

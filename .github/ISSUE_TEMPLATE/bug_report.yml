@@ -1,0 +1,45 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Also say what you expected instead. Remove private information from screenshots and logs.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a project
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: FoxTerm version
+      description: Shown in Settings, under Updates. For a build from source, give the commit.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Linux distribution and desktop
+      placeholder: Ubuntu 24.04, GNOME on Wayland, amd64
+    validations:
+      required: true
+  - type: input
+    id: cli
+    attributes:
+      label: Claude Code or Codex version
+      description: The output of `claude --version` or `codex --version`, if the problem is in such a session.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: If an agent opened the app, its log is in `$XDG_RUNTIME_DIR/foxterm/app.log`. Otherwise run `foxterm` in a terminal and copy its output.
+      render: text

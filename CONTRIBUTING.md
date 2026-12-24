@@ -1,0 +1,84 @@
+# Contributing to FoxTerm
+
+Thank you for helping. For a small fix, open a pull request right away. For a new feature or a larger change, open an issue first, so that we can agree on the approach before you spend time on it.
+
+Do not open a public issue for a security problem. See [SECURITY.md](SECURITY.md).
+
+## Requirements
+
+- Linux with a C compiler, `pkg-config`, and the development files of GTK 4 and WebKitGTK 6.0
+- Go 1.27 or newer
+- Node.js 24, the version that CI uses
+- The Wails CLI, in the same version as in `go.mod`
+
+On Debian or Ubuntu:
+
+```bash
+sudo apt install build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+```
+
+Then, in the folder of the repository:
+
+```bash
+go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+```
+
+## Build, run, and test
+
+```bash
+wails3 task build  # build bin/foxterm
+wails3 task dev    # run the app with hot reload
+wails3 task test   # vet, Go tests, and the frontend type check and tests
+```
+
+Build once before you run the tests: the Go code embeds the built frontend. The tests use a fake Claude and a fake Codex, so they do not use any quota.
+
+To keep a development build away from the FoxTerm you use every day, give it its own socket, project list, and settings:
+
+```bash
+FOXTERM_SOCKET=foxterm-dev ./bin/foxterm
+```
+
+## Structure
+
+| Location | Contents |
+|---|---|
+| `main.go`, `app.go`, `service.go`, `settings.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
+| `internal/session` | Projects, storage, PTY, terminal emulator, status, and input guards |
+| `internal/settings` | The user's settings: storage, defaults, and checks |
+| `internal/control` | Unix socket between the app, `mcp`, and `hook` |
+| `internal/mcpserver` | MCP tools |
+| `internal/update` | Finding and checking signed releases |
+| `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
+
+`frontend/bindings` is generated from the Go services and is not committed.
+
+## Rules to keep in mind
+
+- The protocol in `internal/control` must stay compatible with the previous release, because MCP servers that are already running keep using the old version after an update.
+- Agents must not be able to answer permission dialogs, open shells, or change settings over MCP. Add a test when you change these guards.
+- Never change `build/release.pub` or its copy in `install.sh`. Installed apps only accept updates signed with that key.
+- If you add, remove, or upgrade a dependency that ends up in the binary, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Its license must allow use in an Apache 2.0 project.
+
+## Pull requests
+
+- Keep each pull request to one change, and explain why it is needed.
+- Add or update tests for changes in behavior, and update the README if users will notice them.
+- Make sure that `wails3 task test` passes. CI runs it on amd64 and arm64.
+- Write commit messages as [Conventional Commits](https://www.conventionalcommits.org), such as `fix: show the app icon in the taskbar`.
+- Write code, comments, documentation, and UI text in English.
+
+Unless you state otherwise, any contribution you intentionally submit to this project is licensed under the [Apache License 2.0](LICENSE), as described in section 5 of that license.
+
+## Releases
+
+This part is for maintainers. GitHub Actions builds and tests every pull request and every push to `main`. The binaries are attached to the workflow run for 14 days.
+
+To publish a release, push a tag, then approve the `release` job in GitHub Actions. The tag is the only source of the version, so there is no version to change in the code:
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+A tag such as `v1.2.3-rc.1` makes a prerelease. Releases are signed with the `RELEASE_KEY` secret of the `release` environment.
