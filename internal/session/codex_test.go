@@ -1,0 +1,100 @@
+package session
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestCodexStatus(t *testing.T) {
+	submit := Event{Name: "UserPromptSubmit", SessionID: "a"}
+	request := Event{Name: "PermissionRequest", SessionID: "a", Tool: "Bash", Detail: "rm x"}
+	stop := Event{Name: "Stop", SessionID: "a", Message: "done"}
+	const ready, working, asking = "Ready", "⠋ Working", "[ ! ] Action Required"
+
+	for name, c := range map[string]struct {
+		steps   []any // titles and events
+		want    Status
+		waiting []string
+		message string
+		err     string
+	}{
+		"initial":            {nil, Starting, nil, "", ""},
+		"unknown title":      {[]any{"Reticulating"}, Starting, nil, "", ""},
+		"ready":              {[]any{ready}, Idle, nil, "", ""},
+		"servers starting":   {[]any{ready, "⠋ Starting"}, Starting, nil, "", ""},
+		"prompt":             {[]any{ready, submit}, Working, nil, "", ""},
+		"late server":        {[]any{ready, submit, working, "⠋ Starting"}, Working, nil, "", ""},
+		"title ends turn":    {[]any{ready, submit, working, stop}, Working, nil, "done", ""},
+		"finished":           {[]any{ready, submit, working, stop, ready}, Idle, nil, "done", ""},
+		"approved by itself": {[]any{ready, submit, working, request}, Working, nil, "", ""},
+		"permission":         {[]any{ready, submit, working, request, asking}, Permission, []string{"Bash rm x"}, "", ""},
+		"answered":           {[]any{ready, submit, working, request, asking, working}, Working, nil, "", ""},
+		"next question":      {[]any{ready, submit, working, request, asking, working, asking}, Permission, nil, "", ""},
+		"interrupted":        {[]any{ready, submit, working, request, asking, ready}, Idle, nil, "", ""},
+		"subagent":           {[]any{ready, submit, working, Event{Name: "Stop", Agent: "x", Message: "sub"}}, Working, nil, "", ""},
+		"no hooks":           {[]any{ready, working, ready}, Idle, nil, "", errNoCodexHooks},
+		"hooks approved":     {[]any{ready, working, ready, submit}, Working, nil, "", ""},
+	} {
+		s := newState(spec{Kind: Codex})
+		for _, step := range c.steps {
+			switch step := step.(type) {
+			case Event:
+				s.applyCodex(step)
+			case string:
+				if next := codexTitle(step); next != "" {
+					s.show(next)
+				}
+			}
+		}
+		if got := s.waiting(); s.status() != c.want || !slices.Equal(got, c.waiting) || s.lastMessage != c.message || s.err != c.err {
+			t.Errorf("%s: status=%s waiting=%q message=%q err=%q", name, s.status(), got, s.lastMessage, s.err)
+		}
+	}
+}
+
+func TestCodexCommand(t *testing.T) {
+	cfg := Config{Codex: "codex", Hook: []string{"/it's here/app", "hook"}, Socket: "/s"}
+	args := func(id string, s spec) []string {
+		path, args, env, err := codexCommand(cfg, id, s)
+		if err != nil || path != "codex" || !reflect.DeepEqual(env, []string{HookSocketEnv + "=/s", HookIDEnv + "=" + id}) {
+			t.Fatal(path, env, err)
+		}
+		return args
+	}
+	for mode, want := range map[string]string{
+		"manual": "-a on-request -s read-only", "acceptEdits": "-a on-request -s workspace-write", AutoMode: "--approve-for-me",
+	} {
+		if got := strings.Join(args("1", spec{PermissionMode: mode}), " "); !strings.HasSuffix(got, " "+want) {
+			t.Errorf("%s: %s", mode, got)
+		}
+	}
+	// Otherwise Codex would ask the user to approve the hooks again for every session.
+	a, b := args("1", spec{Model: "m"}), args("2", spec{Model: "m"})
+	if !slices.Equal(a, b) {
+		t.Errorf("arguments depend on the session: %q %q", a, b)
+	}
+	if !slices.Contains(a, `hooks.Stop=[{hooks=[{type="command",command="'/it'\\''s here/app' 'hook'",timeout=10}]}]`) {
+		t.Errorf("hook: %q", a)
+	}
+	if got := args("1", spec{Conversation: "c", Model: "m"}); got[0] != "resume" || got[1] != "c" || slices.Contains(got, "-m") {
+		t.Errorf("resume: %q", got)
+	}
+}
+
+func TestCodexGuard(t *testing.T) {
+	for _, text := range []string{"hello", "/compact", "/review the diff", "/home/me is full"} {
+		if err := checkSend(Codex, Idle, text); err != nil {
+			t.Errorf("%q was rejected: %v", text, err)
+		}
+	}
+	for _, text := range []string{"!ls", "/", "/permissions", "/approve", "/hooks", "/PRESETS", "/comp", "/something-new"} {
+		if checkSend(Codex, Idle, text) == nil {
+			t.Errorf("%q should be rejected", text)
+		}
+	}
+	if checkKey(Codex, Idle, "Left") == nil || checkKey(Codex, Idle, "Down") != nil || checkKey(Codex, Permission, "Enter") == nil {
+		t.Error("wrong key rules")
+	}
+}

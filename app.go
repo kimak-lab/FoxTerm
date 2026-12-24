@@ -50,8 +50,10 @@ func runApp() error {
 	var app *application.App
 	changed := make(chan struct{}, 1)
 	manager, err := session.NewManager(session.Config{
-		Claude: findClaude(),
-		Hook:   []string{exe, "hook", socket},
+		Claude: findProgram("CLAUDE_BIN", "claude"),
+		Codex:  findProgram("CODEX_BIN", "codex"),
+		Hook:   []string{exe, "hook"},
+		Socket: socket,
 		// Captured before Wails can add variables of its own.
 		Env:      os.Environ(),
 		Store:    store,
@@ -70,7 +72,7 @@ func runApp() error {
 	updates := &UpdateService{}
 	app = application.New(application.Options{
 		Name:        title,
-		Description: "Interactive Claude Code sessions",
+		Description: "Interactive AI CLI sessions",
 		Icon:        icon,
 		Services: []application.Service{
 			application.NewService(&SessionService{manager: manager}),
@@ -146,15 +148,16 @@ func windowTitle(list []session.Info) string {
 	return fmt.Sprintf("(%d waiting for you) %s", n, title)
 }
 
-// findClaude also looks in the default install location, because the PATH of a desktop app
-// is often shorter than the PATH of a terminal.
-func findClaude() string {
-	name := cmp.Or(os.Getenv("CLAUDE_BIN"), "claude")
+// findProgram looks up an AI CLI, or the program in the env variable if it is set. It also looks
+// in the default install location, because the PATH of a desktop app is often shorter than the
+// PATH of a terminal.
+func findProgram(env, program string) string {
+	name := cmp.Or(os.Getenv(env), program)
 	if path, err := exec.LookPath(name); err == nil {
 		return path
 	}
-	if home, err := os.UserHomeDir(); err == nil && name == "claude" {
-		if path := filepath.Join(home, ".local", "bin", "claude"); exists(path) {
+	if home, err := os.UserHomeDir(); err == nil && name == program {
+		if path := filepath.Join(home, ".local", "bin", program); exists(path) {
 			return path
 		}
 	}

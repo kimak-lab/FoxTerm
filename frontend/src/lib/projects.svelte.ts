@@ -27,6 +27,14 @@ export function statusColor(t: Info) {
 	return 'text-muted-foreground';
 }
 
+/** The AI CLIs, by terminal type. A shell is not one of them. */
+export const agents: Partial<Record<Kind, { label: string; resume: string }>> = {
+	[Kind.Claude]: { label: 'Claude Code', resume: 'claude --resume' },
+	[Kind.Codex]: { label: 'Codex', resume: 'codex resume' }
+};
+
+export const agentLabel = (t: Info) => agents[t.kind]?.label ?? 'The program';
+
 const SAVE_DELAY = 300;
 
 class Projects {

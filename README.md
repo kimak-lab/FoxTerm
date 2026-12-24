@@ -2,17 +2,19 @@
 
 # ai-cli-interactive
 
-A desktop app for running interactive Claude Code sessions and shells, grouped by project. It is also an MCP server that lets other agents control its Claude sessions. Built with Wails v3 and SvelteKit.
+A desktop app for running interactive Claude Code and Codex sessions and shells, grouped by project. It is also an MCP server that lets other agents control its AI sessions. Built with Wails v3 and SvelteKit.
 
 ## Installation
 
-Requires Linux with GTK 4 and WebKitGTK 6.0, and `claude`.
+Requires Linux with GTK 4 and WebKitGTK 6.0, and `claude`, `codex`, or both.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | bash
 ```
 
-[`install.sh`](install.sh) puts the latest release in `~/.local/bin`, after checking its signature (this needs OpenSSL 3), and adds the app and its icon to the application menu. Nothing is installed if the check fails. To choose a version or another folder:
+[`install.sh`](install.sh) puts the latest release in `~/.local/bin`, after checking its signature (this needs OpenSSL 3), and adds the app and its icon to the application menu. Nothing is installed if the check fails. Run the same command again to update. You can also download the files from the [latest release](https://github.com/kimak-lab/ai-cli-interactive/releases/latest).
+
+To choose a version or another folder:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | VERSION=v1.2.3 INSTALL_DIR=~/bin bash
@@ -22,6 +24,12 @@ Choose a folder you can write to, so that the app can update itself. Then let Cl
 
 ```bash
 claude mcp add -s user ai-cli-interactive -- ~/.local/bin/ai-cli-interactive mcp
+```
+
+Or let Codex control it:
+
+```bash
+codex mcp add ai-cli-interactive -- ~/.local/bin/ai-cli-interactive mcp
 ```
 
 ### From source
@@ -35,21 +43,34 @@ claude mcp add -s user ai-cli-interactive -- "$PWD/bin/ai-cli-interactive" mcp
 
 ## Usage
 
-Open AI CLI Interactive from the application menu, run `ai-cli-interactive`, or let the `start` tool open it.
+Open AI CLI Interactive from the application menu, run `ai-cli-interactive`, or let the `start` or `create_project` tool open it.
 
-- A project is one folder, no matter how many repos are inside it. Each project can hold many terminals: Claude Code or shells.
-- Projects and terminals are saved when the app quits. A saved terminal only starts when you click it: Claude continues its last conversation, a shell starts fresh in the same folder.
+- A project is one folder, no matter how many repos are inside it. Each project can hold many terminals: Claude Code, Codex, or shells.
+- Projects and terminals are saved when the app quits. A saved terminal only starts when you click it: Claude Code and Codex continue their last conversation, a shell starts fresh in the same folder.
 - All terminals of a project are shown together in a two-column grid. Drag a terminal by its title to move it: to the left or right side of another terminal to place them side by side, or to its top or bottom edge for a row of its own. Drag the dividers to resize, and double-click a title to maximize. The layout is saved too.
 - Removing a project closes its terminals without touching its folder.
 - Closing the window while terminals are still running only hides it. Run the app again or use the tray icon to bring it back.
 - "Stop all terminals and quit" in the tray menu stops all processes.
-- In a terminal: `Ctrl+Shift+C` copies, `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code.
+- In a terminal: `Ctrl+Shift+C` copies, `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex.
+
+### Codex
+
+The first time you open Codex, it shows "Hooks need review" for the three hooks of this app. Check that the commands point to `ai-cli-interactive`, then trust them. Codex remembers this, and asks again only if the app moves to another folder. Without the hooks the status still works, but the last answer is not available and the conversation cannot be continued later.
+
+| Permission mode | Codex runs with |
+|---|---|
+| `manual` | A read-only sandbox. Asks before going beyond it |
+| `acceptEdits` | A sandbox that can write in the working folder. Asks before going beyond it |
+| `auto` | Requests reviewed by Codex itself. Only in the app window |
+
+Unlike Claude Code, Codex runs commands inside its sandbox without asking in every mode. These modes replace the approval and sandbox settings in your Codex configuration.
 
 ## MCP tools
 
 | Tool | Purpose |
 |---|---|
-| `start` | Opens a session in `cwd`, with a `model` and `permission_mode` (`manual`, `plan`, `acceptEdits`) |
+| `create_project` | Adds the existing folder `path` as an empty project, with an optional `name`. The agent asks you for the path if you have not given it |
+| `start` | Opens a session in `cwd`, with an `agent` (`claude` or `codex`), a `model`, and a `permission_mode` (`manual`, `acceptEdits`, or, for Claude only, `plan`) |
 | `resume` | Reopens a `saved` or `ended` session and continues its conversation |
 | `send` | Types a prompt or slash command, then presses Enter; only while `idle` |
 | `key` | Presses keys, such as `Down`, `Enter`, `Escape` |
@@ -57,17 +78,19 @@ Open AI CLI Interactive from the application menu, run `ai-cli-interactive`, or 
 | `screen` | Reads the screen and scrollback |
 | `list`, `stop` | List and close sessions |
 
-Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none.
+Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none. Use `create_project` to choose the project name yourself, or to make a subfolder of a project its own project.
 
-The status is derived from Claude Code hooks installed per session through `--settings`, not from the screen text: `starting`, `idle`, `working`, `question`, `permission`, `ended`, plus `saved` for sessions that have not been reopened yet. Your own hooks and settings still apply.
+The status is not derived from the screen text. For Claude Code it comes from hooks installed per session through `--settings`. For Codex it comes from the terminal title, which is set to show only the run state, and hooks supply the rest. The statuses are `starting`, `idle`, `working`, `question`, `permission`, `ended`, plus `saved` for sessions that have not been reopened yet. Your own hooks and settings still apply.
 
 ## Limitations
 
 - Permission, plan approval, and folder trust dialogs can only be answered in the app window. All MCP input is rejected while such a dialog is open.
-- After a permission is granted, the status stays `permission` until the tool finishes running.
-- The `auto` permission mode, which leaves approvals to Claude Code's classifier, can only be chosen in the app window. An `auto` session created by the user can still be used and resumed over MCP.
+- In Claude Code, the status stays `permission` after a permission is granted until the tool finishes running.
+- Codex questions are shown as `permission` too, so only the user can answer them.
+- The Codex status depends on the format of its terminal title. If a new version changes it, sessions stay `starting` and MCP input is rejected. Tested with Codex 0.180.0.
+- The `auto` permission mode, which leaves approvals to the CLI's own classifier, can only be chosen in the app window. An `auto` session created by the user can still be used and resumed over MCP.
 - Shells are not visible over MCP, because typing in a shell would bypass permission dialogs.
-- The `!` prefix, Shift+Tab, and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions.
+- The `!` prefix, Shift+Tab, and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
 - Inside a session, this MCP server offers no tools, so that sessions cannot spawn sessions endlessly.
 
@@ -85,7 +108,7 @@ The socket and log are in `$XDG_RUNTIME_DIR/ai-cli-interactive/`. The project li
 
 | Variable | Purpose |
 |---|---|
-| `CLAUDE_BIN` | Path to a different `claude` |
+| `CLAUDE_BIN`, `CODEX_BIN` | Path to a different `claude` or `codex` |
 | `AI_CLI_INTERACTIVE_SOCKET` | Name of the folder for the socket and project list, for running a separate instance |
 
 ## Development
@@ -95,7 +118,7 @@ wails3 task dev    # hot reload
 wails3 task test   # vet, Go tests, and the frontend type check and tests
 ```
 
-The tests use a fake Claude, so they do not use any quota.
+The tests use a fake Claude and a fake Codex, so they do not use any quota.
 
 ## Updates
 
@@ -103,7 +126,7 @@ A release checks GitHub for a newer version when it opens and every 6 hours. If 
 
 An update is only installed if `SHA256SUMS` is signed with the release key built into the app and the archive matches it. Builds from source never check for updates.
 
-MCP servers that are already running keep using the old version until Claude Code reconnects to them. The protocol in `internal/control` must therefore stay compatible with the previous release.
+MCP servers that are already running keep using the old version until the agent reconnects to them. The protocol in `internal/control` must therefore stay compatible with the previous release.
 
 ## Releases
 

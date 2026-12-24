@@ -13,7 +13,7 @@ var HookEvents = []string{
 	"SubagentStop", "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd",
 }
 
-// ParseHook summarizes the JSON that Claude Code sends to the hook's stdin.
+// ParseHook summarizes the JSON sent to the hook's stdin. Codex uses the same format as Claude Code.
 func ParseHook(r io.Reader) (Event, error) {
 	var in struct {
 		Name         string  `json:"hook_event_name"`

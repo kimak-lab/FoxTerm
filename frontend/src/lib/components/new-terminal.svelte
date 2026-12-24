@@ -7,15 +7,23 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
-	import { errorText, Kind, projects, type Project } from '#lib/projects.svelte.ts';
+	import { agents, errorText, Kind, projects, type Project } from '#lib/projects.svelte.ts';
 	import { focusTerminal } from '#lib/terminal.ts';
 
-	const permissionModes = [
-		{ value: 'manual', label: 'Always ask' },
-		{ value: 'acceptEdits', label: 'Accept file edits automatically' },
-		{ value: 'plan', label: 'Plan only' },
-		{ value: 'auto', label: 'Auto, checked by a classifier' },
-	];
+	const permissionModes: Partial<Record<string, { value: string; label: string }[]>> = {
+		[Kind.Claude]: [
+			{ value: 'manual', label: 'Always ask' },
+			{ value: 'acceptEdits', label: 'Accept file edits automatically' },
+			{ value: 'plan', label: 'Plan only' },
+			{ value: 'auto', label: 'Auto, checked by a classifier' }
+		],
+		// Codex runs commands inside its sandbox without asking.
+		[Kind.Codex]: [
+			{ value: 'manual', label: 'Read only, ask for the rest' },
+			{ value: 'acceptEdits', label: 'Edit and run in this folder, ask for the rest' },
+			{ value: 'auto', label: 'Auto, checked by a classifier' }
+		]
+	};
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
@@ -23,8 +31,17 @@
 	let name = $state('');
 	let model = $state('');
 	let permissionMode = $state('manual');
+	const modes = $derived(permissionModes[kind]);
 	let error = $state('');
 	let busy = $state(false);
+
+	function choose(v: string) {
+		if (!v) return;
+		kind = v;
+		// Models and modes differ per CLI.
+		model = '';
+		permissionMode = 'manual';
+	}
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
@@ -52,8 +69,10 @@
 			<Field.Group>
 				<Field.Field>
 					<Field.Title>Type</Field.Title>
-					<ToggleGroup.Root type="single" variant="outline" aria-label="Terminal type" bind:value={() => kind, (v) => v && (kind = v)}>
-						<ToggleGroup.Item value={Kind.Claude}><BotIcon /> Claude Code</ToggleGroup.Item>
+					<ToggleGroup.Root type="single" variant="outline" aria-label="Terminal type" bind:value={() => kind, choose}>
+						{#each Object.entries(agents) as [value, agent] (value)}
+							<ToggleGroup.Item {value}><BotIcon /> {agent.label}</ToggleGroup.Item>
+						{/each}
 						<ToggleGroup.Item value={Kind.Shell}><TerminalIcon /> Shell</ToggleGroup.Item>
 					</ToggleGroup.Root>
 				</Field.Field>
@@ -69,17 +88,17 @@
 						placeholder={kind}
 					/>
 				</Field.Field>
-				{#if kind === Kind.Claude}
+				{#if modes}
 					<Field.Field>
 						<Field.Label for="model">Model (optional)</Field.Label>
-						<Input id="model" bind:value={model} spellcheck="false" placeholder="Claude Code default" />
+						<Input id="model" bind:value={model} spellcheck="false" placeholder="{agents[kind as Kind]?.label} default" />
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for="mode">Permission mode</Field.Label>
-						<Select.Root type="single" items={permissionModes} bind:value={permissionMode}>
+						<Select.Root type="single" items={modes} bind:value={permissionMode}>
 							<Select.Trigger id="mode" class="w-full"><Select.Value /></Select.Trigger>
 							<Select.Content>
-								{#each permissionModes as mode (mode.value)}
+								{#each modes as mode (mode.value)}
 									<Select.Item {...mode} />
 								{/each}
 							</Select.Content>

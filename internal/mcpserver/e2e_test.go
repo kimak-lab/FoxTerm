@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,14 +23,18 @@ import (
 	"ai-cli-interactive/internal/session"
 )
 
-// This test binary also acts as the hook and as a fake Claude, so that no
+// This test binary also acts as the hook and as a fake Claude and Codex, so that no
 // quota is used.
 func TestMain(m *testing.M) {
 	switch {
-	case len(os.Args) == 4 && os.Args[1] == "hook":
+	case len(os.Args) > 1 && os.Args[1] == "hook":
+		target := []string{os.Getenv(session.HookSocketEnv), os.Getenv(session.HookIDEnv)}
+		if len(os.Args) == 4 {
+			target = os.Args[2:]
+		}
 		e, err := session.ParseHook(os.Stdin)
 		if err == nil {
-			err = control.NewClient(os.Args[2]).Hook(context.Background(), os.Args[3], e)
+			err = control.NewClient(target[0]).Hook(context.Background(), target[1], e)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -36,6 +42,10 @@ func TestMain(m *testing.M) {
 		}
 	case slices.Contains(os.Args, "--settings"):
 		fakeClaude()
+	case slices.Contains(os.Args, "--no-daemon"):
+		fakeCodex()
+	case len(os.Args) == 2 && os.Args[1] == "in-child":
+		fmt.Print(session.InChild())
 	default:
 		os.Exit(m.Run())
 	}
@@ -108,12 +118,81 @@ func fakeClaude() {
 	}
 }
 
+// fakeCodex shows its state in the terminal title. A folder named "nohooks" stands for a user
+// who has not approved the hooks.
+func fakeCodex() {
+	cwd, _ := os.Getwd()
+	title := func(s string) { fmt.Printf("\x1b]0;%s\a", s) }
+	fire := func(event string, extra map[string]any) {
+		in := map[string]any{"session_id": "cid", "hook_event_name": event}
+		for k, v := range extra {
+			in[k] = v
+		}
+		body, _ := json.Marshal(in)
+		re := regexp.MustCompile("^hooks." + event + `=.*command=("(?:[^"\\\\]|\\\\.)*")`)
+		for _, a := range os.Args {
+			if m := re.FindStringSubmatch(a); m != nil && !strings.HasSuffix(cwd, "nohooks") {
+				var command string
+				if err := json.Unmarshal([]byte(m[1]), &command); err != nil {
+					panic(err)
+				}
+				cmd := exec.Command("sh", "-c", command)
+				cmd.Stdin = strings.NewReader(string(body))
+				if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
+					fmt.Println(err, string(out))
+				}
+			}
+		}
+	}
+
+	source := "startup"
+	if os.Args[1] == "resume" {
+		if os.Args[2] != "cid" {
+			fmt.Println("ERROR: No saved session found with ID " + os.Args[2])
+			os.Exit(1)
+		}
+		source = "resume"
+	}
+	fmt.Printf("CODEX source=%s model=%v child=%s\n", source, slices.Contains(os.Args, "-m"), os.Getenv(session.ChildMarker))
+	title("Ready")
+	title("⠋ Starting")
+	time.Sleep(700 * time.Millisecond)
+	title("Ready")
+	asking := false
+	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+		line := in.Text()
+		if asking {
+			asking = false
+			title("⠋ Working")
+			fire("Stop", map[string]any{"last_assistant_message": "permission answered"})
+			title("Ready")
+			continue
+		}
+		fire("UserPromptSubmit", nil)
+		title("⠋ Working")
+		if line == "need permission" {
+			asking = true
+			fire("PermissionRequest", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "rm x", "description": "why"}})
+			title("[ ! ] Action Required")
+			fmt.Println("Allow rm x?")
+			continue
+		}
+		time.Sleep(300 * time.Millisecond)
+		fire("Stop", map[string]any{"last_assistant_message": "echo: " + line})
+		title("Ready")
+	}
+}
+
 type harness struct {
 	t       *testing.T
 	manager *session.Manager
 	client  *control.Client
 	mcp     *mcp.ClientSession
 }
+
+// fastExit keeps the race detector from delaying the exit of every hook and fake CLI by a second.
+// It does not affect the test process.
+const fastExit = "GORACE=atexit_sleep_ms=0"
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
@@ -138,7 +217,7 @@ func openHarness(t *testing.T, store string) *harness {
 		t.Fatal(ok, err)
 	}
 	m, err := session.NewManager(session.Config{
-		Claude: exe, Hook: []string{exe, "hook", socket}, Env: append(os.Environ(), "CLAUDECODE=1", "SHELL=/bin/bash"),
+		Claude: exe, Codex: exe, Hook: []string{exe, "hook"}, Socket: socket, Env: append(os.Environ(), "CLAUDECODE=1", "SHELL=/bin/bash", fastExit),
 		Store: store, StartTimeout: 3 * time.Second,
 	})
 	if err != nil {
@@ -241,6 +320,93 @@ func TestConversation(t *testing.T) {
 	h.want(`No sessions`, "list", nil)
 }
 
+func TestCodexConversation(t *testing.T) {
+	t.Parallel()
+	store := filepath.Join(t.TempDir(), "projects.json")
+	h := openHarness(t, store)
+	cwd := folder(t, "shop")
+	h.deny("start", args{"agent": "codex", "name": "a", "cwd": cwd, "permission_mode": "plan"})
+	h.deny("start", args{"agent": "shell", "name": "a", "cwd": cwd})
+	// Ready is shown for a moment before the MCP servers start, and must not count.
+	h.want(`session: shop/a\n.*status: idle.*source=startup model=true child=1`, "start", args{"agent": "codex", "name": "a", "cwd": cwd, "model": "m"})
+	h.want(`^shop/a\tidle\t[^\t]*\tcodex$`, "list", nil)
+
+	h.want(`status:`, "send", args{"name": "shop/a", "text": "hello"})
+	h.want(`status: idle.*echo: hello`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.deny("send", args{"name": "shop/a", "text": "/permissions"})
+	h.deny("key", args{"name": "shop/a", "keys": []string{"Left"}})
+
+	h.want(`status:`, "send", args{"name": "shop/a", "text": "need permission"})
+	h.eventually("permission", func() bool { return h.manager.List()[0].Status == session.Permission })
+	h.want(`status: permission.*Bash rm x.*window`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.deny("key", args{"name": "shop/a", "keys": []string{"Enter"}})
+	h.deny("send", args{"name": "shop/a", "text": "yes"})
+	if err := h.manager.Input(h.manager.List()[0].ID, "\r"); err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("permission answered", func() bool {
+		i := h.manager.List()[0]
+		return i.LastMessage == "permission answered" && i.Status == session.Idle
+	})
+	h.manager.Shutdown()
+
+	h = openHarness(t, store)
+	h.want(`^shop/a\tsaved\t`, "list", nil)
+	h.want(`status: idle.*source=resume model=false`, "resume", args{"name": "shop/a"})
+	h.want(`status:`, "send", args{"name": "shop/a", "text": "again"})
+	h.want(`echo: again`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.want(`codex resume cid`, "stop", args{"name": "shop/a"})
+}
+
+// Without the hooks, the status still works and the user is told what is missing.
+func TestCodexWithoutHooks(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.want(`status: idle`, "start", args{"agent": "codex", "name": "a", "cwd": folder(t, "nohooks")})
+	h.want(`status: working`, "send", args{"name": "nohooks/a", "text": "hello"})
+	h.want(`status: idle.*error: .*/hooks`, "wait", args{"name": "nohooks/a", "timeout_seconds": 10})
+	if h.manager.List()[0].Resumable {
+		t.Fatal("there is no conversation ID to resume")
+	}
+}
+
+func TestCodexLostConversationStartsOver(t *testing.T) {
+	t.Parallel()
+	store := filepath.Join(t.TempDir(), "projects.json")
+	body := fmt.Sprintf(`{"projects":[{"name":"shop","path":%q,"terminals":[{"kind":"codex","name":"a","cwd":%[1]q,"permissionMode":"manual","conversation":"gone"}]}]}`, t.TempDir())
+	if err := os.WriteFile(store, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := openHarness(t, store)
+	h.want(`status: ended.*No saved session found`, "resume", args{"name": "shop/a"})
+	h.want(`status: idle.*source=startup`, "resume", args{"name": "shop/a"})
+}
+
+// Codex does not pass the marker on to its MCP servers, so it is read from the parent process.
+func TestChildIsFoundThroughParents(t *testing.T) {
+	t.Parallel()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(marker string) string {
+		// The command after it keeps the outer sh from replacing itself with env.
+		cmd := exec.Command("sh", "-c", `env -u "$1" "$0" in-child; exit $?`, exe, session.ChildMarker)
+		cmd.Env = append(os.Environ(), session.ChildMarker+"="+marker)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatal(err, string(out))
+		}
+		return string(out)
+	}
+	if got := run("1"); got != "true" {
+		t.Errorf("inside a session: %s", got)
+	}
+	if got := run(""); got != "false" {
+		t.Errorf("outside a session: %s", got)
+	}
+}
+
 func TestTrustDialogNeedsHuman(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -340,6 +506,51 @@ func TestProjects(t *testing.T) {
 	h.want(`^online-shop-2/a\t[^\n]*$`, "list", nil)
 	if _, err := os.Stat(sub); err != nil {
 		t.Fatal("the project folder was deleted too")
+	}
+}
+
+func TestCreateProject(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	shop := folder(t, "Online Shop")
+	sub := filepath.Join(shop, "api")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.want(`^project: online-shop\npath: `+regexp.QuoteMeta(shop)+`\n`, "create_project", args{"path": shop + "/"})
+	h.want(`No sessions`, "list", nil)
+	// Unlike with start, a subfolder can become a project of its own.
+	h.want(`^project: backend\n`, "create_project", args{"path": sub, "name": "backend"})
+	h.want(`session: backend/a\n`, "start", args{"name": "a", "cwd": sub})
+
+	h.deny("create_project", args{})
+	h.deny("create_project", args{"path": "relative"})
+	h.deny("create_project", args{"path": filepath.Join(shop, "missing")})
+	h.deny("create_project", args{"path": t.TempDir(), "name": "Bad Name"})
+	h.deny("create_project", args{"path": t.TempDir(), "name": "backend"})
+	h.deny("create_project", args{"path": shop, "name": "other"})
+	if p := h.manager.Projects(); len(p) != 2 {
+		t.Fatalf("%+v", p)
+	}
+}
+
+// After an update, the MCP server can be newer than the app that is still running.
+func TestCreateProjectInOlderApp(t *testing.T) {
+	t.Parallel()
+	dir, err := os.MkdirTemp("", "aci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	l, err := net.Listen("unix", filepath.Join(dir, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go http.Serve(l, http.NewServeMux())
+	_, err = control.NewClient(l.Addr().String()).CreateProject(t.Context(), "", dir)
+	if err == nil || !strings.Contains(err.Error(), "older version") {
+		t.Fatal(err)
 	}
 }
 

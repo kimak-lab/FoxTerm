@@ -84,26 +84,26 @@ func TestResumableConversation(t *testing.T) {
 
 func TestGuard(t *testing.T) {
 	for _, text := range []string{"hello\nworld;", "/compact", "a ! b"} {
-		if err := checkSend(Idle, text); err != nil {
+		if err := checkSend(Claude, Idle, text); err != nil {
 			t.Errorf("%q was rejected: %v", text, err)
 		}
 	}
 	for _, text := range []string{"", " ", "!ls", "  !ls", "/permissions", "/PERMIS", "/", "/config x", "a\x1b[201~b", "a\u009bb"} {
-		if checkSend(Idle, text) == nil {
+		if checkSend(Claude, Idle, text) == nil {
 			t.Errorf("%q should be rejected", text)
 		}
 	}
 	for _, s := range []Status{Starting, Working, Question, Permission, Ended, Saved} {
-		if checkSend(s, "hello") == nil {
+		if checkSend(Claude, s, "hello") == nil {
 			t.Errorf("send while %s should be rejected", s)
 		}
 	}
 	for _, s := range []Status{Starting, Permission, Ended, Saved} {
-		if checkKey(s, "Enter") == nil || checkKey(s, "Escape") == nil {
+		if checkKey(Claude, s, "Enter") == nil || checkKey(Claude, s, "Escape") == nil {
 			t.Errorf("key while %s should be rejected", s)
 		}
 	}
-	if checkKey(Working, "Enter") == nil || checkKey(Working, "Escape") != nil || checkKey(Question, "Enter") != nil {
+	if checkKey(Claude, Working, "Enter") == nil || checkKey(Claude, Working, "Escape") != nil || checkKey(Claude, Question, "Enter") != nil {
 		t.Error("wrong key rules")
 	}
 }

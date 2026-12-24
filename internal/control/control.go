@@ -21,6 +21,9 @@ import (
 // ErrNotRunning means the app is not running.
 var ErrNotRunning = errors.New("The AI CLI Interactive app is not running.")
 
+// errOldApp means the running app does not know the requested operation.
+var errOldApp = errors.New("The running app is an older version without support for this. Ask the user to update or restart it.")
+
 // StorePath returns the location of the project list, separate for each instance.
 func StorePath() (string, error) {
 	base, err := os.UserConfigDir()
@@ -98,10 +101,11 @@ type request struct {
 }
 
 type response struct {
-	Info   session.Info   `json:"info"`
-	List   []session.Info `json:"list,omitempty"`
-	Screen string         `json:"screen,omitempty"`
-	Error  string         `json:"error,omitempty"`
+	Info    session.Info    `json:"info"`
+	Project session.Project `json:"project,omitzero"`
+	List    []session.Info  `json:"list,omitempty"`
+	Screen  string          `json:"screen,omitempty"`
+	Error   string          `json:"error,omitempty"`
 }
 
 // Serve handles requests until the listener is closed. show is called when the app is opened again.
@@ -122,8 +126,15 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 			_ = json.NewEncoder(w).Encode(out)
 		})
 	}
+	handle("create-project", func(_ context.Context, in request, out *response) (err error) {
+		out.Project, err = m.CreateProject(in.Name, in.Cwd)
+		return err
+	})
 	handle("start", func(ctx context.Context, in request, out *response) (err error) {
-		in.Kind = session.Claude // shells are for the UI only
+		// Clients from before Codex was supported send no kind.
+		if in.Kind = cmp.Or(in.Kind, session.Claude); !in.Kind.IsAgent() {
+			return errors.New("Only the user may open this type of terminal, in the app window.")
+		}
 		if in.PermissionMode == session.AutoMode {
 			return errors.New("Only the user may choose the auto permission mode, in the app window.")
 		}
@@ -204,6 +215,9 @@ func (c *Client) call(ctx context.Context, op string, in request) (response, err
 		return response{}, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound {
+		return response{}, errOldApp
+	}
 	var out response
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
 		return response{}, fmt.Errorf("cannot read the app's response: %w", err)
@@ -212,6 +226,12 @@ func (c *Client) call(ctx context.Context, op string, in request) (response, err
 		return response{}, errors.New(out.Error)
 	}
 	return out, nil
+}
+
+// CreateProject registers a folder as a project. An empty name is derived from the folder name.
+func (c *Client) CreateProject(ctx context.Context, name, path string) (session.Project, error) {
+	r, err := c.call(ctx, "create-project", request{StartOptions: session.StartOptions{Name: name, Cwd: path}})
+	return r.Project, err
 }
 
 func (c *Client) Start(ctx context.Context, o session.StartOptions) (session.Info, error) {

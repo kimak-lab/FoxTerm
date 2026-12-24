@@ -18,7 +18,7 @@ type spec struct {
 	Cwd            string `json:"cwd"`
 	Model          string `json:"model,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
-	// Conversation is the ID of the Claude conversation that can be continued.
+	// Conversation is the ID of the conversation that can be continued.
 	Conversation string `json:"conversation,omitempty"`
 }
 

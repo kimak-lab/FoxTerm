@@ -1,0 +1,64 @@
+package session
+
+import "fmt"
+
+// agent describes an AI CLI that can run in a terminal. Supporting another CLI means adding an
+// entry to agents.
+type agent struct {
+	label string
+	// modes are the permission modes it supports besides AutoMode. The first is the default.
+	modes []string
+	// command returns the program, its arguments, and extra environment variables.
+	command func(cfg Config, id string, t spec) (path string, args, env []string, err error)
+	// apply records a hook event.
+	apply func(*state, Event)
+	// title derives the status from the terminal title. It is nil if the hooks are enough,
+	// and returns "" for a title it does not recognize.
+	title func(string) Status
+	// checkCommand decides whether MCP may send a slash command. word is in lower case.
+	checkCommand func(word string) error
+	// blockedKeys may not be pressed over MCP.
+	blockedKeys []string
+	// lost is what the program prints if the conversation to continue no longer exists.
+	lost string
+	// resume is the command that continues a conversation outside the app, without the ID.
+	resume string
+}
+
+var agents = map[Kind]agent{
+	Claude: {
+		label:        "Claude Code",
+		modes:        PermissionModes,
+		command:      claudeCommand,
+		apply:        (*state).apply,
+		checkCommand: checkClaudeCommand,
+		lost:         "No conversation found",
+		resume:       "claude --resume",
+	},
+	Codex: {
+		label:        "Codex",
+		modes:        []string{"manual", "acceptEdits"},
+		command:      codexCommand,
+		apply:        (*state).applyCodex,
+		title:        codexTitle,
+		checkCommand: checkCodexCommand,
+		// Left opens Codex's list of all sessions, including ones with other permissions.
+		blockedKeys: []string{"Left"},
+		lost:        "No saved session found",
+		resume:      "codex resume",
+	},
+}
+
+// AgentKinds are the terminal types that MCP can open. The first is the default.
+var AgentKinds = []string{string(Claude), string(Codex)}
+
+// IsAgent reports whether the terminal runs an AI CLI, not a shell.
+func (k Kind) IsAgent() bool {
+	_, ok := agents[k]
+	return ok
+}
+
+// ResumeCommand is the command that continues the conversation outside the app.
+func (i Info) ResumeCommand() string {
+	return fmt.Sprintf("%s %s", agents[i.Kind].resume, i.SessionID)
+}

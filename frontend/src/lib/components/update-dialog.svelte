@@ -57,7 +57,7 @@
 				{#if running}
 					{running === 1 ? '1 running terminal' : `${running} running terminals`} will be stopped.
 				{/if}
-				Your projects and terminals are saved: Claude continues its last conversation when you open it again, and shells start fresh.
+				Your projects and terminals are saved: Claude Code and Codex continue their last conversation when you open them again, and shells start fresh.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
 		<button class="text-muted-foreground hover:text-foreground w-fit text-sm underline underline-offset-4" onclick={() => Browser.OpenURL(update.notesUrl)}>

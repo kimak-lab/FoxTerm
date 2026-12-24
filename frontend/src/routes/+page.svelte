@@ -14,7 +14,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
-	import { errorText, Kind, projects, Status, type Info, type Project } from '#lib/projects.svelte.ts';
+	import { agentLabel, agents, errorText, Kind, projects, Status, type Info, type Project } from '#lib/projects.svelte.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import type { Update } from '../../bindings/ai-cli-interactive';
 
@@ -42,7 +42,7 @@
 			description:
 				t.kind === Kind.Shell
 					? 'The shell and the programs in it will be stopped.'
-					: 'The Claude process will be stopped. You can still reopen the conversation with claude --resume.',
+					: `The ${agentLabel(t)} process will be stopped. You can still reopen the conversation with ${agents[t.kind]?.resume}.`,
 			action: 'Close terminal',
 			run: () => SessionService.Remove(t.id)
 		};
@@ -88,7 +88,7 @@
 						<Empty.Media variant="icon"><FolderPlusIcon /></Empty.Media>
 						<Empty.Title>{project ? 'No terminals yet' : 'No projects yet'}</Empty.Title>
 						<Empty.Description>
-							{project ? 'Open Claude Code or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
+							{project ? 'Open Claude Code, Codex, or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
 						</Empty.Description>
 					</Empty.Header>
 					<Empty.Content>

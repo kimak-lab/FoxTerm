@@ -5,7 +5,8 @@ import (
 	"strings"
 )
 
-// Status of a session is derived from Claude Code hook events, not guessed from the screen text.
+// Status of a session is derived from hook events and, for Codex, from the terminal title. It is
+// not guessed from the screen text.
 type Status string
 
 const (
@@ -21,7 +22,7 @@ const (
 	Saved Status = "saved"
 )
 
-// Event is a summary of one Claude Code hook.
+// Event is a summary of one hook call.
 type Event struct {
 	Name      string `json:"name"`
 	SessionID string `json:"sessionId,omitempty"`
@@ -44,13 +45,17 @@ type state struct {
 	phase   Status
 	pending []pending
 	// notice is a dialog known only from a Notification, such as sandbox network permission.
-	notice      string
+	notice string
+	// asking and requests are only used for Codex: whether a dialog is open, and the permissions
+	// requested since the last one was closed.
+	asking      bool
+	requests    []string
 	sessionID   string
 	lastMessage string
 	err         string
 	events      int
-	// conversation is the ID of a conversation that already has a prompt. Without one, Claude
-	// saves nothing and --resume would fail.
+	// conversation is the ID of a conversation that already has a prompt. Without one, nothing
+	// is saved and it cannot be continued.
 	conversation string
 }
 
@@ -145,7 +150,7 @@ func (s *state) status() Status {
 	switch {
 	case s.phase == Ended:
 		return Ended
-	case s.notice != "" || slices.ContainsFunc(s.pending, func(p pending) bool { return p.tool != toolQuestion }):
+	case s.asking || s.notice != "" || slices.ContainsFunc(s.pending, func(p pending) bool { return p.tool != toolQuestion }):
 		return Permission
 	case len(s.pending) > 0:
 		return Question
@@ -161,6 +166,9 @@ func (s *state) waiting() []string {
 	}
 	if s.notice != "" {
 		out = append(out, s.notice)
+	}
+	if s.asking {
+		out = append(out, s.requests...)
 	}
 	return out
 }

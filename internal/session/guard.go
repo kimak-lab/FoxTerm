@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -53,10 +54,6 @@ func findKey(name string) (keySeq, bool) {
 	return keySeq{}, false
 }
 
-var blockedCommands = []string{
-	"/permissions", "/allowed-tools", "/config", "/settings", "/sandbox", "/add-dir", "/login", "/logout",
-}
-
 func needsHuman(s Status) error {
 	switch s {
 	case Permission:
@@ -69,7 +66,7 @@ func needsHuman(s Status) error {
 	return nil
 }
 
-func checkSend(s Status, text string) error {
+func checkSend(k Kind, s Status, text string) error {
 	if err := needsHuman(s); err != nil {
 		return err
 	}
@@ -93,19 +90,17 @@ func checkSend(s Status, text string) error {
 	}
 	word := strings.ToLower(strings.Fields(trimmed)[0])
 	if strings.HasPrefix(word, "/") {
-		for _, c := range blockedCommands {
-			// Prefixes are rejected too, because Enter can complete them to the full command.
-			if strings.HasPrefix(c, word) {
-				return fmt.Errorf("%s changes permissions or the account, so only the user may run it.", c)
-			}
-		}
+		return agents[k].checkCommand(word)
 	}
 	return nil
 }
 
-func checkKey(s Status, key string) error {
+func checkKey(k Kind, s Status, key string) error {
 	if err := needsHuman(s); err != nil {
 		return err
+	}
+	if slices.Contains(agents[k].blockedKeys, key) {
+		return fmt.Errorf("Only the user may press %s in %s.", key, agents[k].label)
 	}
 	if s == Working && key != "Escape" && key != "Ctrl+C" {
 		return errors.New("While the session is working only Escape and Ctrl+C are allowed, because a permission dialog can appear at any time.")

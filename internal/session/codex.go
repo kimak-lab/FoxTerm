@@ -1,0 +1,131 @@
+package session
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// Codex runs its SessionStart hook only when the first turn starts, and has no hook for every
+// kind of dialog. So the status comes from the terminal title, which is set to show only the run
+// state and never contains text from the model. The hooks supply what the title cannot: the
+// conversation ID, the last answer, and what a permission is for.
+
+// codexHookEvents are the Codex hooks installed in every session.
+var codexHookEvents = []string{"UserPromptSubmit", "PermissionRequest", "Stop"}
+
+func codexCommand(cfg Config, id string, t spec) (string, []string, []string, error) {
+	var args []string
+	if t.Conversation != "" {
+		args = append(args, "resume", t.Conversation)
+	}
+	// In the shared background server, hooks would not get this session's environment.
+	args = append(args, "--no-daemon", "-c", `tui.terminal_title=["activity","run-state"]`)
+
+	// The user approves the hooks once, and Codex asks again if the command changes. It must
+	// therefore be the same for every session: the socket and ID are passed in the environment.
+	words := make([]string, len(cfg.Hook))
+	for i, w := range cfg.Hook {
+		words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+	}
+	command, err := json.Marshal(strings.Join(words, " ")) // also a valid TOML string
+	if err != nil {
+		return "", nil, nil, err
+	}
+	for _, e := range codexHookEvents {
+		args = append(args, "-c", fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=10}]}]`, e, command))
+	}
+
+	// The permissions are always passed, so that the user's Codex defaults cannot widen them.
+	switch t.PermissionMode {
+	case AutoMode:
+		args = append(args, "--approve-for-me")
+	case "acceptEdits":
+		args = append(args, "-a", "on-request", "-s", "workspace-write")
+	default:
+		args = append(args, "-a", "on-request", "-s", "read-only")
+	}
+	if t.Conversation == "" && t.Model != "" {
+		args = append(args, "-m", t.Model)
+	}
+	return cfg.Codex, args, []string{HookSocketEnv + "=" + cfg.Socket, HookIDEnv + "=" + id}, nil
+}
+
+// codexTitle reads titles such as "Ready", "⠋ Working", and "[ ! ] Action Required".
+func codexTitle(title string) Status {
+	if strings.Contains(title, "Action Required") {
+		return Permission
+	}
+	words := strings.Fields(title)
+	if len(words) == 0 {
+		return ""
+	}
+	switch words[len(words)-1] {
+	case "Starting":
+		return Starting
+	case "Ready":
+		return Idle
+	case "Working", "Thinking", "Waiting":
+		return Working
+	}
+	return ""
+}
+
+const errNoCodexHooks = "Codex did not run this app's hooks, so the last answer is not available and the conversation cannot be continued later. Approve them with /hooks in this terminal."
+
+// show applies a status read from the title. Only changes are passed in.
+func (s *state) show(next Status) {
+	s.events++
+	switch next {
+	case Permission:
+		s.asking = true
+		return
+	case Starting:
+		// MCP servers can start late, even during a turn.
+		if s.phase == Idle {
+			s.phase = Starting
+		}
+		return
+	case Idle:
+		if s.phase == Working && s.conversation == "" {
+			s.err = errNoCodexHooks
+		}
+	}
+	s.phase, s.asking, s.requests = next, false, nil
+}
+
+func (s *state) applyCodex(e Event) {
+	s.events++
+	if e.Name == "PermissionRequest" {
+		// Codex may still approve it by itself. Only the title tells whether it asks the user.
+		s.requests = append(s.requests, strings.TrimSpace(e.Tool+" "+e.Detail))
+		return
+	}
+	if e.Agent != "" {
+		return
+	}
+	switch e.Name {
+	case "UserPromptSubmit":
+		s.phase = Working
+		s.sessionID, s.conversation = e.SessionID, e.SessionID
+		s.lastMessage, s.err = "", ""
+	case "Stop":
+		// The title ends the turn, because another Stop hook can make Codex continue.
+		s.lastMessage = e.Message
+	}
+}
+
+// codexCommands are the slash commands allowed over MCP. Codex has many that change permissions,
+// run saved commands, or open other sessions, so new ones must not be allowed by default.
+var codexCommands = []string{
+	"/clear", "/compact", "/diff", "/init", "/new", "/recap", "/review", "/status", "/usage",
+}
+
+func checkCodexCommand(word string) error {
+	// A path such as /home/me is not a command.
+	if slices.Contains(codexCommands, word) || strings.Contains(word[1:], "/") {
+		return nil
+	}
+	return fmt.Errorf("Only the user may run %s. Allowed here: %s.", word, strings.Join(codexCommands, ", "))
+}

@@ -1,4 +1,4 @@
-// Command ai-cli-interactive is a desktop app for interactive Claude Code sessions,
+// Command ai-cli-interactive is a desktop app for interactive AI CLI sessions,
 // and the MCP server that controls them.
 package main
 
@@ -46,6 +46,8 @@ func main() {
 		err = runApp()
 	case len(args) == 1 && args[0] == "mcp":
 		err = runMCP()
+	case len(args) == 1 && args[0] == "hook":
+		err = runHook(os.Getenv(session.HookSocketEnv), os.Getenv(session.HookIDEnv))
 	case len(args) == 3 && args[0] == "hook":
 		err = runHook(args[1], args[2])
 	default:
@@ -75,7 +77,7 @@ func runMCP() error {
 	defer cancel()
 	client := control.NewClient(socket)
 	launch := func(ctx context.Context) error { return launchApp(ctx, client, filepath.Dir(socket)) }
-	server := mcpserver.New(version, client, launch, os.Getenv(session.ChildMarker) != "")
+	server := mcpserver.New(version, client, launch, session.InChild())
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 

@@ -1,11 +1,10 @@
-// Package session manages projects and their terminals: interactive Claude Code sessions or shells inside a PTY.
+// Package session manages projects and their terminals: interactive AI CLI sessions or shells inside a PTY.
 package session
 
 import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -38,14 +37,14 @@ var (
 	PermissionModes = []string{"manual", "plan", "acceptEdits"}
 )
 
-// AutoMode leaves permission decisions to Claude Code's classifier. Only the user may choose it,
+// AutoMode leaves permission decisions to the CLI's own classifier. Only the user may choose it,
 // in the UI, because over MCP this mode would bypass the permission guards.
 const AutoMode = "auto"
 
 const (
 	defaultCols, defaultRows = 140, 45
 
-	// Delay between the text and Enter, so that Claude can finish processing the paste.
+	// Delay between the text and Enter, so that the program can finish processing the paste.
 	pasteDelay = 300 * time.Millisecond
 	// Local slash commands trigger no events, so the wait is short.
 	sendTimeout = 3 * time.Second
@@ -53,6 +52,8 @@ const (
 	killTimeout = 3 * time.Second
 	// Output is collected briefly so that the UI is not flooded with small events.
 	flushDelay = 8 * time.Millisecond
+	// Codex shows Ready for a moment before it starts its MCP servers.
+	settleDelay = 500 * time.Millisecond
 )
 
 // Kind is the type of program in a terminal.
@@ -60,6 +61,7 @@ type Kind string
 
 const (
 	Claude Kind = "claude"
+	Codex  Kind = "codex"
 	// Shell is only available from the UI. Over MCP, a shell would bypass the permission guards.
 	Shell Kind = "shell"
 )
@@ -67,9 +69,13 @@ const (
 type Config struct {
 	// Claude is the path or name of the claude program.
 	Claude string
-	// Hook is the start of the hook command; the session ID is appended to it.
-	Hook []string
-	Env  []string
+	// Codex is the path or name of the codex program.
+	Codex string
+	// Hook is the hook command. It is told the Socket and the session ID, as arguments or in
+	// the environment.
+	Hook   []string
+	Socket string
+	Env    []string
 	// Store is the project list file. If empty, the list is not saved.
 	Store string
 	// StartTimeout limits the wait in WaitReady; it defaults to 15 seconds.
@@ -137,8 +143,10 @@ type session struct {
 	sending sync.Mutex
 
 	// Guarded by Manager.mu.
-	state   state
-	dead    bool
+	state state
+	dead  bool
+	// shown is the last status read from the terminal title.
+	shown   Status
 	changed chan struct{}
 }
 
@@ -215,11 +223,11 @@ func (m *Manager) find(match func(*session) bool) *session {
 	return nil
 }
 
-// byName finds a Claude session for MCP. Shells are deliberately not visible here.
+// byName finds an AI CLI session for MCP. Shells are deliberately not visible here.
 func (m *Manager) byName(address string) (*session, error) {
 	project, name, _ := strings.Cut(address, "/")
 	if s := m.find(func(s *session) bool {
-		return s.spec.Kind == Claude && s.project.name == project && s.spec.Name == name
+		return s.spec.Kind.IsAgent() && s.project.name == project && s.spec.Name == name
 	}); s != nil {
 		return s, nil
 	}
@@ -242,13 +250,13 @@ func (m *Manager) running(id string) (*session, error) {
 	return s, err
 }
 
-// List returns Claude sessions only, for MCP.
+// List returns AI CLI sessions only, for MCP.
 func (m *Manager) List() []Info {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []Info{}
 	for _, s := range m.sessions {
-		if s.spec.Kind == Claude {
+		if s.spec.Kind.IsAgent() {
 			out = append(out, m.infoLocked(s))
 		}
 	}
@@ -260,7 +268,7 @@ func (m *Manager) Busy() bool {
 	return m.find(func(s *session) bool { return s.pty != nil && !s.dead }) != nil
 }
 
-// Start opens a new terminal and returns right away without waiting for Claude to be ready.
+// Start opens a new terminal and returns right away without waiting for it to be ready.
 func (m *Manager) Start(o StartOptions) (Info, error) {
 	m.mu.Lock()
 	s, err := m.createLocked(o)
@@ -304,8 +312,8 @@ func (m *Manager) createLocked(o StartOptions) (*session, error) {
 	}
 
 	t := spec{Kind: o.Kind, Name: o.Name, Cwd: o.Cwd}
-	if o.Kind == Claude {
-		t.Model, t.PermissionMode = o.Model, cmp.Or(o.PermissionMode, PermissionModes[0])
+	if a, ok := agents[o.Kind]; ok {
+		t.Model, t.PermissionMode = o.Model, cmp.Or(o.PermissionMode, a.modes[0])
 	}
 	s, err := m.launchLocked(p, t)
 	if err != nil {
@@ -318,7 +326,7 @@ func (m *Manager) createLocked(o StartOptions) (*session, error) {
 	return s, nil
 }
 
-// Open restarts a saved or ended terminal. Claude continues its last conversation;
+// Open restarts a saved or ended terminal. An AI CLI continues its last conversation;
 // a shell starts fresh in the same folder.
 func (m *Manager) Open(id string) (Info, error) {
 	old, err := m.byID(id)
@@ -373,18 +381,18 @@ func (t spec) check() error {
 	if err := checkFolder(t.Cwd); err != nil {
 		return err
 	}
-	switch t.Kind {
-	case Shell:
+	if t.Kind == Shell {
 		return nil
-	case Claude:
-	default:
+	}
+	a, ok := agents[t.Kind]
+	if !ok {
 		return fmt.Errorf("Unknown terminal type: %s", t.Kind)
 	}
 	if t.Model != "" && !modelRE.MatchString(t.Model) {
 		return fmt.Errorf("Invalid model: %s", t.Model)
 	}
-	if t.PermissionMode != AutoMode && !slices.Contains(PermissionModes, t.PermissionMode) {
-		return fmt.Errorf("Invalid permission mode: %s", t.PermissionMode)
+	if t.PermissionMode != AutoMode && !slices.Contains(a.modes, t.PermissionMode) {
+		return fmt.Errorf("Invalid permission mode for %s: %s", a.label, t.PermissionMode)
 	}
 	return nil
 }
@@ -407,12 +415,16 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 		s.cmd = exec.Command(userShell(m.cfg.Env))
 		s.cmd.Env = ShellEnv(m.cfg.Env)
 	} else {
-		args, err := m.claudeArgs(s.id, t)
+		a := agents[t.Kind]
+		path, args, env, err := a.command(m.cfg, s.id, t)
 		if err != nil {
 			return nil, err
 		}
-		s.cmd = exec.Command(m.cfg.Claude, args...)
-		s.cmd.Env = ChildEnv(m.cfg.Env)
+		s.cmd = exec.Command(path, args...)
+		s.cmd.Env = append(ChildEnv(m.cfg.Env), env...)
+		if a.title != nil {
+			s.term.onTitle = func(title string) { m.title(s, a.title(title)) }
+		}
 	}
 	s.cmd.Dir = t.Cwd
 	s.cmd.Env = append(s.cmd.Env, "PWD="+t.Cwd)
@@ -425,23 +437,6 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 	return s, nil
 }
 
-func (m *Manager) claudeArgs(id string, t spec) ([]string, error) {
-	settings, err := m.settings(id)
-	if err != nil {
-		return nil, err
-	}
-	// The permission mode is always passed: without it, a manual session could resume in a different default mode.
-	args := []string{"--settings", settings, "--permission-mode", t.PermissionMode}
-	if t.Conversation != "" {
-		// Claude continues with the conversation's last model.
-		return append(args, "--resume", t.Conversation), nil
-	}
-	if t.Model != "" {
-		args = append(args, "--model", t.Model)
-	}
-	return args, nil
-}
-
 func userShell(env []string) string {
 	shell := ""
 	for _, kv := range env {
@@ -450,16 +445,6 @@ func userShell(env []string) string {
 		}
 	}
 	return cmp.Or(shell, "/bin/sh")
-}
-
-func (m *Manager) settings(id string) (string, error) {
-	hook := map[string]any{"type": "command", "command": m.cfg.Hook[0], "args": append(slices.Clone(m.cfg.Hook[1:]), id), "timeout": 10}
-	hooks := map[string]any{}
-	for _, e := range HookEvents {
-		hooks[e] = []any{map[string]any{"hooks": []any{hook}}}
-	}
-	b, err := json.Marshal(map[string]any{"hooks": hooks})
-	return string(b), err
 }
 
 func (m *Manager) run(s *session) {
@@ -519,8 +504,8 @@ func (m *Manager) run(s *session) {
 		case <-time.After(500 * time.Millisecond):
 		}
 		s.input.close()
-		// Claude may have deleted the conversation. The next open then starts fresh.
-		lost := failed && s.spec.Conversation != "" && strings.Contains(s.term.text(0), "No conversation found")
+		// The conversation may have been deleted. The next open then starts fresh.
+		lost := failed && s.spec.Conversation != "" && strings.Contains(s.term.text(0), agents[s.spec.Kind].lost)
 		m.update(s, func() {
 			s.dead = true
 			if lost {
@@ -574,7 +559,7 @@ func (m *Manager) remove(s *session) Info {
 	return last
 }
 
-// Stop closes a session on behalf of MCP. Its conversation can still be opened with claude --resume.
+// Stop closes a session on behalf of MCP. Its conversation can still be continued outside the app.
 func (m *Manager) Stop(name string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -601,13 +586,39 @@ func (m *Manager) Shutdown() {
 	each(all, (*session).terminate)
 }
 
-// Hook records an event from a Claude Code hook.
+// title records the status shown in the terminal title.
+func (m *Manager) title(s *session, next Status) {
+	m.mu.Lock()
+	same := next == "" || next == s.shown
+	if !same {
+		s.shown = next
+	}
+	settle := next == Idle && s.state.phase == Starting
+	m.mu.Unlock()
+	switch {
+	case same:
+	case settle:
+		time.AfterFunc(settleDelay, func() {
+			m.update(s, func() {
+				if s.shown == Idle && s.state.phase == Starting {
+					s.state.show(Idle)
+				}
+			})
+		})
+	default:
+		m.update(s, func() { s.state.show(next) })
+	}
+}
+
+// Hook records an event from a hook of the AI CLI.
 func (m *Manager) Hook(id string, e Event) error {
 	s, err := m.running(id)
 	if err != nil {
 		return err
 	}
-	m.update(s, func() { s.state.apply(e) })
+	if a, ok := agents[s.spec.Kind]; ok {
+		m.update(s, func() { a.apply(&s.state, e) })
+	}
 	return nil
 }
 
@@ -619,7 +630,7 @@ func (m *Manager) Send(ctx context.Context, name, text string) (Info, error) {
 	}
 	s.sending.Lock()
 	defer s.sending.Unlock()
-	if err := checkSend(m.info(s).Status, text); err != nil {
+	if err := checkSend(s.spec.Kind, m.info(s).Status, text); err != nil {
 		return Info{}, err
 	}
 	text = strings.TrimSpace(text)
@@ -650,7 +661,7 @@ func (m *Manager) Key(name string, names []string) (Info, error) {
 		if !ok {
 			return Info{}, fmt.Errorf("Unknown key: %s", n)
 		}
-		if err := checkKey(m.info(s).Status, n); err != nil {
+		if err := checkKey(s.spec.Kind, m.info(s).Status, n); err != nil {
 			return Info{}, err
 		}
 		seq := k.normal
@@ -672,7 +683,7 @@ func (m *Manager) Wait(ctx context.Context, name string, timeout time.Duration) 
 	return m.until(ctx, s, timeout, func(i Info) bool { return i.Status != Working && i.Status != Starting }), nil
 }
 
-// WaitReady waits until Claude is ready to accept a prompt after Start.
+// WaitReady waits until the session is ready to accept a prompt after Start.
 func (m *Manager) WaitReady(ctx context.Context, name string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {

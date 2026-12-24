@@ -15,7 +15,7 @@ import (
 	"ai-cli-interactive/internal/session"
 )
 
-const instructions = "Controls interactive Claude Code sessions shown in the AI CLI Interactive desktop app. " +
+const instructions = "Controls interactive Claude Code and Codex sessions shown in the AI CLI Interactive desktop app. " +
 	"Every session belongs to a project, which is one folder. After start, refer to a session by its full name, project/terminal. " +
 	"Flow: start, send, wait, then stop when done. " +
 	"Permission and folder trust dialogs may only be answered by the user in the app window: ask the user to open it, " +
@@ -26,11 +26,17 @@ type nameArgs struct {
 	Name string `json:"name" jsonschema:"Full session name: project/terminal, as returned by start and list"`
 }
 
+type createProjectArgs struct {
+	Path string `json:"path" jsonschema:"Absolute path to an existing folder, as given by the user"`
+	Name string `json:"name,omitempty" jsonschema:"Project name: lowercase letters, digits, and hyphens. Derived from the folder name if omitted"`
+}
+
 type startArgs struct {
 	Name           string `json:"name" jsonschema:"Terminal name within the project: lowercase letters, digits, and hyphens"`
+	Agent          string `json:"agent,omitempty" jsonschema:"AI CLI to run"`
 	Cwd            string `json:"cwd" jsonschema:"Absolute working folder. The session joins the project that contains this folder; if there is none, a new project is created"`
-	Model          string `json:"model,omitempty" jsonschema:"Model alias or ID, for example sonnet"`
-	PermissionMode string `json:"permission_mode,omitempty" jsonschema:"Initial permission mode of the session"`
+	Model          string `json:"model,omitempty" jsonschema:"Model alias or ID, for example sonnet for claude"`
+	PermissionMode string `json:"permission_mode,omitempty" jsonschema:"Initial permission mode of the session. codex does not support plan, and in every mode it runs commands inside its sandbox without asking"`
 }
 
 type sendArgs struct {
@@ -61,9 +67,27 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 		return server
 	}
 
-	add(server, &mcp.Tool{Name: "start", Description: "Opens a new interactive Claude Code session in the app."},
+	add(server, &mcp.Tool{Name: "create_project", Description: "Adds an existing folder to the app as an empty project, without opening a session. " +
+		"If the user has not said where the folder is, ask them for its path before calling this, and do not guess it. " +
+		"Not needed before start, which creates a missing project by itself: use this when the user asks for a project, " +
+		"wants to choose its name, or wants a subfolder of a project to be a project of its own."},
+		func(p map[string]*jsonschema.Schema) { p["name"].Pattern = session.NamePattern },
+		func(ctx context.Context, a createProjectArgs) (string, error) {
+			if err := launch(ctx); err != nil {
+				return "", err
+			}
+			p, err := c.CreateProject(ctx, a.Name, a.Path)
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("project: %s\npath: %s\nTo open a session in it, call start with this path as cwd.", p.Name, p.Path), nil
+		})
+
+	add(server, &mcp.Tool{Name: "start", Description: "Opens a new interactive Claude Code or Codex session in the app."},
 		func(p map[string]*jsonschema.Schema) {
 			p["name"].Pattern = session.NamePattern
+			p["agent"].Enum = enum(session.AgentKinds)
+			p["agent"].Default = []byte(`"claude"`)
 			p["model"].Pattern = session.ModelPattern
 			p["permission_mode"].Enum = enum(session.PermissionModes)
 			p["permission_mode"].Default = []byte(`"manual"`)
@@ -72,7 +96,12 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			if err := launch(ctx); err != nil {
 				return "", err
 			}
-			i, err := c.Start(ctx, session.StartOptions{Name: a.Name, Cwd: a.Cwd, Model: a.Model, PermissionMode: a.PermissionMode})
+			i, err := c.Start(ctx, session.StartOptions{Kind: session.Kind(a.Agent), Name: a.Name, Cwd: a.Cwd, Model: a.Model, PermissionMode: a.PermissionMode})
+			if err == nil && string(i.Kind) != a.Agent {
+				// An app from before Codex was supported ignores the kind.
+				_, err = c.Stop(ctx, i.Address())
+				return "", errors.Join(fmt.Errorf("The running app is an older version without %s support. Ask the user to restart it.", a.Agent), err)
+			}
 			return report(ctx, c, i, err)
 		})
 
@@ -115,7 +144,7 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			return report(ctx, c, i, err)
 		})
 
-	add(server, &mcp.Tool{Name: "list", Description: "Lists all sessions and their status.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+	add(server, &mcp.Tool{Name: "list", Description: "Lists all sessions with their status, folder, and AI CLI.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		nil,
 		func(ctx context.Context, _ struct{}) (string, error) {
 			all, err := c.List(ctx)
@@ -127,12 +156,12 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			}
 			lines := make([]string, len(all))
 			for i, s := range all {
-				lines[i] = fmt.Sprintf("%s\t%s\t%s", s.Address(), s.Status, s.Cwd)
+				lines[i] = fmt.Sprintf("%s\t%s\t%s\t%s", s.Address(), s.Status, s.Cwd, s.Kind)
 			}
 			return strings.Join(lines, "\n"), nil
 		})
 
-	add(server, &mcp.Tool{Name: "stop", Description: "Closes a session. Its conversation can still be opened with claude --resume.", Annotations: &mcp.ToolAnnotations{DestructiveHint: jsonschema.Ptr(true)}},
+	add(server, &mcp.Tool{Name: "stop", Description: "Closes a session. Its conversation can still be continued outside the app.", Annotations: &mcp.ToolAnnotations{DestructiveHint: jsonschema.Ptr(true)}},
 		nil,
 		func(ctx context.Context, a nameArgs) (string, error) {
 			i, err := c.Stop(ctx, a.Name)
@@ -142,7 +171,7 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			if i.SessionID == "" {
 				return "Session closed.", nil
 			}
-			return "Session closed. Continue with: claude --resume " + i.SessionID, nil
+			return "Session closed. Continue with: " + i.ResumeCommand(), nil
 		})
 	return server
 }

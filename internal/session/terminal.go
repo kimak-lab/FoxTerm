@@ -28,11 +28,15 @@ type terminal struct {
 	out      []byte
 	attached bool
 	seq      uint64
+	// onTitle is called for every new title, without holding mu. It is set before the first write.
+	onTitle func(string)
+	titles  []string
 }
 
 func newTerminal(cols, rows int) *terminal {
 	t := &terminal{emu: cvt.NewEmulator(cols, rows), modes: map[int]bool{}, cols: cols, rows: rows}
 	t.emu.SetScrollbackSize(scrollbackLines)
+	t.emu.SetCallbacks(cvt.Callbacks{Title: func(title string) { t.titles = append(t.titles, title) }})
 	track := func(on bool) cvt.CsiHandler {
 		return func(params ansi.Params) bool {
 			for i := range params {
@@ -53,10 +57,17 @@ func newTerminal(cols, rows int) *terminal {
 
 func (t *terminal) write(p []byte) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	_, _ = t.emu.Write(p)
 	if t.attached {
 		t.out = append(t.out, p...)
+	}
+	titles := t.titles
+	t.titles = nil
+	t.mu.Unlock()
+	if t.onTitle != nil {
+		for _, title := range titles {
+			t.onTitle(title)
+		}
 	}
 }
 

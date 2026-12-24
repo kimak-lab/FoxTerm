@@ -151,13 +151,13 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	term.attachCustomKeyEventHandler((e) => {
 		const copy = e.ctrlKey && e.shiftKey && e.code === 'KeyC';
 		const paste = e.ctrlKey && e.shiftKey && e.code === 'KeyV';
-		const newline = kind === Kind.Claude && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey;
+		const newline = kind !== Kind.Shell && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey;
 		if (!copy && !paste && !newline) return true;
 		e.preventDefault();
 		if (e.type === 'keydown') {
 			if (copy && term.hasSelection()) void Clipboard.SetText(term.getSelection());
 			if (paste) void Clipboard.Text().then((text) => term.paste(text));
-			if (newline) void send('\x1b\r'); // Alt+Enter: a new line in Claude Code
+			if (newline) void send('\x1b\r'); // Alt+Enter: a new line in Claude Code and Codex
 		}
 		return false;
 	});

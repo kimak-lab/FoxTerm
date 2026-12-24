@@ -9,7 +9,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Side } from '#lib/layout.ts';
-	import { errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
+	import { agentLabel, errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
 	import { focusTerminal, showTerminal } from '#lib/terminal.ts';
 	import { cn } from '#lib/utils.js';
 
@@ -121,7 +121,7 @@
 	{/if}
 	{#if needsYou(t)}
 		<p class="border-b bg-amber-500/10 px-3 py-1.5 text-xs wrap-anywhere" role="status">
-			{t.status === Status.Permission ? 'Claude is waiting for your permission' : 'Claude has a question'}{#if t.status === Status.Permission && t.waiting?.length}:
+			{agentLabel(t)} {t.status === Status.Permission && t.waiting?.length ? 'is waiting for your permission' : 'is waiting for your answer'}{#if t.status === Status.Permission && t.waiting?.length}:
 				<code class="font-mono">{t.waiting.join(' · ')}</code>{/if}
 		</p>
 	{:else if t.status === Status.Ended}
@@ -140,7 +140,7 @@
 					{:else if t.resumable}
 						The last conversation can be continued.
 					{:else}
-						There is no conversation yet, so Claude starts fresh.
+						There is no conversation yet, so {agentLabel(t)} starts fresh.
 					{/if}
 				</Empty.Description>
 			</Empty.Header>
