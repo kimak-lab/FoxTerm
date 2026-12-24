@@ -38,7 +38,7 @@ func NewWindow(m *Manager, output func(Output)) *Window {
 // Attach returns the contents of a terminal, and passes on its output from then on. Output can
 // already arrive before Attach returns.
 func (w *Window) Attach(id string) (Attached, error) {
-	v, err := w.manager.Watch(id, WatchOptions{History: AllHistory})
+	v, err := w.manager.Watch(id, WatchOptions{History: AllHistory, Buffer: NoLimit})
 	if err != nil {
 		return Attached{}, err
 	}

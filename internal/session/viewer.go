@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"io"
@@ -8,19 +9,29 @@ import (
 	"time"
 )
 
-// AllHistory asks for everything above the screen.
-const AllHistory = -1
+const (
+	// AllHistory asks for everything above the screen.
+	AllHistory = -1
+	// NoLimit is for a viewer in the same process that must not miss output, however late it is.
+	NoLimit = -1
+
+	defaultBuffer = 1 << 20
+)
 
 type WatchOptions struct {
 	// History is the number of lines above the screen that the viewer starts with.
 	History int
+	// Buffer is how many bytes of output are kept for a viewer that does not read them, 1 MiB if it
+	// is 0. After more than that, the viewer gets the screen instead, without lines above it.
+	Buffer int
 }
 
 // Update is one step of what a terminal shows. It has either a Screen or Output.
 type Update struct {
 	// Seq counts the updates of one viewer, from 1.
 	Seq uint64
-	// Screen replaces everything that was shown before. The first update always has one.
+	// Screen replaces everything that was shown before. The first update always has one, and so has
+	// the one after output that was dropped because the viewer was too slow.
 	Screen *Screen
 	Output []byte
 }
@@ -37,6 +48,7 @@ type Viewer struct {
 	// fresh means that the next update is the screen, so output is not collected until then.
 	fresh   bool
 	pending []Update
+	size    int // of the pending output
 	seq     uint64
 	closed  bool
 }
@@ -87,6 +99,7 @@ func (v *Viewer) take() (u Update, ok bool, err error) {
 	case len(v.pending) > 0:
 		u = v.pending[0]
 		v.pending = slices.Delete(v.pending, 0, 1)
+		v.size -= len(u.Output)
 	default:
 		select {
 		case <-t.ended:
@@ -105,6 +118,13 @@ func (v *Viewer) outputLocked(p []byte) {
 	if v.fresh {
 		return // it will be on the screen already
 	}
+	if limit := cmp.Or(v.options.Buffer, defaultBuffer); limit != NoLimit && v.size+len(p) > limit {
+		v.pending, v.size = nil, 0
+		v.fresh, v.options.History = true, 0
+		v.signal()
+		return
+	}
+	v.size += len(p)
 	if n := len(v.pending); n > 0 && v.pending[n-1].Output != nil {
 		v.pending[n-1].Output = append(v.pending[n-1].Output, p...)
 	} else {

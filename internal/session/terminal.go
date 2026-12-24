@@ -2,7 +2,6 @@ package session
 
 import (
 	"cmp"
-	"fmt"
 	"image/color"
 	"slices"
 	"strings"
@@ -37,6 +36,10 @@ type terminal struct {
 	cols, rows int
 	scrollback int
 	viewers    []*Viewer
+	// partial is the start of a sequence or character whose rest has not arrived yet, and sequence
+	// has read just that.
+	partial  []byte
+	sequence *ansi.Parser
 	// ended is closed when no more output follows.
 	ended chan struct{}
 	// onTitle is called for every new title, without holding mu. It is set before the first write.
@@ -45,7 +48,7 @@ type terminal struct {
 }
 
 func newTerminal(cols, rows int) *terminal {
-	t := &terminal{emu: cvt.NewEmulator(cols, rows), modes: map[int]bool{}, cols: cols, rows: rows, ended: make(chan struct{})}
+	t := &terminal{emu: cvt.NewEmulator(cols, rows), modes: map[int]bool{}, cols: cols, rows: rows, sequence: ansi.NewParser(), ended: make(chan struct{})}
 	t.configure(Options{})
 	t.emu.SetCallbacks(cvt.Callbacks{Title: func(title string) { t.titles = append(t.titles, title) }})
 	track := func(on bool) cvt.CsiHandler {
@@ -85,6 +88,7 @@ func (t *terminal) configure(o Options) {
 func (t *terminal) write(p []byte) {
 	t.mu.Lock()
 	_, _ = t.emu.Write(p)
+	t.trackPartial(p)
 	for _, v := range t.viewers {
 		v.outputLocked(p)
 	}
@@ -119,56 +123,6 @@ func (t *terminal) resize(cols, rows int) {
 	defer t.mu.Unlock()
 	t.cols, t.rows = cols, rows
 	t.emu.Resize(cols, rows)
-}
-
-// Screen is terminal content that can be written to an empty emulator of the same size.
-type Screen struct {
-	Data string `json:"data"`
-	Cols int    `json:"cols"`
-	Rows int    `json:"rows"`
-}
-
-// screenLocked returns the screen with history lines above it, or all of them for AllHistory.
-func (t *terminal) screenLocked(history int) Screen {
-	var b strings.Builder
-	sb := t.emu.Scrollback()
-	first := 0
-	if history != AllHistory {
-		first = max(0, sb.Len()-history)
-	}
-	for i := first; i < sb.Len(); i++ {
-		b.WriteString(trimLine(sb.Line(i).Render()))
-		b.WriteString("\r\n")
-	}
-	if t.emu.IsAltScreen() {
-		b.WriteString("\x1b[?1049h\x1b[H")
-	}
-	lines := strings.Split(t.emu.Render(), "\n")
-	for i := range t.rows {
-		if i > 0 {
-			b.WriteString("\r\n")
-		}
-		if i < len(lines) {
-			b.WriteString(trimLine(lines[i]))
-		}
-	}
-	for _, m := range restorableModes {
-		if t.modes[m] {
-			fmt.Fprintf(&b, "\x1b[?%dh", m)
-		}
-	}
-	pos := t.emu.CursorPosition()
-	fmt.Fprintf(&b, "\x1b[%d;%dH", pos.Y+1, pos.X+1)
-	if t.emu.CursorHidden() {
-		b.WriteString("\x1b[?25l")
-	}
-	return Screen{Data: b.String(), Cols: t.cols, Rows: t.rows}
-}
-
-// trimLine drops uncolored spaces at the end of a line. If they were sent, a line as wide as
-// the screen would wrap as soon as the UI narrows the terminal.
-func trimLine(rendered string) string {
-	return strings.TrimRight(rendered, " \r") + "\x1b[m"
 }
 
 // text returns the screen as plain text, preceded by history lines of scrollback.

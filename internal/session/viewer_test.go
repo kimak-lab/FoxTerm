@@ -124,3 +124,70 @@ func TestViewerHistory(t *testing.T) {
 		v.Close()
 	}
 }
+
+// A viewer that stops reading must cost little memory and hold up nothing. Nothing depends on how
+// long it stops, only on how much output there is meanwhile.
+func TestSlowViewer(t *testing.T) {
+	t.Parallel()
+	const total = 5 * defaultBuffer
+	term := newTerminal(80, 24)
+	slow := term.watch(WatchOptions{History: AllHistory})
+	next(t, slow)
+	fast := term.watch(WatchOptions{Buffer: NoLimit})
+	next(t, fast)
+
+	got := make(chan int, 1)
+	go func() {
+		n := 0
+		for n < total {
+			u, err := fast.Next(t.Context())
+			if err != nil {
+				break
+			}
+			n += len(u.Output)
+		}
+		got <- n
+	}()
+	chunk := []byte(strings.Repeat("\x1b[32mok\x1b[m some output of a build that does not end\r\n", 600))
+	largest := 0
+	for written := 0; written < total; {
+		p := chunk[:min(len(chunk), total-written)]
+		term.write(p)
+		written += len(p)
+		largest = max(largest, slow.size)
+	}
+	if n := <-got; n != total {
+		t.Errorf("the other viewer got %d bytes", n)
+	}
+	if largest > defaultBuffer {
+		t.Errorf("%d bytes were kept for the slow viewer", largest)
+	}
+
+	u := next(t, slow)
+	if u.Screen == nil || len(u.Screen.Data) > 10_000 {
+		t.Fatalf("want a screen without the lines above it, got %+v", u)
+	}
+	copied := newTerminal(u.Screen.Cols, u.Screen.Rows)
+	copied.write([]byte(u.Screen.Data))
+	// From here on it gets the output again.
+	term.write([]byte("\x1b[2;2Hnew"))
+	copied.write(next(t, slow).Output)
+	if got, want := contents(copied), contents(term); got != want {
+		t.Errorf("\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestSlowViewerGetsEnd(t *testing.T) {
+	term := newTerminal(20, 5)
+	v := term.watch(WatchOptions{Buffer: 10})
+	next(t, v)
+	term.write([]byte("0123456789"))
+	term.write([]byte("last"))
+	term.end()
+	if u := next(t, v); u.Screen == nil || !strings.Contains(u.Screen.Data, "last") {
+		t.Fatalf("%+v", u)
+	}
+	if _, err := v.Next(t.Context()); err != io.EOF {
+		t.Fatal(err)
+	}
+}
