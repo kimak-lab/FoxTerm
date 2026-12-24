@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // spec holds the terminal settings that are saved so it can be reopened.
@@ -25,6 +26,7 @@ type spec struct {
 type savedProject struct {
 	Name      string `json:"name"`
 	Path      string `json:"path"`
+	Pinned    bool   `json:"pinned,omitempty"`
 	Terminals []spec `json:"terminals"`
 	Layout    []Row  `json:"layout,omitempty"`
 }
@@ -51,7 +53,7 @@ func (m *Manager) load() error {
 		return os.Rename(m.cfg.Store, m.cfg.Store+".corrupt")
 	}
 	for _, sp := range file.Projects {
-		p := &project{id: rand.Text(), name: sp.Name, path: sp.Path, layout: sp.Layout}
+		p := &project{id: rand.Text(), name: sp.Name, path: sp.Path, pinned: sp.Pinned, layout: sp.Layout}
 		m.projects = append(m.projects, p)
 		for _, t := range sp.Terminals {
 			s := &session{id: rand.Text(), project: p, spec: t, state: newState(t), changed: make(chan struct{})}
@@ -59,6 +61,16 @@ func (m *Manager) load() error {
 			m.sessions = append(m.sessions, s)
 		}
 	}
+	// Only a file edited by hand can have them mixed.
+	slices.SortStableFunc(m.projects, func(a, b *project) int {
+		switch {
+		case a.pinned == b.pinned:
+			return 0
+		case a.pinned:
+			return -1
+		}
+		return 1
+	})
 	m.stored = body
 	return nil
 }
@@ -89,7 +101,7 @@ func (m *Manager) snapshot() ([]byte, error) {
 	defer m.mu.Unlock()
 	file := savedFile{Projects: []savedProject{}}
 	for _, p := range m.projects {
-		sp := savedProject{Name: p.name, Path: p.path, Terminals: []spec{}, Layout: p.layout}
+		sp := savedProject{Name: p.name, Path: p.path, Pinned: p.pinned, Terminals: []spec{}, Layout: p.layout}
 		for _, s := range m.sessions {
 			if s.project == p {
 				sp.Terminals = append(sp.Terminals, s.specLocked())

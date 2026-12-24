@@ -86,8 +86,11 @@ func TestCodexCommand(t *testing.T) {
 	if !slices.Contains(a, `hooks.Stop=[{hooks=[{type="command",command="'/it'\\''s here/app' 'hook'",timeout=10}]}]`) {
 		t.Errorf("hook: %q", a)
 	}
-	if got := args("1", spec{Conversation: "c", Model: "m"}); got[0] != "resume" || got[1] != "c" || slices.Contains(got, "-m") {
+	if got := args("1", spec{Conversation: "c", Model: "m", Cwd: "/d"}); !slices.Equal(got[:4], []string{"resume", "c", "-C", "/d"}) || slices.Contains(got, "-m") {
 		t.Errorf("resume: %q", got)
+	}
+	if got := args("1", spec{Cwd: "/d"}); slices.Contains(got, "-C") {
+		t.Errorf("start: %q", got)
 	}
 }
 

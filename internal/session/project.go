@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,9 +21,11 @@ var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
 // Project is one folder and the terminals in it.
 type Project struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Path      string `json:"path"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+	// Pinned projects come before all others.
+	Pinned    bool   `json:"pinned"`
 	Terminals []Info `json:"terminals"`
 	// Layout is how the terminals are arranged on screen. The UI adds any terminals missing from it.
 	Layout []Row `json:"layout"`
@@ -56,6 +59,7 @@ func renameTile(rows []Row, from, to string) []Row {
 
 type project struct {
 	id, name, path string
+	pinned         bool
 	layout         []Row
 }
 
@@ -70,7 +74,7 @@ func (m *Manager) Projects() []Project {
 }
 
 func (m *Manager) projectLocked(p *project) Project {
-	out := Project{ID: p.id, Name: p.name, Path: p.path, Terminals: []Info{}, Layout: p.layout}
+	out := Project{ID: p.id, Name: p.name, Path: p.path, Pinned: p.pinned, Terminals: []Info{}, Layout: p.layout}
 	for _, s := range m.sessions {
 		if s.project == p {
 			out.Terminals = append(out.Terminals, m.infoLocked(s))
@@ -150,6 +154,112 @@ func (m *Manager) UpdateProject(name, newName, path string) (Project, error) {
 	return out, nil
 }
 
+// RenameProject is UpdateProject for the UI, which refers to projects by ID.
+func (m *Manager) RenameProject(id, name string) (Project, error) {
+	if !nameRE.MatchString(name) {
+		return Project{}, errName
+	}
+	m.mu.Lock()
+	p, err := m.projectByIDLocked(id)
+	if err == nil {
+		err = m.takenLocked(p, name, p.path)
+	}
+	if err != nil {
+		m.mu.Unlock()
+		return Project{}, err
+	}
+	p.name = name
+	out := m.projectLocked(p)
+	m.mu.Unlock()
+	m.changed()
+	return out, nil
+}
+
+// ChangeProjectFolder moves a project to another folder on behalf of the user. Terminals stay in the
+// old folder while it exists. If it is gone, they could never be reopened there, so they are reopened
+// in the new one. Running programs are not affected.
+func (m *Manager) ChangeProjectFolder(id, path string) (Project, error) {
+	if err := checkFolder(path); err != nil {
+		return Project{}, err
+	}
+	path = filepath.Clean(path)
+	m.mu.Lock()
+	p, err := m.projectByIDLocked(id)
+	if err == nil {
+		err = m.takenLocked(p, p.name, path)
+	}
+	if err != nil {
+		m.mu.Unlock()
+		return Project{}, err
+	}
+	if _, err := os.Stat(p.path); errors.Is(err, fs.ErrNotExist) {
+		for _, s := range m.sessions {
+			if s.project == p {
+				s.spec.Cwd = moved(s.spec.Cwd, p.path, path)
+			}
+		}
+	}
+	p.path = path
+	out := m.projectLocked(p)
+	m.mu.Unlock()
+	m.changed()
+	return out, nil
+}
+
+// moved returns the counterpart in the folder to of a path inside the folder from. A path outside
+// from, or without a counterpart, is returned as it is.
+func moved(path, from, to string) string {
+	rel, err := filepath.Rel(from, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return path
+	}
+	next := filepath.Join(to, rel)
+	if checkFolder(next) != nil {
+		return path
+	}
+	return next
+}
+
+// MoveProject pins or unpins a project and puts it before another one of that group. If before is
+// empty, or not in that group anymore, the project goes to the end of the group.
+func (m *Manager) MoveProject(id, before string, pinned bool) error {
+	m.mu.Lock()
+	p, err := m.projectByIDLocked(id)
+	if err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	rest := slices.DeleteFunc(slices.Clone(m.projects), func(q *project) bool { return q == p })
+	i := slices.IndexFunc(rest, func(q *project) bool { return q.id == before && q.pinned == pinned })
+	if i < 0 && pinned {
+		i = slices.IndexFunc(rest, func(q *project) bool { return !q.pinned })
+	}
+	if i < 0 {
+		i = len(rest)
+	}
+	p.pinned = pinned
+	m.projects = slices.Insert(rest, i, p)
+	m.mu.Unlock()
+	m.changed()
+	return nil
+}
+
+// ProjectFolder returns the folder of a project, if it still exists.
+func (m *Manager) ProjectFolder(id string) (string, error) {
+	m.mu.Lock()
+	p, err := m.projectByIDLocked(id)
+	if err != nil {
+		m.mu.Unlock()
+		return "", err
+	}
+	path := p.path
+	m.mu.Unlock()
+	if checkFolder(path) != nil {
+		return "", fmt.Errorf("The folder no longer exists: %s", path)
+	}
+	return path, nil
+}
+
 // DeleteProject removes a project without terminals on behalf of MCP. Unlike RemoveProject, it
 // never closes a terminal, because that could be a shell the user is working in.
 func (m *Manager) DeleteProject(name string) error {
@@ -177,6 +287,13 @@ func (m *Manager) projectIndexLocked(name string) (int, error) {
 		return i, fmt.Errorf("Project %q does not exist. Use a name from the list_projects tool.", name)
 	}
 	return i, nil
+}
+
+func (m *Manager) projectByIDLocked(id string) (*project, error) {
+	if i := slices.IndexFunc(m.projects, func(p *project) bool { return p.id == id }); i >= 0 {
+		return m.projects[i], nil
+	}
+	return nil, errNoProject
 }
 
 // SetLayout saves the terminal layout arranged by the user.

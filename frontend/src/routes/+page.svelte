@@ -5,32 +5,40 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { Clipboard } from '@wailsio/runtime';
 	import { SessionService } from '../../bindings/foxterm';
+	import ChangeFolder from '#lib/components/change-folder.svelte';
 	import Confirm, { type Question } from '#lib/components/confirm.svelte';
 	import NewProject from '#lib/components/new-project.svelte';
 	import NewTerminal from '#lib/components/new-terminal.svelte';
+	import type { ProjectActions } from '#lib/components/project-menu.svelte';
 	import ProjectSidebar from '#lib/components/project-sidebar.svelte';
+	import RenameProject from '#lib/components/rename-project.svelte';
 	import SettingsPage from '#lib/components/settings-page.svelte';
 	import TerminalGrid from '#lib/components/terminal-grid.svelte';
 	import UpdateDialog from '#lib/components/update-dialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
-	import { agentLabel, agents, errorText, Kind, projects, Status, type Info, type Project } from '#lib/projects.svelte.ts';
+	import { agentLabel, agents, errorText, Kind, projects, savedTerminals, type Info, type Project } from '#lib/projects.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
+	import { sidebarWidth } from '#lib/sidebar.svelte.ts';
 	import { restyleTerminals } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
+	import { cn } from '#lib/utils.js';
 	import type { Update } from '../../bindings/foxterm';
 
 	let settingsOpen = $state(false);
 	let creatingProject = $state(false);
 	let creatingIn = $state.raw<Project>();
+	let renaming = $state.raw<Project>();
+	let relocating = $state.raw<Project>();
 	let question = $state.raw<Question>();
 	let updating = $state.raw<Update>();
 	let error = $state('');
 
 	const project = $derived(projects.project);
-	const saved = $derived(projects.terminals.filter((t) => t.status === Status.Saved));
+	const saved = $derived(savedTerminals(project));
 
 	$effect(() => projects.connect());
 	$effect(() => updates.connect());
@@ -49,10 +57,24 @@
 
 	const update = () => (updating = updates.available ?? undefined);
 
-	async function openAll() {
+	/** For actions without a dialog to show an error in. */
+	async function attempt(action: () => Promise<unknown>) {
 		error = '';
-		const failed = (await Promise.allSettled(saved.map((t) => SessionService.Open(t.id)))).find((r) => r.status === 'rejected');
-		if (failed) error = errorText(failed.reason);
+		try {
+			await action();
+		} catch (e) {
+			error = errorText(e);
+		}
+	}
+
+	async function openAll(p: Project) {
+		settingsOpen = false;
+		projects.show(p.id);
+		await attempt(async () => {
+			const results = await Promise.allSettled(savedTerminals(p).map((t) => SessionService.Open(t.id)));
+			const failed = results.find((r) => r.status === 'rejected');
+			if (failed) throw failed.reason;
+		});
 	}
 
 	function askClose(t: Info) {
@@ -75,10 +97,24 @@
 			run: () => SessionService.RemoveProject(p.id)
 		};
 	}
+
+	const actions: ProjectActions = {
+		newTerminal,
+		openAll,
+		move: (p, to) => attempt(() => projects.move(p.id, to)),
+		rename: (p) => (renaming = p),
+		changeFolder: (p) => (relocating = p),
+		openFolder: (p) => attempt(() => SessionService.OpenProjectFolder(p.id)),
+		copyPath: (p) => attempt(() => Clipboard.SetText(p.path)),
+		remove: askRemove
+	};
 </script>
 
-<Sidebar.Provider class="h-svh">
-	<ProjectSidebar bind:settingsOpen onnewproject={newProject} onnewterminal={newTerminal} onupdate={update} />
+<Sidebar.Provider
+	class={cn('h-svh', sidebarWidth.dragging && '**:data-[slot=sidebar-container]:transition-none **:data-[slot=sidebar-gap]:transition-none')}
+	style="--sidebar-width: {sidebarWidth.css}"
+>
+	<ProjectSidebar bind:settingsOpen onnewproject={newProject} {actions} onupdate={update} />
 	<Sidebar.Inset class="min-h-0 min-w-0">
 		<header class="flex h-11 shrink-0 items-center gap-2 border-b px-2">
 			<Sidebar.Trigger />
@@ -89,7 +125,7 @@
 				<h2 class="text-sm font-medium whitespace-nowrap">{project.name}</h2>
 				<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path}</span>
 				{#if saved.length > 1}
-					<Button variant="outline" size="sm" onclick={openAll}><PlayIcon /> Open all ({saved.length})</Button>
+					<Button variant="outline" size="sm" onclick={() => openAll(project)}><PlayIcon /> Open all ({saved.length})</Button>
 				{/if}
 				{#if projects.terminals.length > 1}
 					<Button variant="ghost" size="sm" title="Even out into two columns" onclick={() => projects.even()}><GridIcon /> <span class="max-lg:sr-only">Tidy up</span></Button>
@@ -100,7 +136,12 @@
 				</Button>
 			{/if}
 		</header>
-		{#if error && !settingsOpen}<p class="text-destructive bg-destructive/10 border-b px-3 py-1.5 text-xs" role="alert">{error}</p>{/if}
+		{#if error}
+			<div class="text-destructive bg-destructive/10 flex items-center gap-2 border-b py-1 pr-2 pl-3 text-xs" role="alert">
+				<p class="min-w-0 flex-1 wrap-anywhere">{error}</p>
+				<Button variant="ghost" size="icon-xs" aria-label="Dismiss error" title="Dismiss" onclick={() => (error = '')}><XIcon /></Button>
+			</div>
+		{/if}
 		<div class="min-h-0 flex-1">
 			{#if settingsOpen}
 				<SettingsPage onupdate={update} />
@@ -138,5 +179,7 @@
 	/>
 {/if}
 {#if creatingIn}<NewTerminal project={creatingIn} onclose={() => (creatingIn = undefined)} />{/if}
+{#if renaming}<RenameProject project={renaming} onclose={() => (renaming = undefined)} />{/if}
+{#if relocating}<ChangeFolder project={relocating} onclose={() => (relocating = undefined)} />{/if}
 {#if updating}<UpdateDialog update={updating} onclose={() => (updating = undefined)} />{/if}
 {#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

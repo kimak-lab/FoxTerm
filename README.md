@@ -75,6 +75,10 @@ Open FoxTerm from the application menu, run `foxterm`, or let the `start` or `cr
 - A project is one folder, no matter how many repos are inside it. Each project can hold many terminals: Claude Code, Codex, or shells.
 - Projects and terminals are saved when the app quits. A saved terminal only starts when you click it: Claude Code and Codex continue their last conversation, a shell starts fresh in the same folder.
 - All terminals of a project are shown together in a two-column grid. Drag a terminal by its title to move it: to the left or right side of another terminal to place them side by side, or to its top or bottom edge for a row of its own. Drag the dividers to resize, and double-click a title to maximize. The layout is saved too.
+- Right-click a project in the sidebar, or press Shift+F10 on it, to rename it, change or open its folder, copy its path, open all its saved terminals, or remove it.
+- Drag the right edge of the sidebar to resize it, or double-click the edge to reset it. The width is remembered.
+- Drag a project in the sidebar to change the order, or press Alt+↑ or Alt+↓ on it. Pinned projects always come first: pin one from its right-click menu, or drag it between projects that are pinned already. The `list_projects` tool uses the same order.
+- Changing the folder of a project moves no files. If you have already moved the folder yourself, its terminals are reopened in the new one, with their conversations. Claude Code needs version 2.1.223 or newer for that; an older version starts a new conversation. While the old folder still exists, terminals stay in it.
 - Removing a project closes its terminals without touching its folder.
 - Closing the window while terminals are still running only hides it. Run the app again or use the tray icon to bring it back.
 - "Stop all terminals and quit" in the tray menu stops all processes.
@@ -153,6 +157,8 @@ The socket and log are in `$XDG_RUNTIME_DIR/foxterm/`. The project list and the 
 |---|---|
 | `CLAUDE_BIN`, `CODEX_BIN` | Path to a different `claude` or `codex`, unless the settings name one |
 | `FOXTERM_SOCKET` | Name of the folder for the socket, project list, and settings, for running a separate instance |
+
+Every terminal gets `~/.local/bin` at the front of its `PATH` if it is not in there yet, so that hooks and tools installed there are found when the app is started from the desktop.
 
 ## Updates
 

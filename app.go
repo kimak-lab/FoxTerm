@@ -107,6 +107,7 @@ func runApp() error {
 	})
 	prefs.app, prefs.window, prefs.manager = app, window, manager
 	prefs.follow()
+	disableKeyMenu(window)
 	show := func() { window.Show().Focus() }
 
 	// Closing the window does not kill terminals that are still running.
