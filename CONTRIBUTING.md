@@ -80,7 +80,7 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 
 - Keep each pull request to one change, and explain why it is needed.
 - Add or update tests for changes in behavior, and update the README if users will notice them.
-- Make sure that `wails3 task test` passes. CI runs it on Linux and Windows, on amd64 and arm64.
+- Make sure that `wails3 task test` passes. CI does not run it for pull requests, so say in the pull request on which systems you ran it.
 - Write commit messages as [Conventional Commits](https://www.conventionalcommits.org), such as `fix: show the app icon in the taskbar`.
 - Write code, comments, documentation, and UI text in English.
 
@@ -88,7 +88,7 @@ Unless you state otherwise, any contribution you intentionally submit to this pr
 
 ## Releases
 
-This part is for maintainers. GitHub Actions builds and tests every pull request and every push to `main`. The binaries are attached to the workflow run for 14 days.
+This part is for maintainers. GitHub Actions only builds and tests tags such as `v1.2.3`, on Linux and Windows, on amd64 and arm64. To check a branch before you tag it, run the workflow by hand: `gh workflow run build.yml --ref <branch>`. The binaries are attached to the workflow run for 14 days.
 
 To publish a release, push a tag, then approve the `release` job in GitHub Actions. The tag is the only source of the version, so there is no version to change in the code:
 
