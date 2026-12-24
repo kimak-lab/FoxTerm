@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Adds the icon, and the version to the file names, then writes SHA256SUMS with two signatures by the
-# same key: SHA256SUMS.sig for the app, and SHA256SUMS.sshsig for ssh-keygen. macOS and Windows come
+# same key: SHA256SUMS.sig for the app, and SHA256SUMS.sshsig for ssh-keygen. Windows comes
 # with ssh-keygen, but not with an openssl that can check the first.
 # Usage: RELEASE_KEY="$(cat release.pem)" scripts/sign-release.sh v1.2.3 <folder>
 #

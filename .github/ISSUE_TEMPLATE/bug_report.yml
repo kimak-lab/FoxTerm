@@ -42,5 +42,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: If an agent opened the app, its log is `app.log` in `$XDG_RUNTIME_DIR/foxterm` on Linux, `~/Library/Caches/foxterm` on macOS, or `%LOCALAPPDATA%\foxterm` on Windows. Otherwise, on Linux and macOS, run `foxterm` in a terminal and copy its output.
+      description: If an agent opened the app, its log is `app.log` in `$XDG_RUNTIME_DIR/foxterm` on Linux, or `%LOCALAPPDATA%\foxterm` on Windows. Otherwise, on Linux, run `foxterm` in a terminal and copy its output.
       render: text

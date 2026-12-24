@@ -19,7 +19,7 @@ function Install-FoxTerm {
     # The key in build/release.pub, for ssh-keygen. scripts/sign-release.sh checks that.
     $releaseKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJOQl04XJBzrnkpMWs7mfV3r4HmTl+NIgRU2JIiy4diE'
 
-    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { throw 'This script is for Windows. Use install.sh on Linux and macOS.' }
+    if ([Environment]::OSVersion.Platform -ne 'Win32NT') { throw 'This script is for Windows. Use install.sh on Linux.' }
     if ([Environment]::OSVersion.Version.Build -lt 17763) { throw 'Windows 10 version 1809 or newer is required.' }
     $machine = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     $arch = switch ($machine) {

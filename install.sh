@@ -5,7 +5,7 @@
 #
 # Options, as environment variables:
 #   VERSION      release to install, such as v1.2.3 (default: the latest)
-#   INSTALL_DIR  where to put the app (default: ~/.local/bin, or ~/Applications on macOS)
+#   INSTALL_DIR  where to put the app (default: ~/.local/bin)
 set -euo pipefail
 
 releases="https://github.com/kimak-lab/FoxTerm/releases"
@@ -117,11 +117,7 @@ main() {
       os=linux signature=SHA256SUMS.sig tools="curl tar openssl sha256sum"
       dir="${INSTALL_DIR:-$HOME/.local/bin}"
       ;;
-    Darwin)
-      os=darwin signature=SHA256SUMS.sshsig tools="curl tar ssh-keygen shasum"
-      dir="${INSTALL_DIR:-$HOME/Applications}"
-      ;;
-    *) fail "only Linux and macOS are supported here. On Windows, use install.ps1" ;;
+    *) fail "only Linux is supported here. On Windows, use install.ps1" ;;
   esac
   case "$(uname -m)" in
     x86_64 | amd64) arch=amd64 ;;
