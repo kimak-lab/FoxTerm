@@ -173,7 +173,7 @@ func fakeCodex() {
 			in[k] = v
 		}
 		body, _ := json.Marshal(in)
-		re := regexp.MustCompile("^hooks." + event + `=.*command=("(?:[^"\\\\]|\\\\.)*")`)
+		re := regexp.MustCompile("^hooks." + event + `=.*command=("(?:[^"\\]|\\.)*")`)
 		for _, a := range os.Args {
 			if m := re.FindStringSubmatch(a); m != nil && !strings.HasSuffix(cwd, "nohooks") {
 				var command string
@@ -398,9 +398,9 @@ func TestConversation(t *testing.T) {
 	h.send(`status:`, "shop/a", "hello; world;")
 	h.want(`status: idle.*echo: hello; world;`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 	h.want(`status: idle`, "key", args{"name": "shop/a", "keys": []string{"Shift+Tab"}})
-	// The fake CLI reads the bytes of the key as part of the next line.
+	// The fake CLI reads the bytes of the key as part of the next line. Windows passes on a tab.
 	h.send(`status:`, "shop/a", "again")
-	h.want(`status: idle.*echo: [^\n]*\[Zagain`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.want(`status: idle.*echo: [^\n]*(\[Z|\t)again`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 
 	h.send(`status:`, "shop/a", "need permission")
 	h.want(`status: permission.*Bash rm x.*window`, "wait", args{"name": "shop/a", "timeout_seconds": 10})

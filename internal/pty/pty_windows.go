@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -24,6 +25,8 @@ type PTY struct {
 	// mu keeps the console open while it is resized. console is 0 once it is closed.
 	mu      sync.Mutex
 	console windows.Handle
+
+	hungUp, ended atomic.Bool
 }
 
 // Programs inherit whether they ignore Ctrl+C. The app ignores it if whatever started the app did
@@ -161,8 +164,15 @@ func limitJob(job windows.Handle, flags uint32) error {
 }
 
 func (p *PTY) Pid() int                       { return p.pid }
-func (p *PTY) Read(buf []byte) (int, error)   { return p.out.Read(buf) }
 func (p *PTY) Write(data []byte) (int, error) { return p.in.Write(data) }
+
+func (p *PTY) Read(buf []byte) (int, error) {
+	n, err := p.out.Read(buf)
+	if err != nil {
+		p.ended.Store(true)
+	}
+	return n, err
+}
 
 func (p *PTY) Resize(cols, rows int) error {
 	p.mu.Lock()
@@ -190,8 +200,12 @@ func (p *PTY) Wait() error {
 }
 
 // Closing the console can take until the programs have exited and their output has been read.
-func (p *PTY) Hangup() { go p.closeConsole() }
-func (p *PTY) Kill()   { _ = windows.TerminateJobObject(p.job, 1) }
+func (p *PTY) Hangup() {
+	p.hungUp.Store(true)
+	go p.closeConsole()
+}
+
+func (p *PTY) Kill() { _ = windows.TerminateJobObject(p.job, 1) }
 
 func (p *PTY) closeConsole() {
 	p.mu.Lock()
@@ -205,6 +219,10 @@ func (p *PTY) closeConsole() {
 
 // Close must be called after Wait has returned.
 func (p *PTY) Close() error {
+	// A program that was just starting during Hangup can miss it, and then keeps the output open.
+	if p.hungUp.Load() && !p.ended.Load() {
+		p.Kill()
+	}
 	go p.closeConsole()
 	for _, f := range []*os.File{p.in, p.out} {
 		if f != nil {

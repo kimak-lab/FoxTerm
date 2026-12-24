@@ -31,14 +31,22 @@ func TestMain(m *testing.M) {
 			cols, rows := terminalSize()
 			fmt.Printf("size=%dx%d\n", cols, rows)
 		}
-	case "tree":
+	case "tree", "tree at start": // the second does not wait until the child runs
 		cmd := exec.Command(os.Args[0], "sleep")
+		out, err := cmd.StdoutPipe()
+		if err != nil {
+			panic(err)
+		}
 		if err := cmd.Start(); err != nil {
 			panic(err)
+		}
+		if mode == "tree" {
+			_, _ = out.Read(make([]byte, 1))
 		}
 		fmt.Printf("child=%d.\n", cmd.Process.Pid)
 		time.Sleep(time.Minute)
 	case "sleep":
+		fmt.Println("running")
 		time.Sleep(time.Minute)
 	default:
 		os.Exit(m.Run())
@@ -105,12 +113,20 @@ func (x *terminal) find(pattern string) string {
 
 func (x *terminal) finish() error {
 	x.t.Helper()
+	return x.finishWithin(10*time.Second, true)
+}
+
+// finishWithin waits for the program, and then until the output ends or the time is up.
+func (x *terminal) finishWithin(limit time.Duration, mustEnd bool) error {
+	x.t.Helper()
 	select {
 	case err := <-x.exited:
 		select {
 		case <-x.ended:
-		case <-time.After(10 * time.Second):
-			x.t.Fatal("the output does not end")
+		case <-time.After(limit):
+			if mustEnd {
+				x.t.Error("the output does not end")
+			}
 		}
 		_ = x.Close()
 		return err
@@ -166,6 +182,17 @@ func TestStop(t *testing.T) {
 			_ = x.finish()
 			stopped(t, child)
 		})
+	}
+}
+
+// The child may not notice the hangup yet, but must not keep running once the terminal is closed.
+func TestHangupAtStart(t *testing.T) {
+	for range 5 {
+		x := start(t, "tree at start")
+		child, _ := strconv.Atoi(x.find(`child=(\d+)\.`))
+		x.Hangup()
+		_ = x.finishWithin(500*time.Millisecond, false)
+		stopped(t, child)
 	}
 }
 
