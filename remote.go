@@ -107,3 +107,13 @@ func (s *RemoteComputersService) Defaults(id string) (api.Defaults, error) {
 	}
 	return c.Defaults()
 }
+
+// ListFolder returns the folders in a folder on another computer, because its own folder picker would
+// open on the screen there. Without a path, it starts at the home folder.
+func (s *RemoteComputersService) ListFolder(id, path, child string) (api.Folder, error) {
+	c, err := s.computers.Get(id)
+	if err != nil {
+		return api.Folder{}, err
+	}
+	return c.ListFolder(path, child)
+}

@@ -639,6 +639,12 @@ func (c *Client) Defaults() (out api.Defaults, err error) {
 	return out, err
 }
 
+// ListFolder returns the folders in a folder on the host. See api.FolderArgs.
+func (c *Client) ListFolder(path, child string) (out api.Folder, err error) {
+	err = c.call("list-folder", api.FolderArgs{Path: path, Child: child}, &out)
+	return out, err
+}
+
 // Pair asks for approval on a host that is not known yet. onCode gets the code to compare with the
 // one on the host. The connection to the host was made by ssh, which has checked its key, so the key
 // of the app there is accepted and kept.

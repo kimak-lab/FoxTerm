@@ -150,7 +150,8 @@ var ops = map[string]op{
 	"models": {late: true, run: with(func(c *conn, a api.ModelsArgs) (any, error) {
 		return c.server.cfg.Manager.Models(c.ctx, a.Kind)
 	})},
-	"defaults": {late: true, run: with(func(c *conn, _ struct{}) (any, error) { return c.server.cfg.Defaults(), nil })},
+	"defaults":    {late: true, run: with(func(c *conn, _ struct{}) (any, error) { return c.server.cfg.Defaults(), nil })},
+	"list-folder": {late: true, run: with(func(_ *conn, a api.FolderArgs) (any, error) { return listFolder(a) })},
 }
 
 var errNotWatched = errors.New("The terminal is no longer shown here.")

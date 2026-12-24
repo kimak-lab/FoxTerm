@@ -287,7 +287,7 @@ func (a *app) everything(project session.Project, terminal string) map[string]an
 		"change-folder":  api.ProjectArgs{ProjectID: project.ID, Path: a.t.TempDir()},
 		"move-project":   api.MoveArgs{ProjectID: project.ID, Pinned: true},
 		"remove-project": api.ProjectArgs{ProjectID: project.ID},
-		"models":         api.ModelsArgs{Kind: session.Claude}, "defaults": struct{}{},
+		"models":         api.ModelsArgs{Kind: session.Claude}, "defaults": struct{}{}, "list-folder": api.FolderArgs{},
 	}
 }
 

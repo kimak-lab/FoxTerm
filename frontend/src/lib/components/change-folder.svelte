@@ -4,6 +4,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import FolderPicker from '#lib/components/folder-picker.svelte';
 	import { errorText, projects, type Project } from '#lib/projects.svelte.ts';
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
@@ -12,10 +13,17 @@
 	// svelte-ignore state_referenced_locally
 	const before = project.path;
 	let path = $state(before);
+	const computer = $derived(projects.computerOf(project.id));
 	let error = $state('');
 	let busy = $state(false);
+	/** Whether the user is choosing a folder of another computer. */
+	let picking = $state(false);
 
 	async function pick() {
+		if (computer) {
+			picking = true;
+			return;
+		}
 		error = '';
 		try {
 			path = (await SessionService.PickFolder(path)) || path;
@@ -54,7 +62,7 @@
 					<Field.Label for="path">Folder</Field.Label>
 					<div class="flex gap-2">
 						<Input id="path" bind:value={path} required spellcheck="false" />
-						{#if !projects.computerOf(project.id)}<Button variant="outline" onclick={pick}>Choose…</Button>{/if}
+						<Button variant="outline" onclick={pick}>Choose…</Button>
 					</div>
 				</Field.Field>
 				{#if error}<Field.Error>{error}</Field.Error>{/if}
@@ -66,3 +74,15 @@
 		</form>
 	</Dialog.Content>
 </Dialog.Root>
+
+{#if picking && computer}
+	<FolderPicker
+		{computer}
+		path={path.trim()}
+		onclose={() => (picking = false)}
+		onchoose={(chosen) => {
+			path = chosen;
+			picking = false;
+		}}
+	/>
+{/if}

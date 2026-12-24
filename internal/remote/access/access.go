@@ -42,7 +42,7 @@ var rights = map[Role][]string{
 		"projects", "watch", "unwatch", "input", "resize", "take-control", "confirm",
 		"start", "open", "remove",
 		"create-project", "rename-project", "change-folder", "move-project", "remove-project",
-		"models", "defaults",
+		"models", "defaults", "list-folder",
 	},
 }
 

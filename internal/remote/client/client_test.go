@@ -301,6 +301,9 @@ func TestEverythingFromHere(t *testing.T) {
 	if models, err := c.Models(t.Context(), session.Claude); err != nil || len(models) != 1 {
 		t.Error(models, err)
 	}
+	if f, err := c.ListFolder(t.TempDir(), ""); err != nil || f.Path == "" || len(f.Folders) != 0 {
+		t.Error(f, err)
+	}
 	if d, err := c.Defaults(); err != nil || d.Kind != session.Codex {
 		t.Error(d, err)
 	}

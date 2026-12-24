@@ -4,6 +4,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import FolderPicker from '#lib/components/folder-picker.svelte';
 	import { errorText, type Computer, type Project } from '#lib/projects.svelte.ts';
 
 	interface Props {
@@ -19,8 +20,14 @@
 	let path = $state('');
 	let error = $state('');
 	let busy = $state(false);
+	/** Whether the user is choosing a folder of another computer. */
+	let picking = $state(false);
 
 	async function pick() {
+		if (computer) {
+			picking = true;
+			return;
+		}
 		try {
 			path = (await SessionService.PickFolder(path)) || path;
 		} catch (e) {
@@ -56,7 +63,7 @@
 					<Field.Label for="path">Folder</Field.Label>
 					<div class="flex gap-2">
 						<Input id="path" bind:value={path} required spellcheck="false" placeholder="Full path of the folder{computer ? ` on ${computer.name}` : ''}" />
-						{#if !computer}<Button variant="outline" onclick={pick}>Choose…</Button>{/if}
+						<Button variant="outline" onclick={pick}>Choose…</Button>
 					</div>
 				</Field.Field>
 				<Field.Field>
@@ -80,3 +87,15 @@
 		</form>
 	</Dialog.Content>
 </Dialog.Root>
+
+{#if picking && computer}
+	<FolderPicker
+		{computer}
+		path={path.trim()}
+		onclose={() => (picking = false)}
+		onchoose={(chosen) => {
+			path = chosen;
+			picking = false;
+		}}
+	/>
+{/if}

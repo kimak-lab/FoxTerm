@@ -179,6 +179,20 @@ type (
 	ModelsArgs struct {
 		Kind session.Kind `json:"kind"`
 	}
+	// FolderArgs asks for the folder Child in Path. Without a path, it is the home folder.
+	FolderArgs struct {
+		Path  string `json:"path"`
+		Child string `json:"child"`
+	}
+	Folder struct {
+		Path string `json:"path"`
+		// Parent is empty at the top.
+		Parent string `json:"parent"`
+		// Folders are the names of the folders in it, without hidden ones.
+		Folders []string `json:"folders"`
+		// More means that some were left out.
+		More bool `json:"more"`
+	}
 	// Defaults is what the settings of the host say a new terminal starts with.
 	Defaults struct {
 		Kind   session.Kind `json:"kind"`
