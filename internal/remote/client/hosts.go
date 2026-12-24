@@ -104,6 +104,19 @@ func (h *Hosts) Put(host Host) error {
 	return h.saveLocked(next)
 }
 
+// SetCommand keeps the command that has worked, if the computer is still in the list.
+func (h *Hosts) SetCommand(id, command string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	next := slices.Clone(h.list)
+	i := slices.IndexFunc(next, func(o Host) bool { return o.ID == id })
+	if i < 0 || next[i].Command == command {
+		return nil
+	}
+	next[i].Command = command
+	return h.saveLocked(next)
+}
+
 func (h *Hosts) Remove(id string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

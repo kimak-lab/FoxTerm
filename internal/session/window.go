@@ -30,6 +30,9 @@ type Output struct {
 // Attached is what a new viewer in the window starts with.
 type Attached struct {
 	Screen
+	// Data replaces the text of the screen. That can end in the middle of a character, which would
+	// get lost on the way to the window as text.
+	Data   []byte `json:"data"`
 	Viewer string `json:"viewer"`
 	// Seq is the number of the last update already included in the screen.
 	Seq uint64 `json:"seq"`
@@ -64,7 +67,7 @@ func (w *Window) Attach(id string) (Attached, error) {
 			w.output(Output{ID: id, Viewer: v.ID(), Seq: u.Seq, Data: u.Output, Size: u.Size})
 		}
 	}()
-	return Attached{Screen: *first.Screen, Viewer: v.ID(), Seq: first.Seq}, nil
+	return Attached{Screen: *first.Screen, Data: []byte(first.Screen.Data), Viewer: v.ID(), Seq: first.Seq}, nil
 }
 
 // Detach stops the output of one viewer. It takes the ID of the viewer and not of the terminal,

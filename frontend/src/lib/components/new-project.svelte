@@ -4,9 +4,16 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { errorText, type Project } from '#lib/projects.svelte.ts';
+	import { errorText, type Computer, type Project } from '#lib/projects.svelte.ts';
 
-	let { onclose, oncreated }: { onclose: () => void; oncreated: (project: Project) => void } = $props();
+	interface Props {
+		/** The other computer to create the project on. */
+		computer?: Computer;
+		onclose: () => void;
+		oncreated: (project: Project) => void;
+	}
+
+	let { computer, onclose, oncreated }: Props = $props();
 
 	let name = $state('');
 	let path = $state('');
@@ -26,7 +33,7 @@
 		busy = true;
 		error = '';
 		try {
-			const project = await SessionService.CreateProject(name, path.trim());
+			const project = await SessionService.CreateProject(computer?.id ?? '', name, path.trim());
 			onclose();
 			oncreated(project);
 		} catch (e) {
@@ -41,15 +48,15 @@
 	<Dialog.Content class="sm:max-w-md">
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>New project</Dialog.Title>
+				<Dialog.Title>New project{computer ? ` on ${computer.name}` : ''}</Dialog.Title>
 				<Dialog.Description>A project is one folder, no matter how many repos are inside it.</Dialog.Description>
 			</Dialog.Header>
 			<Field.Group>
 				<Field.Field>
 					<Field.Label for="path">Folder</Field.Label>
 					<div class="flex gap-2">
-						<Input id="path" bind:value={path} required spellcheck="false" placeholder="Full path of the folder" />
-						<Button variant="outline" onclick={pick}>Choose…</Button>
+						<Input id="path" bind:value={path} required spellcheck="false" placeholder="Full path of the folder{computer ? ` on ${computer.name}` : ''}" />
+						{#if !computer}<Button variant="outline" onclick={pick}>Choose…</Button>{/if}
 					</div>
 				</Field.Field>
 				<Field.Field>

@@ -6,6 +6,8 @@ export interface Output {
 	data: string;
 	/** The new size of the terminal, if this is not output. */
 	size?: { cols: number; rows: number; by: string } | null;
+	/** The terminal starts over with the new size, and its contents follow. */
+	reset?: boolean;
 }
 
 /** Puts the output for one viewer in order. */

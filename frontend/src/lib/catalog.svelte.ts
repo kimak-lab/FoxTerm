@@ -1,4 +1,4 @@
-import { SettingsService } from '../../bindings/foxterm';
+import { RemoteComputersService, SettingsService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
 import { errorText } from '#lib/projects.svelte.ts';
 
@@ -57,10 +57,24 @@ export const fonts = new Catalog(async () =>
 	((await SettingsService.Fonts()) ?? []).map((name) => ({ value: name, label: name, font: name }))
 );
 
-const modelsOf = (kind: Kind) =>
+const modelsOf = (kind: Kind, computerId?: string) =>
 	new Catalog(async () =>
-		((await SettingsService.Models(kind)) ?? []).map((m) => ({ value: m.id, label: m.label || m.id, description: m.description }))
+		((await (computerId ? RemoteComputersService.Models(computerId, kind) : SettingsService.Models(kind))) ?? []).map((m) => ({
+			value: m.id,
+			label: m.label || m.id,
+			description: m.description
+		}))
 	);
 
 /** The models that each AI CLI offers for the user's account. */
 export const models = { claude: modelsOf(Kind.Claude), codex: modelsOf(Kind.Codex) };
+
+const remoteModels = new Map<string, typeof models>();
+
+/** The models on another computer, or on this one without an ID. */
+export function modelsOn(computerId?: string) {
+	if (!computerId) return models;
+	let found = remoteModels.get(computerId);
+	if (!found) remoteModels.set(computerId, (found = { claude: modelsOf(Kind.Claude, computerId), codex: modelsOf(Kind.Codex, computerId) }));
+	return found;
+}

@@ -4,7 +4,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { errorText, type Project } from '#lib/projects.svelte.ts';
+	import { errorText, projects, type Project } from '#lib/projects.svelte.ts';
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
@@ -43,7 +43,7 @@
 	<Dialog.Content class="sm:max-w-md">
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>Change folder of {project.name}</Dialog.Title>
+				<Dialog.Title>Change folder of {project.name}{projects.on(project.id)}</Dialog.Title>
 				<Dialog.Description>
 					No files are moved. If the current folder no longer exists, its terminals move to the new one when reopened. Otherwise they keep
 					their folder.
@@ -54,7 +54,7 @@
 					<Field.Label for="path">Folder</Field.Label>
 					<div class="flex gap-2">
 						<Input id="path" bind:value={path} required spellcheck="false" />
-						<Button variant="outline" onclick={pick}>Choose…</Button>
+						{#if !projects.computerOf(project.id)}<Button variant="outline" onclick={pick}>Choose…</Button>{/if}
 					</div>
 				</Field.Field>
 				{#if error}<Field.Error>{error}</Field.Error>{/if}

@@ -1,9 +1,16 @@
 package main
 
 import (
+	"context"
+	"errors"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+
 	"foxterm/internal/remote/access"
 	"foxterm/internal/remote/api"
+	"foxterm/internal/remote/client"
 	"foxterm/internal/remote/host"
+	"foxterm/internal/session"
 	"foxterm/internal/settings"
 )
 
@@ -39,4 +46,64 @@ func (s *RemoteAccessService) Log() ([]access.Event, error) { return s.host.Log(
 
 func remoteDefaults(s settings.Settings) api.Defaults {
 	return api.Defaults{Kind: s.Kind, Claude: api.Preset(s.Claude), Codex: api.Preset(s.Codex)}
+}
+
+// RemoteComputersService is the API for the computers that this one connects to. SessionService has
+// their projects and terminals.
+type RemoteComputersService struct{ computers *client.Computers }
+
+func (s *RemoteComputersService) List() []client.State { return s.computers.List() }
+
+// AddResult is what has become of an attempt to add a computer.
+type AddResult struct {
+	ID string `json:"id"`
+	// Message says why it failed.
+	Message string `json:"message"`
+	// Login means that the user has to log in with ssh in a terminal first.
+	Login bool `json:"login"`
+}
+
+// Add waits until the user has approved this computer on the other one. Meanwhile, the event
+// "pairing-code" has the code that both show.
+func (s *RemoteComputersService) Add(ctx context.Context, name, address, command string) AddResult {
+	id, err := s.computers.Add(ctx, name, address, command, func(code string) {
+		if ctx.Err() == nil {
+			application.Get().Event.Emit("pairing-code", code)
+		}
+	})
+	if err != nil {
+		var e *client.Error
+		return AddResult{Message: err.Error(), Login: errors.As(err, &e) && e.Login}
+	}
+	return AddResult{ID: id}
+}
+
+// Connect tries again right away.
+func (s *RemoteComputersService) Connect(id string) error {
+	c, err := s.computers.Get(id)
+	if err == nil {
+		c.Retry()
+	}
+	return err
+}
+
+// Remove forgets a computer. Its terminals keep running there.
+func (s *RemoteComputersService) Remove(id string) error { return s.computers.Remove(id) }
+
+// Models asks an AI CLI on another computer which models the user can choose there.
+func (s *RemoteComputersService) Models(ctx context.Context, id string, kind session.Kind) ([]session.Model, error) {
+	c, err := s.computers.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	return c.Models(ctx, kind)
+}
+
+// Defaults returns what a new terminal on another computer starts with.
+func (s *RemoteComputersService) Defaults(id string) (api.Defaults, error) {
+	c, err := s.computers.Get(id)
+	if err != nil {
+		return api.Defaults{}, err
+	}
+	return c.Defaults()
 }

@@ -42,9 +42,10 @@
 	let { project, actions, trigger }: Props = $props();
 
 	const saved = $derived(savedTerminals(project).length);
-	const toggled = $derived(togglePin(projects.list, project.id));
-	const up = $derived(step(projects.list, project.id, -1));
-	const down = $derived(step(projects.list, project.id, 1));
+	const siblings = $derived(projects.siblings(project.id));
+	const toggled = $derived(togglePin(siblings, project.id));
+	const up = $derived(step(siblings, project.id, -1));
+	const down = $derived(step(siblings, project.id, 1));
 
 	/** Opens the menu below the element. The webview only sends a contextmenu event for the mouse. */
 	function onkeydown(e: KeyboardEvent) {
@@ -79,7 +80,9 @@
 		<ContextMenu.Item onSelect={() => actions.rename(project)}><PencilIcon /> Rename…</ContextMenu.Item>
 		<ContextMenu.Item onSelect={() => actions.changeFolder(project)}><FolderInputIcon /> Change folder…</ContextMenu.Item>
 		<ContextMenu.Separator />
-		<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> Open folder</ContextMenu.Item>
+		{#if !projects.computerOf(project.id)}
+			<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> Open folder</ContextMenu.Item>
+		{/if}
 		<ContextMenu.Item onSelect={() => actions.copyPath(project)}><CopyIcon /> Copy path</ContextMenu.Item>
 		<ContextMenu.Separator />
 		<ContextMenu.Item variant="destructive" onSelect={() => actions.remove(project)}><TrashIcon /> Remove project…</ContextMenu.Item>

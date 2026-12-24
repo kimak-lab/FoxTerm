@@ -43,7 +43,7 @@ func TestLateDetachKeepsNewViewer(t *testing.T) {
 	attach := func() string {
 		t.Helper()
 		a, err := w.Attach(id)
-		if err != nil || a.Viewer == "" || a.Seq != 1 || a.Cols == 0 || !strings.Contains(a.Data, "FAKE") {
+		if err != nil || a.Viewer == "" || a.Seq != 1 || a.Cols == 0 || !strings.Contains(string(a.Data), "FAKE") {
 			t.Fatalf("%+v %v", a, err)
 		}
 		return a.Viewer

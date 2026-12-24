@@ -16,6 +16,7 @@ import (
 
 	"foxterm/internal/control"
 	"foxterm/internal/remote/api"
+	"foxterm/internal/remote/client"
 	"foxterm/internal/remote/host"
 	"foxterm/internal/session"
 )
@@ -62,7 +63,7 @@ func runApp() error {
 
 	var app *application.App
 	var remote *host.Switch
-	changed, remoteChanged := make(chan struct{}, 1), make(chan struct{}, 1)
+	changed, remoteChanged, computersChanged := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	manager, err := session.NewManager(session.Config{
 		Options: sessionOptions(prefs.Get()),
 		Hook:    []string{exe, "hook"},
@@ -78,26 +79,34 @@ func runApp() error {
 	if err != nil {
 		return err
 	}
+	remoteFolder := filepath.Join(filepath.Dir(store), "remote")
 	remote = host.NewSwitch(host.SwitchConfig{
-		Folder: filepath.Join(filepath.Dir(store), "remote"), Socket: remoteSocket, Manager: manager, App: version,
+		Folder: remoteFolder, Socket: remoteSocket, Manager: manager, App: version,
 		Defaults: func() api.Defaults { return remoteDefaults(prefs.get()) },
 		OnChange: func() { notify(remoteChanged) },
 	})
 
-	terminals := session.NewWindow(manager, func(o session.Output) { app.Event.Emit("output", o) })
+	output := func(o session.Output) { app.Event.Emit("output", o) }
+	computers := client.NewComputers(client.ComputersConfig{
+		Folder: remoteFolder, App: version, Open: client.SSH{Env: os.Environ()}.Open,
+		OnOutput: output, OnChange: func() { notify(computersChanged) },
+	})
+	terminals := client.NewTerminals(manager, session.NewWindow(manager, output), computers)
 	updates := &UpdateService{enabled: func() bool { return prefs.get().CheckUpdates }}
 	app = application.New(application.Options{
 		Name:        title,
 		Description: "Control your AI CLIs from one window",
 		Icon:        icon,
 		Services: []application.Service{
-			application.NewService(&SessionService{manager: manager, window: terminals}),
+			application.NewService(&SessionService{manager: manager, terminals: terminals}),
 			application.NewService(prefs),
 			application.NewService(updates),
 			application.NewService(&RemoteAccessService{host: remote}),
+			application.NewService(&RemoteComputersService{computers: computers}),
 		},
 		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		OnShutdown: func() {
+			computers.Close()
 			remote.Close()
 			manager.Shutdown()
 		},
@@ -159,6 +168,14 @@ func runApp() error {
 				app.Event.Emit("remote-access")
 			}
 		}()
+		go func() {
+			for range computersChanged {
+				app.Event.Emit("remote-computers", computers.List())
+			}
+		}()
+		if err := computers.Start(); err != nil {
+			log.Printf("cannot connect to other computers: %v", err)
+		}
 	})
 	if prefs.get().RemoteAccess {
 		// The app also works without it, and the settings page shows the error.

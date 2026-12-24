@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import GripIcon from '@lucide/svelte/icons/grip-vertical';
+	import FitIcon from '@lucide/svelte/icons/scaling';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize-2';
 	import MinimizeIcon from '@lucide/svelte/icons/minimize-2';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
@@ -9,8 +10,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Side } from '#lib/layout.ts';
-	import { agentLabel, errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
-	import { focusTerminal, setControlled, setQuestion, showTerminal } from '#lib/terminal.ts';
+	import { agentLabel, Connection, errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
+	import { focusTerminal, setControlled, setQuestion, showTerminal, takeControl } from '#lib/terminal.ts';
 	import { cn } from '#lib/utils.js';
 
 	interface Props {
@@ -35,6 +36,7 @@
 	const kind = $derived(t.kind);
 	$effect(() => setControlled(id, t.controller !== ''));
 	$effect(() => setQuestion(id, t.confirmId));
+	const offline = $derived((projects.computerOf(id)?.status ?? Connection.Online) !== Connection.Online);
 	const active = $derived(projects.current?.name === t.name);
 	const maximized = $derived(projects.maximized?.name === t.name);
 	const openLabel = $derived(t.resumable ? 'Continue conversation' : 'Reopen');
@@ -70,6 +72,16 @@
 			error = errorText(e);
 		} finally {
 			confirming = false;
+		}
+	}
+
+	async function fit() {
+		error = '';
+		try {
+			await takeControl(t.id);
+			focusTerminal(t.id);
+		} catch (e) {
+			error = errorText(e);
 		}
 	}
 
@@ -120,6 +132,17 @@
 		<h2 class="truncate font-medium">{t.name}</h2>
 		<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
 		<div data-action class="flex shrink-0">
+			{#if t.controller && !offline}
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label="Fit {t.name} to this window"
+					title="Another computer decides on the size. Fit it to this window"
+					onclick={fit}
+				>
+					<FitIcon />
+				</Button>
+			{/if}
 			<Button
 				variant="ghost"
 				size="icon-xs"
@@ -138,7 +161,7 @@
 	{/if}
 	{#if t.status === Status.Confirm}
 		<div class="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-3 py-1.5 text-xs" role="status">
-			<p class="min-w-0 flex-1">An agent wants to press Enter here. Check what is typed or selected in the terminal.</p>
+			<p class="min-w-0 flex-1">An agent{projects.on(t.id)} wants to press Enter here. Check what is typed or selected in the terminal.</p>
 			<Button variant="outline" size="xs" disabled={confirming} onclick={() => confirm(false)}>Don't send</Button>
 			<Button size="xs" disabled={confirming} onclick={() => confirm(true)}>Send</Button>
 		</div>

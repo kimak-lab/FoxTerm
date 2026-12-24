@@ -1,19 +1,33 @@
 <script lang="ts">
 	import BotIcon from '@lucide/svelte/icons/bot';
+	import LaptopIcon from '@lucide/svelte/icons/laptop';
 	import UpdateIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import ChevronIcon from '@lucide/svelte/icons/chevron-right';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import PinIcon from '@lucide/svelte/icons/pin';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import { onDestroy, tick } from 'svelte';
 	import ProjectMenu, { type ProjectActions } from '#lib/components/project-menu.svelte';
 	import SidebarResizer from '#lib/components/sidebar-resizer.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { drop, hit, step, type Place } from '#lib/order.ts';
-	import { Kind, needsYou, projects, statusColor, statusLabel, type Info, type Project } from '#lib/projects.svelte.ts';
+	import {
+		Connection,
+		connectionLabel,
+		Kind,
+		needsYou,
+		projects,
+		statusColor,
+		statusLabel,
+		type Computer,
+		type Info,
+		type Project
+	} from '#lib/projects.svelte.ts';
 	import { focusTerminal } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
@@ -22,12 +36,18 @@
 	interface Props {
 		/** Whether the settings are shown instead of the terminals. */
 		settingsOpen: boolean;
-		onnewproject: () => void;
+		/** Without a computer, the project is for this one. */
+		onnewproject: (computer?: Computer) => void;
 		actions: ProjectActions;
+		onaddcomputer: () => void;
+		onconnect: (computer: Computer) => void;
+		/** Opens a terminal in which the user can log in. */
+		onlogin: (computer: Computer) => void;
+		onremovecomputer: (computer: Computer) => void;
 		onupdate: () => void;
 	}
 
-	let { settingsOpen = $bindable(), onnewproject, actions, onupdate }: Props = $props();
+	let { settingsOpen = $bindable(), onnewproject, actions, onaddcomputer, onconnect, onlogin, onremovecomputer, onupdate }: Props = $props();
 
 	const waiting = (p: Project) => p.terminals?.filter(needsYou).length ?? 0;
 
@@ -61,8 +81,9 @@
 	async function move(p: Project, to: Place) {
 		actions.move(p, to);
 		await tick();
-		const now = projects.list.find((q) => q.id === p.id);
-		const group = projects.list.filter((q) => q.pinned === now?.pinned);
+		const list = projects.siblings(p.id);
+		const now = list.find((q) => q.id === p.id);
+		const group = list.filter((q) => q.pinned === now?.pinned);
 		if (now) announcement = `${p.name}, ${now.pinned ? 'pinned, ' : ''}position ${group.indexOf(now) + 1} of ${group.length}`;
 	}
 
@@ -76,7 +97,7 @@
 		const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : undefined;
 		if (!by || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || !onProject(e)) return;
 		e.preventDefault();
-		const to = step(projects.list, p.id, by);
+		const to = step(projects.siblings(p.id), p.id, by);
 		if (to) void moveFocused(p, to);
 	}
 
@@ -98,7 +119,7 @@
 				return { id: row.dataset.project!, top, bottom };
 			});
 			const at = x >= box.left && x <= box.right ? hit(rows, y) : undefined;
-			const to = at && drop(projects.list, p.id, at.over, at.after);
+			const to = at && drop(projects.siblings(p.id), p.id, at.over, at.after);
 			drag = to ? { id: p.id, to, ...at } : { id: p.id };
 		};
 		const scroll = () => {
@@ -161,6 +182,76 @@
 	}
 </script>
 
+{#snippet rows(list: Project[])}
+	{#each list as p, i (p.id)}
+		{#if !p.pinned && list[i - 1]?.pinned}
+			<li role="separator" class="bg-sidebar-border mx-2 my-1 h-px"></li>
+		{/if}
+		<Collapsible.Root open class="group/collapsible">
+			<Sidebar.MenuItem
+				data-project={p.id}
+				class={cn(drag?.id === p.id && 'opacity-40')}
+				onpointerdown={(e) => grab(e, p)}
+				onkeydown={(e) => onkeydown(e, p)}
+			>
+				{#if drag?.over === p.id}
+					<div class={cn('bg-primary pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full', drag.after ? '-bottom-px' : '-top-px')}></div>
+				{/if}
+				<ProjectMenu project={p} actions={{ ...actions, move }}>
+					{#snippet trigger({ props })}
+						<Sidebar.MenuButton
+							{...props}
+							class={cn(props.class as string, 'data-open:bg-sidebar-accent pr-14')}
+							isActive={!settingsOpen && p.id === projects.project?.id}
+							title={p.path}
+							aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+							onclick={() => show(p)}
+						>
+							{#if p.pinned}<PinIcon /><span class="sr-only">Pinned</span>{:else}<FolderIcon />{/if}
+							<span class="truncate">{p.name}</span>
+							{#if waiting(p)}
+								<span class="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
+							{/if}
+						</Sidebar.MenuButton>
+					{/snippet}
+				</ProjectMenu>
+				<Sidebar.MenuAction class="right-7" aria-label="New terminal in {p.name}" title="New terminal" onclick={() => actions.newTerminal(p)}>
+					<PlusIcon />
+				</Sidebar.MenuAction>
+				<Collapsible.Trigger>
+					{#snippet child({ props })}
+						<Sidebar.MenuAction {...props} aria-label="Toggle {p.name}">
+							<ChevronIcon class="transition-transform group-data-[state=open]/collapsible:rotate-90" />
+						</Sidebar.MenuAction>
+					{/snippet}
+				</Collapsible.Trigger>
+				<Collapsible.Content>
+					<Sidebar.MenuSub class="mr-0 pr-0">
+						{#each p.terminals ?? [] as t (t.name)}
+							<Sidebar.MenuSubItem>
+								<Sidebar.MenuSubButton
+									size="sm"
+									isActive={!settingsOpen && p.id === projects.project?.id && t.name === projects.current?.name}
+								>
+									{#snippet child({ props })}
+										<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(t)}>
+											{#if t.kind === Kind.Shell}<TerminalIcon />{:else}<BotIcon />{/if}
+											<span class="truncate">{t.name}</span>
+											<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
+										</button>
+									{/snippet}
+								</Sidebar.MenuSubButton>
+							</Sidebar.MenuSubItem>
+						{:else}
+							<li class="text-muted-foreground px-2 py-1 text-xs">No terminals yet</li>
+						{/each}
+					</Sidebar.MenuSub>
+				</Collapsible.Content>
+			</Sidebar.MenuItem>
+		</Collapsible.Root>
+	{/each}
+{/snippet}
+
 <Sidebar.Root>
 	<Sidebar.Header class="h-11 flex-row items-center border-b px-3">
 		<img src={logo} alt="" class="size-5" />
@@ -169,82 +260,47 @@
 	<Sidebar.Content>
 		<Sidebar.Group>
 			<Sidebar.Menu>
-				{#each projects.list as p, i (p.id)}
-					{#if !p.pinned && projects.list[i - 1]?.pinned}
-						<li role="separator" class="bg-sidebar-border mx-2 my-1 h-px"></li>
-					{/if}
-					<Collapsible.Root open class="group/collapsible">
-						<Sidebar.MenuItem
-							data-project={p.id}
-							class={cn(drag?.id === p.id && 'opacity-40')}
-							onpointerdown={(e) => grab(e, p)}
-							onkeydown={(e) => onkeydown(e, p)}
-						>
-							{#if drag?.over === p.id}
-								<div class={cn('bg-primary pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full', drag.after ? '-bottom-px' : '-top-px')}></div>
-							{/if}
-							<ProjectMenu project={p} actions={{ ...actions, move }}>
-								{#snippet trigger({ props })}
-									<Sidebar.MenuButton
-										{...props}
-										class={cn(props.class as string, 'data-open:bg-sidebar-accent pr-14')}
-										isActive={!settingsOpen && p.id === projects.project?.id}
-										title={p.path}
-										aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-										onclick={() => show(p)}
-									>
-										{#if p.pinned}<PinIcon /><span class="sr-only">Pinned</span>{:else}<FolderIcon />{/if}
-										<span class="truncate">{p.name}</span>
-										{#if waiting(p)}
-											<span class="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
-										{/if}
-									</Sidebar.MenuButton>
-								{/snippet}
-							</ProjectMenu>
-							<Sidebar.MenuAction class="right-7" aria-label="New terminal in {p.name}" title="New terminal" onclick={() => actions.newTerminal(p)}>
-								<PlusIcon />
-							</Sidebar.MenuAction>
-							<Collapsible.Trigger>
-								{#snippet child({ props })}
-									<Sidebar.MenuAction {...props} aria-label="Toggle {p.name}">
-										<ChevronIcon class="transition-transform group-data-[state=open]/collapsible:rotate-90" />
-									</Sidebar.MenuAction>
-								{/snippet}
-							</Collapsible.Trigger>
-							<Collapsible.Content>
-								<Sidebar.MenuSub class="mr-0 pr-0">
-									{#each p.terminals ?? [] as t (t.name)}
-										<Sidebar.MenuSubItem>
-											<Sidebar.MenuSubButton
-												size="sm"
-												isActive={!settingsOpen && p.id === projects.project?.id && t.name === projects.current?.name}
-											>
-												{#snippet child({ props })}
-													<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(t)}>
-														{#if t.kind === Kind.Shell}<TerminalIcon />{:else}<BotIcon />{/if}
-														<span class="truncate">{t.name}</span>
-														<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
-													</button>
-												{/snippet}
-											</Sidebar.MenuSubButton>
-										</Sidebar.MenuSubItem>
-									{:else}
-										<li class="text-muted-foreground px-2 py-1 text-xs">No terminals yet</li>
-									{/each}
-								</Sidebar.MenuSub>
-							</Collapsible.Content>
-						</Sidebar.MenuItem>
-					</Collapsible.Root>
-				{/each}
+				{@render rows(projects.local)}
 			</Sidebar.Menu>
 		</Sidebar.Group>
+		{#each projects.computers as c (c.id)}
+			{const online = $derived(c.status === Connection.Online)}
+			<Sidebar.Group data-computer={c.name} role="group" aria-label="Computer {c.name}" class="border-t">
+				<div class="flex items-center gap-1 pl-2 text-xs">
+					<LaptopIcon class="text-muted-foreground size-3.5 shrink-0" />
+					<h2 class="min-w-0 truncate font-medium" title={c.address}>{c.name}</h2>
+					<span class={cn('ml-1 min-w-0 flex-1 truncate', online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')} role="status">
+						{connectionLabel[c.status]}
+					</span>
+					<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="New project on {c.name}" title="New project" onclick={() => onnewproject(c)}>
+						<PlusIcon />
+					</Button>
+					<Button variant="ghost" size="icon-xs" aria-label="Remove computer {c.name}" title="Remove computer" onclick={() => onremovecomputer(c)}>
+						<TrashIcon />
+					</Button>
+				</div>
+				{#if !online && c.message}
+					<div class="grid gap-1.5 px-2 pt-1 pb-2 text-xs">
+						<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={c.message}>{c.message}</p>
+						<div class="flex gap-1.5">
+							<Button variant="outline" size="xs" onclick={() => onconnect(c)}>Connect now</Button>
+							{#if c.login}<Button variant="outline" size="xs" onclick={() => onlogin(c)}>Log in…</Button>{/if}
+						</div>
+					</div>
+				{/if}
+				<Sidebar.Menu class={cn(!online && 'opacity-60')}>
+					{@render rows(c.projects ?? [])}
+				</Sidebar.Menu>
+			</Sidebar.Group>
+		{/each}
 	</Sidebar.Content>
 	<p class="sr-only" aria-live="polite">{announcement}</p>
 	<Sidebar.Footer>
 		{#if updates.available}
 			<Sidebar.MenuButton onclick={onupdate}><UpdateIcon /> Update to v{updates.available.version}</Sidebar.MenuButton>
 		{/if}
-		<Sidebar.MenuButton variant="outline" onclick={onnewproject}><PlusIcon /> New project</Sidebar.MenuButton>
+		<Sidebar.MenuButton variant="outline" onclick={() => onnewproject()}><PlusIcon /> New project</Sidebar.MenuButton>
+		<Sidebar.MenuButton onclick={onaddcomputer}><LaptopIcon /> Add computer</Sidebar.MenuButton>
 		<Sidebar.MenuButton isActive={settingsOpen} onclick={() => (settingsOpen = true)}><SettingsIcon /> Settings</Sidebar.MenuButton>
 	</Sidebar.Footer>
 	<SidebarResizer />

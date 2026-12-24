@@ -6,7 +6,8 @@
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Clipboard } from '@wailsio/runtime';
-	import { SessionService } from '../../bindings/foxterm';
+	import { RemoteComputersService, SessionService } from '../../bindings/foxterm';
+	import AddComputer from '#lib/components/add-computer.svelte';
 	import ChangeFolder from '#lib/components/change-folder.svelte';
 	import Confirm, { type Question } from '#lib/components/confirm.svelte';
 	import NewProject from '#lib/components/new-project.svelte';
@@ -20,16 +21,30 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
-	import { agentLabel, agents, errorText, Kind, projects, savedTerminals, type Info, type Project } from '#lib/projects.svelte.ts';
+	import {
+		agentLabel,
+		agents,
+		Connection,
+		connectionLabel,
+		errorText,
+		Kind,
+		projects,
+		savedTerminals,
+		type Computer,
+		type Info,
+		type Project
+	} from '#lib/projects.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { sidebarWidth } from '#lib/sidebar.svelte.ts';
-	import { restyleTerminals } from '#lib/terminal.ts';
+	import { focusTerminal, restyleTerminals } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
 	import type { Update } from '../../bindings/foxterm';
 
 	let settingsOpen = $state(false);
-	let creatingProject = $state(false);
+	/** The computer to create a project on, "here" for this one. */
+	let creatingProject = $state.raw<Computer | 'here'>();
+	let addingComputer = $state(false);
 	let creatingIn = $state.raw<Project>();
 	let renaming = $state.raw<Project>();
 	let relocating = $state.raw<Project>();
@@ -39,15 +54,16 @@
 
 	const project = $derived(projects.project);
 	const saved = $derived(savedTerminals(project));
+	const computer = $derived(projects.computer);
 
 	$effect(() => projects.connect());
 	$effect(() => updates.connect());
 	$effect(() => settings.connect());
 	$effect(() => restyleTerminals());
 
-	function newProject() {
+	function newProject(on?: Computer) {
 		settingsOpen = false;
-		creatingProject = true;
+		creatingProject = on ?? 'here';
 	}
 
 	function newTerminal(p: Project) {
@@ -77,9 +93,32 @@
 		});
 	}
 
+	/**
+	 * Opens a shell on this computer with the ssh command, because only a terminal can show the
+	 * questions of ssh. The user presses Enter.
+	 */
+	const logIn = (address: string) =>
+		attempt(async () => {
+			const home = projects.local[0];
+			if (!home) throw new Error(`Log in once in a terminal: ssh ${address}`);
+			settingsOpen = addingComputer = false;
+			const t = await projects.start({ projectId: home.id, kind: Kind.Shell, name: '', model: '', permissionMode: '' });
+			await SessionService.Input(t.id, '', `ssh ${address}`, '');
+			focusTerminal(t.id);
+		});
+
+	function askRemoveComputer(c: Computer) {
+		question = {
+			title: `Remove computer ${c.name}?`,
+			description: `Its terminals keep running there. To take back the approval as well, remove this computer in Settings > Remote access on ${c.name}.`,
+			action: 'Remove computer',
+			run: () => projects.removeComputer(c.id)
+		};
+	}
+
 	function askClose(t: Info) {
 		question = {
-			title: `Close terminal ${t.name}?`,
+			title: `Close terminal ${t.name}${projects.on(t.id)}?`,
 			description:
 				t.kind === Kind.Shell
 					? 'The shell and the programs in it will be stopped.'
@@ -91,7 +130,7 @@
 
 	function askRemove(p: Project) {
 		question = {
-			title: `Remove project ${p.name}?`,
+			title: `Remove project ${p.name}${projects.on(p.id)}?`,
 			description: 'All its terminals will be closed and their processes stopped. The folder and its contents are not deleted.',
 			action: 'Remove project',
 			run: () => SessionService.RemoveProject(p.id)
@@ -114,7 +153,16 @@
 	class={cn('h-svh', sidebarWidth.dragging && '**:data-[slot=sidebar-container]:transition-none **:data-[slot=sidebar-gap]:transition-none')}
 	style="--sidebar-width: {sidebarWidth.css}"
 >
-	<ProjectSidebar bind:settingsOpen onnewproject={newProject} {actions} onupdate={update} />
+	<ProjectSidebar
+		bind:settingsOpen
+		onnewproject={newProject}
+		{actions}
+		onaddcomputer={() => (addingComputer = true)}
+		onconnect={(c) => attempt(() => RemoteComputersService.Connect(c.id))}
+		onlogin={(c) => logIn(c.address)}
+		onremovecomputer={askRemoveComputer}
+		onupdate={update}
+	/>
 	<Sidebar.Inset class="min-h-0 min-w-0">
 		<header class="flex h-11 shrink-0 items-center gap-2 border-b px-2">
 			<Sidebar.Trigger />
@@ -122,7 +170,7 @@
 				<h2 class="flex-1 text-sm font-medium">Settings</h2>
 				<Button variant="ghost" size="icon-sm" aria-label="Close settings" title="Close settings" onclick={() => (settingsOpen = false)}><XIcon /></Button>
 			{:else if project}
-				<h2 class="text-sm font-medium whitespace-nowrap">{project.name}</h2>
+				<h2 class="text-sm font-medium whitespace-nowrap">{project.name}{#if computer}<span class="text-muted-foreground font-normal">{projects.on(project.id)}</span>{/if}</h2>
 				<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path}</span>
 				{#if saved.length > 1}
 					<Button variant="outline" size="sm" onclick={() => openAll(project)}><PlayIcon /> Open all ({saved.length})</Button>
@@ -140,6 +188,14 @@
 			<div class="text-destructive bg-destructive/10 flex items-center gap-2 border-b py-1 pr-2 pl-3 text-xs" role="alert">
 				<p class="min-w-0 flex-1 wrap-anywhere">{error}</p>
 				<Button variant="ghost" size="icon-xs" aria-label="Dismiss error" title="Dismiss" onclick={() => (error = '')}><XIcon /></Button>
+			</div>
+		{/if}
+		{#if computer && computer.status !== Connection.Online && !settingsOpen}
+			<div class="flex items-center gap-2 border-b bg-amber-500/10 py-1 pr-2 pl-3 text-xs" role="status">
+				<p class="min-w-0 flex-1">
+					{computer.name}: {connectionLabel[computer.status].replace('…', '')}. The terminals keep running there. What you type now is not sent, also not later.
+				</p>
+				<Button variant="outline" size="xs" onclick={() => attempt(() => RemoteComputersService.Connect(computer.id))}>Connect now</Button>
 			</div>
 		{/if}
 		<div class="min-h-0 flex-1">
@@ -160,7 +216,7 @@
 						{#if project}
 							<Button onclick={() => (creatingIn = project)}>New terminal</Button>
 						{:else}
-							<Button onclick={() => (creatingProject = true)}>New project</Button>
+							<Button onclick={() => (creatingProject = 'here')}>New project</Button>
 						{/if}
 					</Empty.Content>
 				</Empty.Root>
@@ -171,12 +227,16 @@
 
 {#if creatingProject}
 	<NewProject
-		onclose={() => (creatingProject = false)}
+		computer={creatingProject === 'here' ? undefined : creatingProject}
+		onclose={() => (creatingProject = undefined)}
 		oncreated={(p) => {
 			projects.show(p.id);
 			creatingIn = p;
 		}}
 	/>
+{/if}
+{#if addingComputer}
+	<AddComputer onclose={() => (addingComputer = false)} onadded={() => (settingsOpen = false)} onlogin={projects.local.length ? logIn : undefined} />
 {/if}
 {#if creatingIn}<NewTerminal project={creatingIn} onclose={() => (creatingIn = undefined)} />{/if}
 {#if renaming}<RenameProject project={renaming} onclose={() => (renaming = undefined)} />{/if}

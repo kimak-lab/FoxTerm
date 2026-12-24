@@ -1,0 +1,75 @@
+package client
+
+import (
+	"strings"
+
+	"foxterm/internal/session"
+)
+
+// Backend has the terminals of one computer, for the app window. Agents never get one: over MCP, they
+// only reach the session.Manager of this computer.
+type Backend interface {
+	CreateProject(name, path string) (session.Project, error)
+	RenameProject(id, name string) (session.Project, error)
+	ChangeProjectFolder(id, path string) (session.Project, error)
+	MoveProject(id, before string, pinned bool) error
+	RemoveProject(id string) error
+	Start(session.StartOptions) (session.Info, error)
+	Open(id string) (session.Info, error)
+	Remove(id string) error
+	Attach(id string) (session.Attached, error)
+	Detach(viewer string)
+	Input(id, viewer, data, confirmID string) error
+	Confirm(id, confirmID string, ok bool) error
+	Resize(id, viewer string, cols, rows int) (bool, error)
+	TakeControl(id, viewer string) error
+}
+
+var (
+	_ Backend = (*Client)(nil)
+	_ Backend = local{}
+)
+
+// Terminals finds the computer that a project, a terminal, or a viewer belongs to.
+type Terminals struct {
+	local     local
+	computers *Computers
+}
+
+func NewTerminals(m *session.Manager, w *session.Window, c *Computers) *Terminals {
+	return &Terminals{local: local{m, w}, computers: c}
+}
+
+// Of returns the backend for an ID. The IDs of other computers start with the ID of the computer.
+func (t *Terminals) Of(id string) (Backend, error) {
+	computer, _, ok := strings.Cut(id, ":")
+	if !ok {
+		computer = ""
+	}
+	return t.On(computer)
+}
+
+// On returns the backend of a computer, or of this one if the ID is empty.
+func (t *Terminals) On(computer string) (Backend, error) {
+	if computer == "" {
+		return t.local, nil
+	}
+	c, err := t.computers.Get(computer)
+	if err != nil {
+		return nil, err // not c, which would be a Backend that is not nil
+	}
+	return c, nil
+}
+
+// local is this computer.
+type local struct {
+	*session.Manager
+	*session.Window
+}
+
+// Input also takes back control of the size, as on another computer: whoever types has it.
+func (l local) Input(id, viewer, data, confirmID string) error {
+	// The terminal may have left the window since. What was typed still counts.
+	_ = l.TakeControl(id, viewer)
+	return l.Manager.Input(id, data, confirmID)
+}

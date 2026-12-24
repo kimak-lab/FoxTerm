@@ -4,7 +4,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { errorText, type Project } from '#lib/projects.svelte.ts';
+	import { errorText, projects, type Project } from '#lib/projects.svelte.ts';
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
@@ -34,9 +34,9 @@
 	<Dialog.Content class="sm:max-w-md">
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>Rename project {before}</Dialog.Title>
+				<Dialog.Title>Rename project {before}{projects.on(project.id)}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					Agents use this name over MCP: <code class="font-mono">{before}/…</code> becomes
+					Agents{projects.on(project.id)} use this name over MCP: <code class="font-mono">{before}/…</code> becomes
 					<code class="font-mono">{name || '…'}/…</code>. Running terminals keep running.
 				</Dialog.Description>
 			</Dialog.Header>

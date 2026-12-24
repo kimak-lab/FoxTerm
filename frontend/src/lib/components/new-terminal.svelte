@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { RemoteComputersService } from '../../../bindings/foxterm';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import Picker from '#lib/components/picker.svelte';
@@ -9,22 +10,27 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { agents, errorText, Kind, permissionModes, projects, type Project } from '#lib/projects.svelte.ts';
-	import { models } from '#lib/catalog.svelte.ts';
+	import { modelsOn } from '#lib/catalog.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { focusTerminal } from '#lib/terminal.ts';
 
-	/** What the settings say a new terminal starts with. */
-	const defaults = (kind: string) => {
-		const { claude, codex } = settings.current;
-		return kind === Kind.Codex ? codex : claude;
-	};
-
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
-	let kind = $state<string>(settings.current.kind);
+	// The dialog is only open for one project, so later changes to it are ignored.
+	// svelte-ignore state_referenced_locally
+	const computer = projects.computerOf(project.id);
+
+	type Presets = Pick<typeof settings.current, 'kind' | 'claude' | 'codex'>;
+	/** What the settings of the computer say a new terminal starts with. Unknown at first for another one. */
+	let presets = $state.raw<Presets | undefined>(computer ? undefined : settings.current);
+	const defaults = (kind: string) => (kind === Kind.Codex ? presets?.codex : presets?.claude) ?? { model: '', permissionMode: 'default' };
+
+	const first = settings.current.kind;
+	let kind = $state<string>(first);
 	let name = $state('');
-	let model = $state(defaults(settings.current.kind).model);
-	let permissionMode = $state(defaults(settings.current.kind).permissionMode);
+	let model = $state(defaults(first).model);
+	let permissionMode = $state(defaults(first).permissionMode);
+	const models = modelsOn(computer?.id);
 	const modes = $derived(permissionModes[kind]);
 	let error = $state('');
 	let busy = $state(false);
@@ -34,6 +40,16 @@
 		kind = v;
 		// Models and modes differ per CLI.
 		({ model, permissionMode } = defaults(v));
+	}
+
+	if (computer) {
+		void RemoteComputersService.Defaults(computer.id).then(
+			(found) => {
+				presets = found;
+				choose(found.kind || kind);
+			},
+			(e) => (error = errorText(e))
+		);
 	}
 
 	async function submit(e: SubmitEvent) {
@@ -56,7 +72,7 @@
 	<Dialog.Content class="sm:max-w-md" onCloseAutoFocus={(e) => e.preventDefault()}>
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>New terminal in {project.name}</Dialog.Title>
+				<Dialog.Title>New terminal in {project.name}{projects.on(project.id)}</Dialog.Title>
 				<Dialog.Description class="truncate">{project.path}</Dialog.Description>
 			</Dialog.Header>
 			<Field.Group>
@@ -111,7 +127,7 @@
 			</Field.Group>
 			<Dialog.Footer>
 				<Button variant="outline" onclick={onclose}>Cancel</Button>
-				<Button type="submit" disabled={busy}>Open terminal</Button>
+				<Button type="submit" disabled={busy || !presets}>Open terminal</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

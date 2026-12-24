@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Browser, Events, Updater } from '@wailsio/runtime';
-	import { UpdateService, type Update } from '../../../bindings/foxterm';
+	import { RemoteAccessService, UpdateService, type Update } from '../../../bindings/foxterm';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { errorText, projects, Status } from '#lib/projects.svelte.ts';
 
@@ -12,8 +12,11 @@
 	let restarting = $state(false);
 
 	const running = $derived(
-		projects.list.flatMap((p) => p.terminals ?? []).filter((t) => t.status !== Status.Saved && t.status !== Status.Ended).length
+		projects.local.flatMap((p) => p.terminals ?? []).filter((t) => t.status !== Status.Saved && t.status !== Status.Ended).length
 	);
+
+	let connected = $state(0);
+	void RemoteAccessService.State().then((s) => (connected = new Set(s.connections?.map((c) => c.deviceId)).size), () => {});
 
 	$effect(() => {
 		const offs = [
@@ -56,6 +59,9 @@
 				The app will restart.
 				{#if running}
 					{running === 1 ? '1 running terminal' : `${running} running terminals`} will be stopped.
+				{/if}
+				{#if connected}
+					{connected === 1 ? 'One of your other computers is' : `${connected} of your other computers are`} connected to this one and will be disconnected.
 				{/if}
 				Your projects and terminals are saved: Claude Code and Codex continue their last conversation when you open them again, and shells start fresh.
 			</AlertDialog.Description>

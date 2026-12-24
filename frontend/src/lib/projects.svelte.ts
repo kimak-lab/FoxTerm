@@ -1,11 +1,12 @@
 import { Events } from '@wailsio/runtime';
 import { SvelteMap } from 'svelte/reactivity';
-import { SessionService } from '../../bindings/foxterm';
+import { RemoteComputersService, SessionService } from '../../bindings/foxterm';
+import { Status as Connection, type State as Computer } from '../../bindings/foxterm/internal/remote/client';
 import { Kind, Status, type Info, type Project, type StartOptions } from '../../bindings/foxterm/internal/session';
 import { fit, rename, type Row } from '#lib/layout.ts';
 import { place, type Place } from '#lib/order.ts';
 
-export { Kind, Status, type Info, type Project };
+export { Connection, Kind, Status, type Computer, type Info, type Project };
 
 export const statusLabel: Record<Status, string> = {
 	[Status.$zero]: '',
@@ -58,10 +59,37 @@ export const permissionModes: Partial<Record<string, { value: string; label: str
 
 export const agentLabel = (t: Info) => agents[t.kind]?.label ?? 'The program';
 
+export const connectionLabel: Record<Connection, string> = {
+	[Connection.$zero]: '',
+	[Connection.Connecting]: 'Connecting…',
+	[Connection.Online]: 'Connected',
+	[Connection.Waiting]: 'Offline',
+	[Connection.Stopped]: 'Not connected'
+};
+
 const SAVE_DELAY = 300;
 
+/**
+ * The layouts of projects on another computer, by folder. Only this window needs them: the other
+ * computer has its own. A project gets another ID when the app there starts again.
+ */
+const layoutsKey = (computerId: string) => `layouts-${computerId}`;
+
+function storedLayouts(computerId: string): Record<string, Row[]> {
+	try {
+		return JSON.parse(localStorage.getItem(layoutsKey(computerId)) ?? '{}');
+	} catch {
+		return {};
+	}
+}
+
 class Projects {
-	list = $state.raw<Project[]>([]);
+	/** The projects of this computer. */
+	local = $state.raw<Project[]>([]);
+	/** The other computers that the user has added, with the projects they have, or had when they were last connected. */
+	computers = $state.raw<Computer[]>([]);
+	/** The projects of all computers. */
+	list = $derived([...this.local, ...this.computers.flatMap((c) => c.projects ?? [])]);
 	#projectId = $state<string>();
 	// Selected by name, because a terminal's ID changes every time it is reopened.
 	#name = $state<string>();
@@ -77,25 +105,66 @@ class Projects {
 	/** The terminal that receives typing. */
 	current = $derived(this.terminals.find((t) => t.name === this.#name) ?? this.terminals[0]);
 	maximized = $derived(this.terminals.find((t) => t.name === this.#maximized));
-	rows = $derived(
-		this.project ? fit(this.#layouts.get(this.project.id) ?? this.project.layout, this.terminals.map((t) => t.name)) : []
-	);
+	rows = $derived(this.project ? fit(this.#layout(this.project), this.terminals.map((t) => t.name)) : []);
+	/** The computer that has the project on display, if it is another one. */
+	computer = $derived(this.project && this.computerOf(this.project.id));
+
+	#layout(p: Project) {
+		const computer = this.computerOf(p.id);
+		return this.#layouts.get(p.id) ?? (computer && storedLayouts(computer.id)[p.path]) ?? p.layout;
+	}
+
+	/** The other computer that a project or terminal belongs to. Undefined for this one. */
+	computerOf(id: string) {
+		return this.computers.find((c) => id.startsWith(`${c.id}:`));
+	}
+
+	/** " on" and the name of the other computer that a project or terminal belongs to. Empty for this one. */
+	on(id: string) {
+		const computer = this.computerOf(id);
+		return computer ? ` on ${computer.name}` : '';
+	}
+
+	/** The projects of the same computer. */
+	siblings(id: string) {
+		return this.computerOf(id)?.projects ?? (id.includes(':') ? [] : this.local);
+	}
 
 	/** Follows changes from the app. Returns a function that stops it. */
 	connect() {
 		let fresh = false;
-		const off = Events.On('projects', (e) => {
-			fresh = true;
-			this.#update(e.data ?? []);
-		});
+		let freshComputers = false;
+		const offs = [
+			Events.On('projects', (e) => {
+				fresh = true;
+				this.#setLocal(e.data ?? []);
+			}),
+			Events.On('remote-computers', (e) => {
+				freshComputers = true;
+				this.#setComputers(e.data ?? []);
+			})
+		];
 		void SessionService.Projects().then((list) => {
-			if (!fresh) this.list = list ?? [];
+			if (!fresh) this.local = list ?? [];
 		});
-		return off;
+		void RemoteComputersService.List().then((list) => {
+			if (!freshComputers) this.computers = list ?? [];
+		});
+		return () => offs.forEach((off) => off());
 	}
 
-	/** Takes over a new list. This window refers to terminals by name, so it has to follow renames. */
-	#update(list: Project[]) {
+	#setLocal(list: Project[]) {
+		this.#follow(list);
+		this.local = list;
+	}
+
+	#setComputers(list: Computer[]) {
+		this.#follow(list.flatMap((c) => c.projects ?? []));
+		this.computers = list;
+	}
+
+	/** This window refers to terminals by name, so it has to follow renames in a new list. */
+	#follow(list: Project[]) {
 		const before = new Map(this.list.flatMap((p) => (p.terminals ?? []).map((t) => [t.id, t.name] as const)));
 		for (const p of list) {
 			const names = new Map<string, string>();
@@ -111,7 +180,6 @@ class Projects {
 				this.#maximized = names.get(this.#maximized ?? '') ?? this.#maximized;
 			}
 		}
-		this.list = list;
 	}
 
 	show(projectId: string) {
@@ -137,11 +205,15 @@ class Projects {
 		this.#moving = true;
 		// Until the user picks a project, the first one is on display. It has to stay there.
 		this.#projectId = this.project?.id;
-		this.list = place(this.list, id, to);
+		const computer = this.computerOf(id);
+		const moved = place(this.siblings(id), id, to);
+		if (computer) this.computers = this.computers.map((c) => (c === computer ? { ...c, projects: moved } : c));
+		else this.local = moved;
 		try {
 			await SessionService.MoveProject(id, to.before, to.pinned);
 		} catch (e) {
-			await SessionService.Projects().then((list) => this.#update(list ?? [])).catch(() => {});
+			await SessionService.Projects().then((list) => this.#setLocal(list ?? [])).catch(() => {});
+			await RemoteComputersService.List().then((list) => this.#setComputers(list ?? [])).catch(() => {});
 			throw e;
 		} finally {
 			this.#moving = false;
@@ -168,8 +240,20 @@ class Projects {
 		this.#saves.set(
 			id,
 			// Read again when saving, because a terminal can be renamed in the meantime.
-			setTimeout(() => void SessionService.SetLayout(id, this.#layouts.get(id) ?? rows).catch(() => {}), SAVE_DELAY)
+			setTimeout(() => this.#saveLayout(id, this.#layouts.get(id) ?? rows), SAVE_DELAY)
 		);
+	}
+
+	#saveLayout(id: string, rows: Row[]) {
+		const computer = this.computerOf(id);
+		if (!computer) return void SessionService.SetLayout(id, rows).catch(() => {});
+		const p = computer.projects?.find((p) => p.id === id);
+		if (p) localStorage.setItem(layoutsKey(computer.id), JSON.stringify({ ...storedLayouts(computer.id), [p.path]: rows }));
+	}
+
+	async removeComputer(id: string) {
+		await RemoteComputersService.Remove(id);
+		localStorage.removeItem(layoutsKey(id));
 	}
 }
 

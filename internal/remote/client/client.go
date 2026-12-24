@@ -66,7 +66,9 @@ type State struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Address string `json:"address"`
-	Status  Status `json:"status"`
+	// OS is the runtime.GOOS there, or empty before the first connection.
+	OS     string `json:"os"`
+	Status Status `json:"status"`
 	// Message says why there is no connection.
 	Message string `json:"message"`
 	// Login means that ssh needs the user, in a terminal.
@@ -85,6 +87,7 @@ type Client struct {
 
 	mu       sync.Mutex
 	host     Host
+	os       string
 	status   Status
 	message  string
 	login    bool
@@ -179,27 +182,28 @@ func (c *Client) set(fn func()) {
 }
 
 // dial connects, and proves both computers to each other.
-func dial(ctx context.Context, cfg Config, accept wire.Accept) (*wire.Conn, string, error) {
+func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn, command, os string, err error) {
 	raw, command, err := cfg.Open(ctx, cfg.Host.Address, cfg.Host.Command)
 	if err != nil {
-		return nil, "", err
+		return nil, "", "", err
 	}
-	conn, err := wire.Client(ctx, raw, cfg.Key, accept)
+	conn, err = wire.Client(ctx, raw, cfg.Key, accept)
 	if err != nil {
 		raw.Close()
-		return nil, "", err
+		return nil, "", "", err
 	}
 	_ = conn.SetDeadline(time.Now().Add(openTimeout))
-	if _, _, err := wire.Greet(conn, api.Hello(cfg.App)); err != nil {
+	_, hello, err := wire.Greet(conn, api.Hello(cfg.App))
+	if err != nil {
 		raw.Close()
 		var version *wire.VersionError
 		if errors.As(err, &version) {
 			err = &Error{Permanent: true, Message: err.Error()}
 		}
-		return nil, "", err
+		return nil, "", "", err
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return conn, command, nil
+	return conn, command, hello.OS, nil
 }
 
 // session connects once, and returns when the connection has ended. online tells whether it was made.
@@ -209,7 +213,7 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	cfg.Host = c.host
 	c.mu.Unlock()
 	otherKey := false
-	conn, command, err := dial(ctx, cfg, func(key ed25519.PublicKey) error {
+	conn, command, os, err := dial(ctx, cfg, func(key ed25519.PublicKey) error {
 		err := wire.Pin(cfg.Host.Key)(key)
 		otherKey = err != nil
 		return err
@@ -249,7 +253,7 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 		c.cfg.OnCommand(command)
 	}
 	c.mu.Lock()
-	c.host.Command = command
+	c.host.Command, c.os = command, os
 	c.link, c.status, c.message, c.login = l, Online, "", false
 	watches := slices.Clone(c.watches)
 	c.mu.Unlock()
@@ -289,7 +293,7 @@ func (c *Client) State() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return State{
-		ID: c.host.ID, Name: c.host.Name, Address: c.host.Address,
+		ID: c.host.ID, Name: c.host.Name, Address: c.host.Address, OS: c.os,
 		Status: c.status, Message: c.message, Login: c.login, Projects: c.projectsLocked(),
 	}
 }
@@ -643,7 +647,7 @@ func Pair(ctx context.Context, cfg Config, deviceName string, onCode func(code s
 	if host.Name != access.CleanName(host.Name) || host.Name == "" {
 		return Host{}, errors.New("Enter a name for the computer.")
 	}
-	conn, command, err := dial(ctx, cfg, func(ed25519.PublicKey) error { return nil })
+	conn, command, _, err := dial(ctx, cfg, func(ed25519.PublicKey) error { return nil })
 	if err != nil {
 		return Host{}, err
 	}

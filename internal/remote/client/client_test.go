@@ -216,7 +216,7 @@ func TestEverythingFromHere(t *testing.T) {
 	}
 	eventually(t, "ready", is(session.Idle))
 	shown, err := c.Attach(cli.ID)
-	if err != nil || shown.Cols == 0 || shown.Data != "" {
+	if err != nil || shown.Cols == 0 || len(shown.Data) > 0 {
 		t.Fatal(shown, err)
 	}
 	eventually(t, "the screen", func() bool { return s.has(shown.Viewer, "FAKE source=startup") })

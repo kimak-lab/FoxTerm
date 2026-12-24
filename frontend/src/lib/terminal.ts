@@ -7,6 +7,7 @@ import { untrack } from 'svelte';
 import { SessionService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
 import { sendsAltBackspace } from '#lib/keys.ts';
+import { projects } from '#lib/projects.svelte.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { TypingQueue } from '#lib/typing.ts';
 import { OutputOrder, type Output } from '#lib/updates.ts';
@@ -82,6 +83,9 @@ export function restyleTerminals() {
 	for (const view of views.values()) view.restyle(options);
 }
 
+/** Whether a terminal is on another computer. */
+const isRemote = (id: string) => id.includes(':');
+
 const decode = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
 const openLink = (_: MouseEvent, url: string) => {
@@ -116,6 +120,7 @@ interface View {
 	restyle: (options: ITerminalOptions) => void;
 	/** Fits the terminal to its tile. */
 	refit: () => void;
+	takeControl: () => Promise<unknown>;
 	dispose: () => void;
 }
 
@@ -123,10 +128,22 @@ const views = new Map<string, View>();
 /** The terminals whose size another viewer decides on. */
 const controlled = new Set<string>();
 
+/** A terminal with a size from elsewhere can be larger than its tile. */
+function scrollable(host: HTMLElement, value: boolean) {
+	host.style.overflow = value ? 'auto' : 'hidden';
+}
+
 /** Tells whether another viewer decides on the size of a terminal. */
 export function setControlled(id: string, value: boolean) {
 	if (value) controlled.add(id);
 	else if (controlled.delete(id)) views.get(id)?.refit();
+	const view = views.get(id);
+	if (view) scrollable(view.host, value);
+}
+
+/** Lets this window decide on the size of a terminal. */
+export async function takeControl(id: string) {
+	await views.get(id)?.takeControl();
 }
 
 /** The IDs of the questions of agents that are shown with the terminals. */
@@ -161,11 +178,12 @@ export function showTerminal(element: HTMLElement, id: string, kind: Kind) {
 		if (lostFocus(id)) view.focus();
 	} else {
 		const host = document.createElement('div');
-		host.className = 'h-full overflow-hidden';
+		host.className = 'h-full';
 		host.addEventListener('focusin', () => (last = id));
 		element.append(host);
 		view = createView(host, id, kind);
 		views.set(id, view);
+		scrollable(host, controlled.has(id));
 	}
 	const shown = view;
 	return () => {
@@ -191,16 +209,17 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	silenceReplies(term);
 	term.open(host);
 
+	const onWindows = () => (isRemote(id) ? projects.computerOf(id)?.os === 'windows' : System.IsWindows());
 	let closed = false;
 
-	const queue = new TypingQueue((data, confirmId) => SessionService.Input(id, data, confirmId));
+	const queue = new TypingQueue((data, confirmId) => SessionService.Input(id, viewer ?? '', data, confirmId));
 	const send = (data: string) => queue.type(data, questions.get(id) ?? '');
 
 	term.attachCustomKeyEventHandler((e) => {
 		const copy = e.ctrlKey && e.shiftKey && e.code === 'KeyC';
 		const paste = e.ctrlKey && e.shiftKey && e.code === 'KeyV';
 		const newline = kind !== Kind.Shell && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey;
-		const deleteWord = sendsAltBackspace(e, kind === Kind.Shell, System.IsWindows());
+		const deleteWord = sendsAltBackspace(e, kind === Kind.Shell, onWindows());
 		if (!copy && !paste && !newline && !deleteWord) return true;
 		e.preventDefault();
 		if (e.type === 'keydown') {
@@ -221,12 +240,12 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		term.resize(size.cols, size.rows);
 		following = false;
 	}
-	const order = new OutputOrder(({ data, size: next }) => {
+	const order = new OutputOrder(({ data, size: next, reset }) => {
 		if (!next) return term.write(decode(data));
 		// Output that was written before must still be drawn with the old size.
-		term.write('', () => {
+		term.write(reset ? '\x1bc' : '', () => {
 			size = next;
-			if (closed || next.by === viewer) return;
+			if (closed || (next.by === viewer && !reset)) return;
 			follow();
 			refit(); // unless the other viewer still has control
 		});
@@ -256,13 +275,14 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	const observer = new ResizeObserver(refit);
 	let ready = false;
 
-	void SessionService.Attach(id).then(
+	let attaching: ReturnType<typeof setTimeout> | undefined;
+	const attach = () => void SessionService.Attach(id).then(
 		(screen) => {
 			viewer = screen.viewer;
 			if (closed) return void SessionService.Detach(viewer);
 			size = { cols: screen.cols, rows: screen.rows };
 			follow();
-			term.write(screen.data, () => {
+			term.write(decode(screen.data ?? ''), () => {
 				if (closed) return;
 				term.onData((data) => void send(data));
 				term.onBinary((data) => void send(data));
@@ -274,8 +294,13 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 			});
 			order.start(viewer, screen.seq);
 		},
-		() => {} // the session was closed before it could be shown
+		() => {
+			// Either the session was closed before it could be shown, or there is no connection to its
+			// computer. Then it is shown once there is one.
+			if (!closed && isRemote(id)) attaching = setTimeout(attach, 1000);
+		}
 	);
+	attach();
 
 	return {
 		host,
@@ -287,9 +312,11 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		refit: () => {
 			if (ready) refit();
 		},
+		takeControl: async () => viewer && SessionService.TakeControl(id, viewer),
 		dispose() {
 			closed = true;
 			off();
+			clearTimeout(attaching);
 			clearTimeout(resizing);
 			observer.disconnect();
 			term.dispose();
