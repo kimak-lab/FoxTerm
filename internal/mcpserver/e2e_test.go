@@ -64,6 +64,7 @@ func newHarness(t *testing.T) *harness {
 
 func openHarness(t *testing.T, store string) *harness {
 	t.Helper()
+	t.TempDir() // so that all of them are removed after the sessions in them have ended, as Windows requires
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
