@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"foxterm/internal/delegate"
 	"foxterm/internal/session"
 )
 
@@ -112,6 +113,7 @@ type request struct {
 	Timeout time.Duration `json:"timeout,omitempty"`
 	Pids    []int         `json:"pids,omitempty"`
 	Event   session.Event `json:"event"`
+	Remote  remoteRequest `json:"remote,omitzero"`
 }
 
 type response struct {
@@ -121,11 +123,13 @@ type response struct {
 	List     []session.Info    `json:"list,omitempty"`
 	Screen   string            `json:"screen,omitempty"`
 	Child    bool              `json:"child,omitempty"`
+	Remote   remoteResponse    `json:"remote,omitzero"`
 	Error    string            `json:"error,omitempty"`
 }
 
-// Serve handles requests until the listener is closed. show is called when the app is opened again.
-func Serve(l net.Listener, m *session.Manager, show func()) error {
+// Serve handles requests until the listener is closed. remote reaches the other computers of the user,
+// or is nil. show is called when the app is opened again.
+func Serve(l net.Listener, m *session.Manager, remote delegate.Computers, show func()) error {
 	mux := http.NewServeMux()
 	handle := func(op string, fn func(context.Context, request, *response) error) {
 		mux.HandleFunc("POST /"+op, func(w http.ResponseWriter, r *http.Request) {
@@ -158,15 +162,7 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 		return m.DeleteProject(in.Name)
 	})
 	handle("start", func(ctx context.Context, in request, out *response) (err error) {
-		// Clients from before Codex was supported send no kind.
-		if in.Kind = cmp.Or(in.Kind, session.Claude); !in.Kind.IsAgent() {
-			return errors.New("Only the user may open this type of terminal, in the app window.")
-		}
-		if in.PermissionMode == session.AutoMode || in.PermissionMode == session.DefaultMode {
-			return fmt.Errorf("Only the user may choose the %s permission mode, in the app window.", in.PermissionMode)
-		}
-		// Applied after the check above: the settings may choose auto or default, an agent may not.
-		i, err := m.Start(m.WithPreset(in.StartOptions))
+		i, err := m.StartAgent(in.StartOptions)
 		if err != nil {
 			return err
 		}
@@ -227,6 +223,9 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 		show()
 		return nil
 	})
+	if remote != nil {
+		serveRemote(handle, remote)
+	}
 	return http.Serve(l, mux)
 }
 

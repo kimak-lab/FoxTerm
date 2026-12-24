@@ -66,7 +66,7 @@ func startApp(t *testing.T, folder, store string) *app {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	go control.Serve(hooks, a.manager, func() {})
+	go control.Serve(hooks, a.manager, nil, func() {})
 	l, err := host.Listen(a.socket)
 	if err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ func TestEverythingFromHere(t *testing.T) {
 	}
 	go a.manager.Submit(t.Context(), "far/claude")
 	eventually(t, "the agent asks", is(session.Confirm))
-	if err := c.Confirm(cli.ID, find(c.Projects(), "claude").ConfirmID, true); err != nil {
+	if err := c.Answer(cli.ID, find(c.Projects(), "claude").ConfirmID, session.Answer{OK: true}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "sent", func() bool { return is(session.Idle)() && s.has(shown.Viewer, "from an agent") })

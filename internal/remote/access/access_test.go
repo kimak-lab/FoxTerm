@@ -370,3 +370,89 @@ func TestLogSize(t *testing.T) {
 		t.Error(len(list), err)
 	}
 }
+
+func TestAgents(t *testing.T) {
+	folder := t.TempDir()
+	s := open(t, folder)
+	key := newDevice(t)
+	d, err := s.Add(key, "Laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ops []string
+	for _, op := range rights[Owner] {
+		if strings.HasPrefix(op, AgentPrefix) {
+			ops = append(ops, op)
+		}
+	}
+	if len(ops) != 7 {
+		t.Fatal(ops)
+	}
+	check := func(what string, s *Store, can, one, other bool) {
+		t.Helper()
+		for _, op := range ops {
+			if err := s.Can(d.ID, op); (err == nil) != can || err != nil && !errors.Is(err, ErrAgentsOff) {
+				t.Errorf("%s: %s: %v", what, op, err)
+			}
+		}
+		if err := s.Can(d.ID, "input"); err != nil {
+			t.Errorf("%s: %v", what, err)
+		}
+		if s.MayUse(d.ID, "one", "/one") != one || s.MayUse(d.ID, "other", "/other") != other || s.MayUse("x", "one", "/one") {
+			t.Errorf("%s: wrong projects", what)
+		}
+		if s.MayUse(d.ID, "one", "/elsewhere") != other {
+			t.Errorf("%s: wrong for another folder", what)
+		}
+	}
+	set := func(a Agents) {
+		t.Helper()
+		if err := s.SetAgents(d.ID, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one := []AgentProject{{ID: "one", Path: "/one"}}
+	check("at first", s, false, false, false)
+	set(Agents{Mode: AgentsChosen, Projects: one})
+	check("chosen", s, true, true, false)
+	check("chosen, after a restart", open(t, folder), true, true, false)
+	for _, a := range []Agents{{}, {Mode: "some"}, {Mode: AgentsChosen}} {
+		if s.SetAgents(d.ID, a) == nil {
+			t.Errorf("%+v was accepted", a)
+		}
+	}
+	check("after a mistake", s, true, true, false)
+	set(Agents{Mode: AgentsAll, Projects: one})
+	check("all", s, true, true, true)
+	set(Agents{Mode: AgentsOff, Projects: one})
+	check("off", s, false, false, false)
+	if got, _ := s.Device(d.ID); len(got.Agents.Projects) != 0 {
+		t.Error("projects are kept that are not used")
+	}
+	set(Agents{Mode: AgentsAll})
+	if _, err := s.Add(key, "Laptop"); err != nil {
+		t.Fatal(err)
+	}
+	check("approved again", s, false, false, false)
+	if s.SetAgents("x", Agents{Mode: AgentsAll}) == nil {
+		t.Error("an unknown device was accepted")
+	}
+
+	// A list of an earlier version, a choice of a later one, and a role without rights.
+	for _, c := range []struct{ role, agents string }{{"owner", ""}, {"owner", `{"mode":"some"}`}, {"viewer", `{"mode":"all"}`}} {
+		list := []map[string]any{{"id": d.ID, "name": "Laptop", "role": c.role, "key": key}}
+		if c.agents != "" {
+			list[0]["agents"] = json.RawMessage(c.agents)
+		}
+		body, err := json.Marshal(list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, devicesFile), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if s := open(t, folder); len(s.Devices()) != 1 || s.Can(d.ID, "agent-list") == nil || s.MayUse(d.ID, "one", "/one") {
+			t.Errorf("%+v", c)
+		}
+	}
+}

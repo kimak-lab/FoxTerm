@@ -2,7 +2,7 @@
 	import LaptopIcon from '@lucide/svelte/icons/laptop';
 	import { Browser, Events } from '@wailsio/runtime';
 	import { RemoteAccessService } from '../../../bindings/foxterm';
-	import type { Event } from '../../../bindings/foxterm/internal/remote/access';
+	import { AgentMode, type Event } from '../../../bindings/foxterm/internal/remote/access';
 	import type { DeviceInfo, SwitchState } from '../../../bindings/foxterm/internal/remote/host';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
@@ -11,6 +11,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { errorText } from '#lib/projects.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
+	import AgentAccess from './agent-access.svelte';
 	import Confirm, { type Question } from './confirm.svelte';
 
 	const GUIDE = 'https://github.com/kimak-lab/FoxTerm/blob/main/docs/remote-access.md';
@@ -20,8 +21,11 @@
 	let busy = $state(false);
 	let question = $state.raw<Question>();
 	let events = $state.raw<Event[]>();
+	/** The device whose agents the user is choosing projects for. */
+	let agentsOn = $state<string>();
 
 	const devices = $derived(access?.devices ?? []);
+	const agentsDevice = $derived(devices.find((d) => d.id === agentsOn));
 	const request = $derived(access?.enrolment?.request);
 	const requestId = $derived(request?.id);
 	const suggested = $derived(request?.name ?? '');
@@ -55,7 +59,9 @@
 
 	$effect(() => {
 		void refresh();
-		return Events.On('remote-access', refresh);
+		// The projects and sessions that agents use are a part of it.
+		const offs = [Events.On('remote-access', refresh), Events.On('projects', refresh)];
+		return () => offs.forEach((off) => off());
 	});
 
 	async function attempt(action: () => Promise<unknown>) {
@@ -78,6 +84,20 @@
 		const list = access?.connections?.filter((c) => c.deviceId === d.id) ?? [];
 		if (!list.length) return `Approved on ${date(d.added)}`;
 		return `Connected from ${[...new Set(list.map((c) => c.address))].join(', ')} since ${time(list[0].since)}`;
+	}
+
+	const counted = (n: number, what: string) => `${n || 'no'} ${what}${n === 1 ? '' : 's'}`;
+
+	function agentAccess({ agents: { mode, projects } }: DeviceInfo) {
+		const list = projects ?? [];
+		const sessions = list.reduce((n, p) => n + p.sessions, 0);
+		const what: Partial<Record<AgentMode, string>> = {
+			[AgentMode.AgentsAll]: 'all projects',
+			[AgentMode.AgentsChosen]: counted(list.filter((p) => p.allowed).length, 'project')
+		};
+		return [`Agents: ${what[mode] ?? 'off'}`, sessions && counted(sessions, 'session'), list.some((p) => p.changed) && 'folder changed']
+			.filter(Boolean)
+			.join(' · ');
 	}
 
 	function askRemove(d: DeviceInfo) {
@@ -125,12 +145,14 @@
 		<Field.Legend>Devices</Field.Legend>
 		<div class="grid gap-3">
 			{#each devices as d (d.id)}
-				<div class="flex items-center gap-3 rounded-lg border px-3 py-2">
+				<div class="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2">
 					<LaptopIcon class="text-muted-foreground size-4 shrink-0" />
-					<div class="min-w-0 flex-1 text-sm">
+					<div class="min-w-0 flex-1 basis-48 text-sm">
 						<p class="truncate font-medium">{d.name}</p>
 						<p class="text-muted-foreground wrap-anywhere">{connection(d)}</p>
+						<p class="text-muted-foreground">{agentAccess(d)}</p>
 					</div>
+					<Button variant="outline" size="sm" aria-label="Agents on {d.name}" onclick={() => (agentsOn = d.id)}>Agents…</Button>
 					<Button variant="outline" size="sm" aria-label="Remove {d.name}" onclick={() => askRemove(d)}>Remove…</Button>
 				</div>
 			{:else}
@@ -211,4 +233,5 @@
 	</Field.Set>
 {/if}
 
+{#if agentsDevice}<AgentAccess device={agentsDevice} {refresh} onclose={() => (agentsOn = undefined)} />{/if}
 {#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

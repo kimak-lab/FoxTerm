@@ -1,13 +1,14 @@
 package client
 
 import (
+	"slices"
 	"strings"
 
 	"foxterm/internal/session"
 )
 
 // Backend has the terminals of one computer, for the app window. Agents never get one: over MCP, they
-// only reach the session.Manager of this computer.
+// reach the session.Manager of this computer, and other computers only through Agents.
 type Backend interface {
 	CreateProject(name, path string) (session.Project, error)
 	RenameProject(id, name string) (session.Project, error)
@@ -20,7 +21,7 @@ type Backend interface {
 	Attach(id string) (session.Attached, error)
 	Detach(viewer string)
 	Input(id, viewer, data, confirmID string) error
-	Confirm(id, confirmID string, ok bool) error
+	Answer(id, confirmID string, a session.Answer) error
 	Resize(id, viewer string, cols, rows int) (bool, error)
 	TakeControl(id, viewer string) error
 }
@@ -59,6 +60,35 @@ func (t *Terminals) On(computer string) (Backend, error) {
 		return nil, err // not c, which would be a Backend that is not nil
 	}
 	return c, nil
+}
+
+// Waiting counts the terminals that wait for the user: the ones on this computer, and the ones that
+// agents have opened on others.
+func (t *Terminals) Waiting() int { return waiting(t.local.List(), t.computers.List()) }
+
+func waiting(local []session.Info, others []State) int {
+	n := 0
+	count := func(i session.Info) {
+		if slices.Contains([]session.Status{session.Permission, session.Question, session.Confirm}, i.Status) {
+			n++
+		}
+	}
+	for _, i := range local {
+		count(i)
+	}
+	for _, c := range others {
+		if c.Status != Online {
+			continue // this may have changed since, and the user cannot answer now
+		}
+		for _, p := range c.Projects {
+			for _, i := range p.Terminals {
+				if i.Origin != nil {
+					count(i)
+				}
+			}
+		}
+	}
+	return n
 }
 
 // local is this computer.

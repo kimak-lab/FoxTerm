@@ -148,6 +148,9 @@ func (m *Manager) UpdateProject(name, newName, path string) (Project, error) {
 		m.mu.Unlock()
 		return Project{}, err
 	}
+	if path != p.path {
+		m.leaveFolderLocked(p)
+	}
 	p.name, p.path = newName, path
 	out := m.projectLocked(p)
 	m.mu.Unlock()
@@ -199,6 +202,9 @@ func (m *Manager) ChangeProjectFolder(id, path string) (Project, error) {
 				s.spec.Cwd = moved(s.spec.Cwd, p.path, path)
 			}
 		}
+	}
+	if path != p.path {
+		m.leaveFolderLocked(p)
 	}
 	p.path = path
 	out := m.projectLocked(p)

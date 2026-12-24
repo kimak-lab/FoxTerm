@@ -131,13 +131,13 @@ func (s *SessionService) Input(id, viewer, data, confirmID string) error {
 	return b.Input(id, viewer, data, confirmID)
 }
 
-// Confirm answers an agent that asks to press Enter in the session.
-func (s *SessionService) Confirm(id, confirmID string, ok bool) error {
+// Answer answers an agent that asks to press Enter in the session, or to send a text.
+func (s *SessionService) Answer(id, confirmID string, a session.Answer) error {
 	b, err := s.terminals.Of(id)
 	if err != nil {
 		return err
 	}
-	return b.Confirm(id, confirmID, ok)
+	return b.Answer(id, confirmID, a)
 }
 
 // Resize returns false if another viewer has control of the size.

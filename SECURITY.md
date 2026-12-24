@@ -22,11 +22,16 @@ Examples of problems we want to hear about:
 - another user on the same computer reaching the control socket or reading saved data
 - terminal output or a web link that makes the app run something
 - another computer using remote access without the approval of the user, after its approval was taken away, or while remote access is off
-- an agent that turns remote access on or approves a device over MCP
+- an agent that turns remote access on, approves a device, or allows agents to use a computer over MCP
+- an agent on another computer that uses the tools of FoxTerm to reach a project that the user does not allow, or a session that was not opened by agents on that computer
+- a text of such an agent that is sent without the confirmation of the user, or that is not the text that the user was shown
+- text of a session on another computer that gets out of the markers in the result of a tool. Names and the short reason of a refusal are outside of them on purpose
 - an MCP tool that answers a permission dialog, or gets around the input guards
 
 The guards on MCP input prevent accidents. They are not a boundary against other processes of the same user, which can already do anything that user can. A report that needs such a process is still useful, but we treat it as a normal bug.
 
 The same is true for remote access: a program that runs as the same user can read its keys, change its files, and use the ssh keys of the user. [The guide](docs/remote-access.md#what-protects-what) says what protects what.
+
+What agents on another computer may use is not a sandbox, and does not stop an agent that can run `ssh`. We also know that text from a session can mislead the agent that reads it. That is not a problem in FoxTerm by itself, but tell us about ways to make the markers fail.
 
 Report problems in Claude Code or Codex themselves to Anthropic or OpenAI.

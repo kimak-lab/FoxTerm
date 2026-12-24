@@ -21,9 +21,13 @@ type spec struct {
 	PermissionMode string `json:"permissionMode,omitempty"`
 	// Conversation is the ID of the conversation that can be continued.
 	Conversation string `json:"conversation,omitempty"`
+	// Origin is set if an agent on another computer opened it.
+	Origin *Origin `json:"origin,omitempty"`
 }
 
 type savedProject struct {
+	// ID is missing in files from before it was saved.
+	ID        string `json:"id,omitempty"`
 	Name      string `json:"name"`
 	Path      string `json:"path"`
 	Pinned    bool   `json:"pinned,omitempty"`
@@ -52,8 +56,15 @@ func (m *Manager) load() error {
 		log.Printf("project list is corrupt, moved to %s.corrupt: %v", m.cfg.Store, err)
 		return os.Rename(m.cfg.Store, m.cfg.Store+".corrupt")
 	}
+	m.stored = body
+	ids, missing := map[string]bool{}, false
 	for _, sp := range file.Projects {
-		p := &project{id: rand.Text(), name: sp.Name, path: sp.Path, pinned: sp.Pinned, layout: sp.Layout}
+		// Two projects must never share an ID, also not in a file edited by hand.
+		if sp.ID == "" || ids[sp.ID] {
+			sp.ID, missing = rand.Text(), true
+		}
+		ids[sp.ID] = true
+		p := &project{id: sp.ID, name: sp.Name, path: sp.Path, pinned: sp.Pinned, layout: sp.Layout}
 		m.projects = append(m.projects, p)
 		for _, t := range sp.Terminals {
 			s := &session{id: rand.Text(), project: p, spec: t, state: newState(t), changed: make(chan struct{})}
@@ -71,7 +82,9 @@ func (m *Manager) load() error {
 		}
 		return 1
 	})
-	m.stored = body
+	if missing {
+		m.save()
+	}
 	return nil
 }
 
@@ -101,7 +114,7 @@ func (m *Manager) snapshot() ([]byte, error) {
 	defer m.mu.Unlock()
 	file := savedFile{Projects: []savedProject{}}
 	for _, p := range m.projects {
-		sp := savedProject{Name: p.name, Path: p.path, Pinned: p.pinned, Terminals: []spec{}, Layout: p.layout}
+		sp := savedProject{ID: p.id, Name: p.name, Path: p.path, Pinned: p.pinned, Terminals: []spec{}, Layout: p.layout}
 		for _, s := range m.sessions {
 			if s.project == p {
 				sp.Terminals = append(sp.Terminals, s.specLocked())

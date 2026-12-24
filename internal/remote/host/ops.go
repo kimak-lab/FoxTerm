@@ -15,7 +15,9 @@ type op struct {
 	ordered bool
 	// late operations are also done if they arrive late, because they change nothing.
 	late bool
-	run  func(*conn, api.Request) (any, error)
+	// agent operations have their own limit, and are never waited for.
+	agent bool
+	run   func(*conn, api.Request) (any, error)
 }
 
 // with decodes the arguments of an operation.
@@ -111,7 +113,7 @@ var ops = map[string]op{
 	"confirm": {ordered: true, run: logged("confirm",
 		func(a api.ConfirmArgs) (string, string) { return "", a.Terminal },
 		func(m *session.Manager, a api.ConfirmArgs) (any, error) {
-			return struct{}{}, m.Confirm(a.Terminal, a.ConfirmID, a.OK)
+			return struct{}{}, m.Answer(a.Terminal, a.ConfirmID, session.Answer{OK: a.OK, Shown: a.Shown, Empty: a.Empty})
 		})},
 
 	"start": {run: logged("start",
@@ -152,6 +154,14 @@ var ops = map[string]op{
 	})},
 	"defaults":    {late: true, run: with(func(c *conn, _ struct{}) (any, error) { return c.server.cfg.Defaults(), nil })},
 	"list-folder": {late: true, run: with(func(_ *conn, a api.FolderArgs) (any, error) { return listFolder(a) })},
+
+	"agent-list":   {agent: true, late: true, run: byAgent((*conn).agentList)},
+	"agent-start":  {agent: true, run: byAgent((*conn).agentStart)},
+	"agent-draft":  {agent: true, run: byAgent((*conn).agentDraft)},
+	"agent-submit": {agent: true, run: byAgent((*conn).agentSubmit)},
+	"agent-wait":   {agent: true, late: true, run: byAgent((*conn).agentWait)},
+	"agent-read":   {agent: true, late: true, run: byAgent((*conn).agentRead)},
+	"agent-stop":   {agent: true, run: byAgent((*conn).agentStop)},
 }
 
 var errNotWatched = errors.New("The terminal is no longer shown here.")
