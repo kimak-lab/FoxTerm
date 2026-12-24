@@ -1,0 +1,26 @@
+# Dipakai oleh `wails3 dev`.
+version: '3'
+
+info:
+  productName: "AI CLI Interactive"
+  productIdentifier: "io.github.ai-cli-interactive"
+  description: "Sesi Claude Code interaktif"
+  version: "0.2.0"
+
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir: [.git, node_modules, frontend, bin, src, dist, test]
+    file: ["*_test.go"]
+    watched_extension: ["*.go"]
+    git_ignore: true
+  executes:
+    - cmd: wails3 task build:dev
+      type: blocking
+    - cmd: wails3 task dev:frontend
+      type: background
+    - cmd: ./bin/ai-cli-interactive
+      type: primary
+      exit_policy: shutdown

@@ -1,0 +1,248 @@
+// Package control menghubungkan proses mcp dan hook ke aplikasi lewat Unix socket.
+package control
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"ai-cli-interactive/internal/session"
+)
+
+// ErrNotRunning berarti aplikasi belum berjalan.
+var ErrNotRunning = errors.New("Aplikasi AI CLI Interactive belum berjalan.")
+
+// SocketPath mengembalikan lokasi socket, dengan folder yang hanya bisa dibuka pemiliknya.
+func SocketPath() (string, error) {
+	base := os.Getenv("XDG_RUNTIME_DIR")
+	if base == "" {
+		cache, err := os.UserCacheDir()
+		if err != nil {
+			return "", err
+		}
+		base = cache
+	}
+	name := os.Getenv("AI_CLI_INTERACTIVE_SOCKET")
+	if name == "" {
+		name = "ai-cli-interactive"
+	}
+	dir := filepath.Join(base, name)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "control.sock"), nil
+}
+
+// Listen mengambil kunci instance tunggal lalu membuka socket. ok bernilai false bila
+// aplikasi lain sudah memegangnya.
+func Listen(path string) (l net.Listener, ok bool, err error) {
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		lock.Close()
+		return nil, false, err
+	}
+	l, err = net.Listen("unix", path)
+	if err != nil {
+		lock.Close()
+		return nil, false, err
+	}
+	return &lockedListener{l, lock}, true, nil
+}
+
+// lockedListener memegang kunci instance tunggal selama socket terbuka.
+type lockedListener struct {
+	net.Listener
+	lock *os.File
+}
+
+func (l *lockedListener) Close() error {
+	return errors.Join(l.Listener.Close(), l.lock.Close())
+}
+
+type request struct {
+	session.StartOptions
+	ID      string        `json:"id,omitempty"`
+	Text    string        `json:"text,omitempty"`
+	Keys    []string      `json:"keys,omitempty"`
+	History int           `json:"history,omitempty"`
+	Timeout time.Duration `json:"timeout,omitempty"`
+	Event   session.Event `json:"event"`
+}
+
+type response struct {
+	Info   session.Info   `json:"info"`
+	List   []session.Info `json:"list,omitempty"`
+	Screen string         `json:"screen,omitempty"`
+	Error  string         `json:"error,omitempty"`
+}
+
+// Serve melayani permintaan sampai listener ditutup. show dipanggil saat aplikasi dibuka lagi.
+func Serve(l net.Listener, m *session.Manager, show func()) error {
+	mux := http.NewServeMux()
+	handle := func(op string, fn func(context.Context, request, *response) error) {
+		mux.HandleFunc("POST /"+op, func(w http.ResponseWriter, r *http.Request) {
+			var in request
+			var out response
+			err := json.NewDecoder(r.Body).Decode(&in)
+			if err == nil {
+				err = fn(r.Context(), in, &out)
+			}
+			if err != nil {
+				out = response{Error: err.Error()}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(out)
+		})
+	}
+	handle("start", func(ctx context.Context, in request, out *response) (err error) {
+		if _, err = m.Start(in.StartOptions); err != nil {
+			return err
+		}
+		out.Info, err = m.WaitReady(ctx, in.Name)
+		return err
+	})
+	handle("send", func(ctx context.Context, in request, out *response) (err error) {
+		out.Info, err = m.Send(ctx, in.Name, in.Text)
+		return err
+	})
+	handle("key", func(_ context.Context, in request, out *response) (err error) {
+		out.Info, err = m.Key(in.Name, in.Keys)
+		return err
+	})
+	handle("wait", func(ctx context.Context, in request, out *response) (err error) {
+		out.Info, err = m.Wait(ctx, in.Name, in.Timeout)
+		return err
+	})
+	handle("screen", func(_ context.Context, in request, out *response) (err error) {
+		out.Screen, err = m.Screen(in.Name, in.History)
+		return err
+	})
+	handle("list", func(_ context.Context, _ request, out *response) error {
+		out.List = m.List()
+		return nil
+	})
+	handle("stop", func(_ context.Context, in request, out *response) (err error) {
+		out.Info, err = m.Stop(in.Name)
+		return err
+	})
+	handle("hook", func(_ context.Context, in request, _ *response) error {
+		return m.Hook(in.ID, in.Event)
+	})
+	handle("show", func(context.Context, request, *response) error {
+		show()
+		return nil
+	})
+	return http.Serve(l, mux)
+}
+
+// Client memanggil aplikasi yang sedang berjalan.
+type Client struct {
+	http http.Client
+}
+
+func NewClient(path string) *Client {
+	return &Client{http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "unix", path)
+		},
+	}}}
+}
+
+func (c *Client) call(ctx context.Context, op string, in request) (response, error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return response{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://app/"+op, bytes.NewReader(body))
+	if err != nil {
+		return response{}, err
+	}
+	res, err := c.http.Do(req)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		return response{}, ErrNotRunning
+	} else if err != nil {
+		return response{}, err
+	}
+	defer res.Body.Close()
+	var out response
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+		return response{}, fmt.Errorf("jawaban aplikasi tidak terbaca: %w", err)
+	}
+	if out.Error != "" {
+		return response{}, errors.New(out.Error)
+	}
+	return out, nil
+}
+
+func (c *Client) Start(ctx context.Context, o session.StartOptions) (session.Info, error) {
+	r, err := c.call(ctx, "start", request{StartOptions: o})
+	return r.Info, err
+}
+
+func named(name string) request { return request{StartOptions: session.StartOptions{Name: name}} }
+
+func (c *Client) Send(ctx context.Context, name, text string) (session.Info, error) {
+	in := named(name)
+	in.Text = text
+	r, err := c.call(ctx, "send", in)
+	return r.Info, err
+}
+
+func (c *Client) Key(ctx context.Context, name string, keys []string) (session.Info, error) {
+	in := named(name)
+	in.Keys = keys
+	r, err := c.call(ctx, "key", in)
+	return r.Info, err
+}
+
+func (c *Client) Wait(ctx context.Context, name string, timeout time.Duration) (session.Info, error) {
+	in := named(name)
+	in.Timeout = timeout
+	r, err := c.call(ctx, "wait", in)
+	return r.Info, err
+}
+
+func (c *Client) Screen(ctx context.Context, name string, history int) (string, error) {
+	in := named(name)
+	in.History = history
+	r, err := c.call(ctx, "screen", in)
+	return r.Screen, err
+}
+
+func (c *Client) List(ctx context.Context) ([]session.Info, error) {
+	r, err := c.call(ctx, "list", request{})
+	return r.List, err
+}
+
+func (c *Client) Stop(ctx context.Context, name string) (session.Info, error) {
+	r, err := c.call(ctx, "stop", named(name))
+	return r.Info, err
+}
+
+func (c *Client) Hook(ctx context.Context, id string, e session.Event) error {
+	_, err := c.call(ctx, "hook", request{ID: id, Event: e})
+	return err
+}
+
+func (c *Client) Show(ctx context.Context) error {
+	_, err := c.call(ctx, "show", request{})
+	return err
+}
