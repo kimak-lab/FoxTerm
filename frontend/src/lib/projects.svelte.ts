@@ -8,14 +8,14 @@ export { Kind, Status, type Info, type Project };
 
 export const statusLabel: Record<Status, string> = {
 	[Status.$zero]: '',
-	[Status.Starting]: 'Memulai',
-	[Status.Idle]: 'Siap',
-	[Status.Working]: 'Bekerja',
-	[Status.Question]: 'Bertanya',
-	[Status.Permission]: 'Butuh izin',
-	[Status.Ended]: 'Berakhir',
+	[Status.Starting]: 'Starting',
+	[Status.Idle]: 'Ready',
+	[Status.Working]: 'Working',
+	[Status.Question]: 'Asking',
+	[Status.Permission]: 'Needs permission',
+	[Status.Ended]: 'Ended',
 	[Status.Running]: 'Shell',
-	[Status.Saved]: 'Tersimpan'
+	[Status.Saved]: 'Saved'
 };
 
 export const needsYou = (t: Info) => t.status === Status.Permission || t.status === Status.Question;
@@ -32,24 +32,24 @@ const SAVE_DELAY = 300;
 class Projects {
 	list = $state.raw<Project[]>([]);
 	#projectId = $state<string>();
-	// Dipilih lewat nama, karena ID terminal berganti setiap kali dibuka lagi.
+	// Selected by name, because a terminal's ID changes every time it is reopened.
 	#name = $state<string>();
 	#maximized = $state<string>();
-	// Susunan yang diubah di jendela ini. Lebih baru daripada yang dikirim aplikasi.
+	// Layouts changed in this window. Newer than the ones sent by the app.
 	#layouts = new SvelteMap<string, Row[]>();
 	#saves = new Map<string, ReturnType<typeof setTimeout>>();
 
-	/** Project yang tampil. */
+	/** The project on display. */
 	project = $derived(this.list.find((p) => p.id === this.#projectId) ?? this.list[0]);
 	terminals = $derived(this.project?.terminals ?? []);
-	/** Terminal yang menerima ketikan. */
+	/** The terminal that receives typing. */
 	current = $derived(this.terminals.find((t) => t.name === this.#name) ?? this.terminals[0]);
 	maximized = $derived(this.terminals.find((t) => t.name === this.#maximized));
 	rows = $derived(
 		this.project ? fit(this.#layouts.get(this.project.id) ?? this.project.layout, this.terminals.map((t) => t.name)) : []
 	);
 
-	/** Mengikuti perubahan dari aplikasi. Mengembalikan fungsi untuk berhenti. */
+	/** Follows changes from the app. Returns a function that stops it. */
 	connect() {
 		let fresh = false;
 		const off = Events.On('projects', (e) => {
@@ -85,12 +85,12 @@ class Projects {
 		return t;
 	}
 
-	/** Meratakan grid menjadi dua kolom tanpa mengubah urutannya. */
+	/** Evens the grid out into two columns without changing the order. */
 	even() {
 		this.arrange(fit(null, this.rows.flatMap((r) => r.tiles.map((t) => t.name))));
 	}
 
-	/** Mengubah susunan project yang tampil. */
+	/** Changes the layout of the project on display. */
 	arrange(rows: Row[]) {
 		const id = this.project?.id;
 		if (!id) return;

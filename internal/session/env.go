@@ -5,11 +5,11 @@ import (
 	"strings"
 )
 
-// ChildMarker menandai proses yang berjalan di dalam sesi.
+// ChildMarker marks processes that run inside a session.
 const ChildMarker = "AI_CLI_INTERACTIVE_CHILD"
 
-// dropEnv berisi identitas sesi Claude induk dan terminal peluncur. Bila diwariskan, sesi
-// anak mengira dirinya bagian dari induk atau berjalan di terminal lain.
+// dropEnv lists the identity of the parent Claude session and the launching terminal. If it
+// were inherited, a child session would think it is part of the parent or runs in another terminal.
 var dropEnv = []string{
 	"CLAUDECODE",
 	"CLAUDE_CODE_CHILD_NOTES_DIR",
@@ -30,11 +30,11 @@ var dropEnv = []string{
 	ChildMarker,
 }
 
-// ChildEnv menyiapkan lingkungan untuk proses Claude di dalam PTY.
+// ChildEnv prepares the environment for the Claude process inside the PTY.
 func ChildEnv(env []string) []string { return append(ShellEnv(env), ChildMarker+"=1") }
 
-// ShellEnv menyiapkan lingkungan untuk shell pengguna. Tanpa ChildMarker, karena claude yang
-// dijalankan pengguna di situ bukan sesi anak.
+// ShellEnv prepares the environment for the user's shell. It has no ChildMarker, because a claude
+// that the user runs there is not a child session.
 func ShellEnv(env []string) []string {
 	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")

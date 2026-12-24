@@ -12,19 +12,19 @@ import (
 
 const scrollbackLines = 10_000
 
-// restorableModes adalah mode DEC yang harus dipulihkan saat UI menyambung ulang:
-// tombol panah aplikasi, mouse, fokus, dan bracketed paste.
+// restorableModes are the DEC modes that must be restored when the UI reattaches:
+// application cursor keys, mouse, focus, and bracketed paste.
 var restorableModes = []int{1, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1016, 2004}
 
-// terminal menyimpan layar di sisi Go, supaya sesi tetap terbaca oleh MCP tanpa UI dan
-// UI bisa menyambung kapan saja. Emulator ini juga satu-satunya yang menjawab query
-// terminal dari program; xterm.js di UI tidak ikut menjawab.
+// terminal keeps the screen on the Go side, so that MCP can read a session without the UI and
+// the UI can attach at any time. This emulator is also the only one that answers terminal
+// queries from the program; xterm.js in the UI does not answer them.
 type terminal struct {
 	mu         sync.Mutex
 	emu        *cvt.Emulator
 	modes      map[int]bool
 	cols, rows int
-	// out adalah keluaran yang belum dikirim ke UI. Hanya diisi saat ada UI yang menyambung.
+	// out is output not yet sent to the UI. It is only filled while a UI is attached.
 	out      []byte
 	attached bool
 	seq      uint64
@@ -40,13 +40,13 @@ func newTerminal(cols, rows int) *terminal {
 					t.modes[mode] = on
 				}
 			}
-			return false // lanjut ke handler bawaan
+			return false // continue to the default handler
 		}
 	}
 	t.emu.RegisterCsiHandler(ansi.Command('?', 0, 'h'), track(true))
 	t.emu.RegisterCsiHandler(ansi.Command('?', 0, 'l'), track(false))
 	t.emu.RegisterEscHandler('c', func() bool { clear(t.modes); return false })
-	// xterm.js mengirim tombol dalam format biasa, jadi protokol keyboard Kitty tidak diakui.
+	// xterm.js sends keys in the regular format, so the Kitty keyboard protocol is not advertised.
 	t.emu.RegisterCsiHandler(ansi.Command('?', 0, 'u'), func(ansi.Params) bool { return true })
 	return t
 }
@@ -60,7 +60,7 @@ func (t *terminal) write(p []byte) {
 	}
 }
 
-// take mengambil keluaran yang tertunda beserta nomor urutnya.
+// take returns the pending output and its sequence number.
 func (t *terminal) take() ([]byte, uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -92,10 +92,10 @@ func (t *terminal) detach() {
 	t.attached, t.out = false, nil
 }
 
-// Screen adalah isi terminal yang bisa ditulis ke emulator kosong berukuran sama.
+// Screen is terminal content that can be written to an empty emulator of the same size.
 type Screen struct {
 	Data string `json:"data"`
-	// Seq adalah nomor keluaran terakhir yang sudah termasuk di Data.
+	// Seq is the number of the last output already included in Data.
 	Seq  uint64 `json:"seq"`
 	Cols int    `json:"cols"`
 	Rows int    `json:"rows"`
@@ -137,13 +137,13 @@ func (t *terminal) attach() Screen {
 	return Screen{Data: b.String(), Seq: t.seq, Cols: t.cols, Rows: t.rows}
 }
 
-// trimLine membuang spasi tak berwarna di ujung baris. Bila ikut dikirim, baris selebar
-// layar itu akan melipat begitu UI menyempitkan terminal.
+// trimLine drops uncolored spaces at the end of a line. If they were sent, a line as wide as
+// the screen would wrap as soon as the UI narrows the terminal.
 func trimLine(rendered string) string {
 	return strings.TrimRight(rendered, " \r") + "\x1b[m"
 }
 
-// text mengembalikan layar sebagai teks polos, didahului history baris scrollback.
+// text returns the screen as plain text, preceded by history lines of scrollback.
 func (t *terminal) text(history int) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()

@@ -33,21 +33,21 @@
 
 	function askClose(t: Info) {
 		question = {
-			title: `Tutup terminal ${t.name}?`,
+			title: `Close terminal ${t.name}?`,
 			description:
 				t.kind === Kind.Shell
-					? 'Shell dan program di dalamnya dihentikan.'
-					: 'Proses Claude dihentikan. Percakapannya tetap bisa dibuka lagi dengan claude --resume.',
-			action: 'Tutup terminal',
+					? 'The shell and the programs in it will be stopped.'
+					: 'The Claude process will be stopped. You can still reopen the conversation with claude --resume.',
+			action: 'Close terminal',
 			run: () => SessionService.Remove(t.id)
 		};
 	}
 
 	function askRemove(p: Project) {
 		question = {
-			title: `Hapus project ${p.name}?`,
-			description: 'Semua terminalnya ditutup dan prosesnya dihentikan. Folder dan isinya tidak dihapus.',
-			action: 'Hapus project',
+			title: `Remove project ${p.name}?`,
+			description: 'All its terminals will be closed and their processes stopped. The folder and its contents are not deleted.',
+			action: 'Remove project',
 			run: () => SessionService.RemoveProject(p.id)
 		};
 	}
@@ -62,13 +62,13 @@
 				<h2 class="text-sm font-medium whitespace-nowrap">{project.name}</h2>
 				<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path}</span>
 				{#if saved.length > 1}
-					<Button variant="outline" size="sm" onclick={openAll}><PlayIcon /> Buka semua ({saved.length})</Button>
+					<Button variant="outline" size="sm" onclick={openAll}><PlayIcon /> Open all ({saved.length})</Button>
 				{/if}
 				{#if projects.terminals.length > 1}
-					<Button variant="ghost" size="sm" title="Ratakan menjadi dua kolom" onclick={() => projects.even()}><GridIcon /> <span class="max-lg:sr-only">Rapikan</span></Button>
+					<Button variant="ghost" size="sm" title="Even out into two columns" onclick={() => projects.even()}><GridIcon /> <span class="max-lg:sr-only">Tidy up</span></Button>
 				{/if}
-				<Button size="sm" onclick={() => (creatingIn = project)}><PlusIcon /> <span class="max-lg:sr-only">Terminal baru</span></Button>
-				<Button variant="ghost" size="icon-sm" aria-label="Hapus project {project.name}" title="Hapus project" onclick={() => askRemove(project)}>
+				<Button size="sm" onclick={() => (creatingIn = project)}><PlusIcon /> <span class="max-lg:sr-only">New terminal</span></Button>
+				<Button variant="ghost" size="icon-sm" aria-label="Remove project {project.name}" title="Remove project" onclick={() => askRemove(project)}>
 					<TrashIcon />
 				</Button>
 			{/if}
@@ -81,16 +81,16 @@
 				<Empty.Root class="h-full">
 					<Empty.Header>
 						<Empty.Media variant="icon"><FolderPlusIcon /></Empty.Media>
-						<Empty.Title>{project ? 'Belum ada terminal' : 'Belum ada project'}</Empty.Title>
+						<Empty.Title>{project ? 'No terminals yet' : 'No projects yet'}</Empty.Title>
 						<Empty.Description>
-							{project ? 'Buka Claude Code atau shell di folder project ini.' : 'Pilih folder untuk memulai, atau minta agent Anda membuka sesi lewat MCP.'}
+							{project ? 'Open Claude Code or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
 						</Empty.Description>
 					</Empty.Header>
 					<Empty.Content>
 						{#if project}
-							<Button onclick={() => (creatingIn = project)}>Terminal baru</Button>
+							<Button onclick={() => (creatingIn = project)}>New terminal</Button>
 						{:else}
-							<Button onclick={() => (creatingProject = true)}>Project baru</Button>
+							<Button onclick={() => (creatingProject = true)}>New project</Button>
 						{/if}
 					</Empty.Content>
 				</Empty.Root>

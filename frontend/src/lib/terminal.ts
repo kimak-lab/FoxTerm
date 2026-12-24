@@ -42,7 +42,7 @@ const openLink = (_: MouseEvent, url: string) => {
 	if (/^https?:\/\//i.test(url)) void Browser.OpenURL(url);
 };
 
-/** Emulator di sisi Go sudah menjawab query terminal, jadi xterm.js tidak boleh ikut menjawab. */
+/** The emulator on the Go side already answers terminal queries, so xterm.js must not answer too. */
 function silenceReplies(term: Terminal) {
 	const swallow = () => true;
 	for (const id of [
@@ -71,22 +71,22 @@ interface View {
 }
 
 const views = new Map<string, View>();
-/** Terminal yang diminta menerima ketikan begitu siap. */
+/** The terminal that should receive typing as soon as it is ready. */
 let requested: string | undefined;
-/** Terminal yang terakhir menerima ketikan. */
+/** The terminal that last received typing. */
 let last: string | undefined;
 
-/** Memindahkan ketikan ke satu terminal, begitu terminal itu siap. */
+/** Moves typing to a terminal, as soon as that terminal is ready. */
 export function focusTerminal(id: string) {
 	const view = views.get(id);
 	requested = view ? undefined : id;
 	view?.focus();
 }
 
-/** Fokus hilang saat elemennya dipindah. Dikembalikan hanya bila belum ada elemen lain yang memakainya. */
+/** Focus is lost when its element moves. It is only restored if no other element has taken it. */
 const lostFocus = (id: string) => last === id && document.activeElement === document.body;
 
-/** Menampilkan satu terminal di dalam element. Mengembalikan fungsi untuk melepasnya. */
+/** Shows a terminal inside element. Returns a function that detaches it. */
 export function showTerminal(element: HTMLElement, id: string, kind: Kind) {
 	let view = views.get(id);
 	if (view) {
@@ -102,8 +102,8 @@ export function showTerminal(element: HTMLElement, id: string, kind: Kind) {
 	}
 	const shown = view;
 	return () => {
-		// Saat grid disusun ulang, terminal langsung terpasang di tempat barunya. Terminal baru
-		// dilepas bila memang tidak tampil lagi.
+		// When the grid is rearranged, the terminal is mounted in its new place right away. It is
+		// only disposed of if it is really no longer shown.
 		setTimeout(() => {
 			if (shown.host.isConnected || views.get(id) !== shown) return;
 			views.delete(id);
@@ -128,7 +128,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 
 	let closed = false;
 
-	// Panggilan ke Go berjalan paralel, jadi ketikan dikirim satu per satu agar tidak tertukar.
+	// Calls to Go run in parallel, so typing is sent one batch at a time to keep it in order.
 	let typed = '';
 	let sending = false;
 	async function send(data: string) {
@@ -142,7 +142,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 				await SessionService.Input(id, batch);
 			}
 		} catch {
-			typed = ''; // sesi sudah ditutup
+			typed = ''; // the session is already closed
 		} finally {
 			sending = false;
 		}
@@ -157,12 +157,12 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		if (e.type === 'keydown') {
 			if (copy && term.hasSelection()) void Clipboard.SetText(term.getSelection());
 			if (paste) void Clipboard.Text().then((text) => term.paste(text));
-			if (newline) void send('\x1b\r'); // Alt+Enter: baris baru di Claude Code
+			if (newline) void send('\x1b\r'); // Alt+Enter: a new line in Claude Code
 		}
 		return false;
 	});
 
-	// Output yang datang sebelum layar awal siap, atau tidak berurutan, ditahan dulu.
+	// Output that arrives before the initial screen is ready, or out of order, is held back.
 	const held = new Map<number, string>();
 	let next: number | undefined;
 	function flush() {
@@ -178,8 +178,8 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		flush();
 	});
 
-	// Batas grid yang sedang ditarik mengubah ukuran terus-menerus, jadi program cukup diberi
-	// tahu setelah berhenti sebentar.
+	// Dragging a grid divider changes the size continuously, so the program is only told once
+	// it has paused for a moment.
 	let resizing: ReturnType<typeof setTimeout> | undefined;
 	const observer = new ResizeObserver(() => {
 		clearTimeout(resizing);
@@ -205,7 +205,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 			next = screen.seq + 1;
 			flush();
 		},
-		() => {} // sesi ditutup sebelum sempat tampil
+		() => {} // the session was closed before it could be shown
 	);
 
 	return {

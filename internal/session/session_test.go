@@ -22,36 +22,36 @@ func TestStatus(t *testing.T) {
 	ask := func(key string) Event { return Event{Name: "PermissionRequest", Tool: "Bash", Key: key} }
 	askAgent := Event{Name: "PermissionRequest", Tool: "Bash", Key: "a", Agent: "x"}
 	done := func(key string) Event { return Event{Name: "PostToolUse", Tool: "Bash", Key: key} }
-	notice := Event{Name: "Notification", Notification: "permission_prompt", Message: "jaringan"}
+	notice := Event{Name: "Notification", Notification: "permission_prompt", Message: "network"}
 	question := Event{Name: "PermissionRequest", Tool: toolQuestion, Key: "a"}
 
 	for name, c := range map[string]struct {
 		events []Event
 		want   Status
 	}{
-		"awal":                         {nil, Starting},
-		"siap":                         {[]Event{started}, Idle},
-		"bekerja":                      {[]Event{started, prompt}, Working},
-		"selesai":                      {[]Event{started, prompt, stop}, Idle},
-		"satu dari dua izin":           {[]Event{started, prompt, ask("a"), ask("b"), done("a")}, Permission},
-		"semua izin":                   {[]Event{started, prompt, ask("a"), ask("b"), done("a"), done("b")}, Working},
-		"tool lain selesai":            {[]Event{started, prompt, ask("a"), done("lain")}, Permission},
-		"izin subagent bertahan":       {[]Event{started, prompt, askAgent, stop}, Permission},
-		"subagent selesai":             {[]Event{started, prompt, askAgent, stop, {Name: "SubagentStop", Agent: "x"}}, Idle},
-		"notifikasi izin":              {[]Event{started, prompt, notice, done("lain")}, Permission},
-		"notifikasi berakhir":          {[]Event{started, prompt, notice, stop}, Idle},
-		"notifikasi lain":              {[]Event{started, prompt, {Name: "Notification", Notification: "idle_prompt"}}, Working},
-		"pertanyaan":                   {[]Event{started, prompt, question}, Question},
-		"pertanyaan dijawab":           {[]Event{started, prompt, question, {Name: "PostToolUse", Tool: toolQuestion, Key: "b"}}, Working},
-		"pertanyaan bersama izin":      {[]Event{started, prompt, question, ask("b")}, Permission},
-		"rencana":                      {[]Event{started, prompt, {Name: "PermissionRequest", Tool: toolPlan}}, Permission},
-		"compact di tengah giliran":    {[]Event{started, prompt, {Name: "SessionStart", Source: "compact"}}, Working},
-		"berakhir":                     {[]Event{started, {Name: "SessionEnd"}}, Ended},
-		"clear membuka sesi baru":      {[]Event{started, {Name: "SessionEnd"}, {Name: "SessionStart", Source: "clear"}}, Idle},
-		"interupsi membatalkan dialog": {[]Event{started, prompt, ask("a"), {Name: "Interrupt"}}, Idle},
+		"initial":                      {nil, Starting},
+		"ready":                        {[]Event{started}, Idle},
+		"working":                      {[]Event{started, prompt}, Working},
+		"finished":                     {[]Event{started, prompt, stop}, Idle},
+		"one of two permissions":       {[]Event{started, prompt, ask("a"), ask("b"), done("a")}, Permission},
+		"all permissions":              {[]Event{started, prompt, ask("a"), ask("b"), done("a"), done("b")}, Working},
+		"another tool finished":        {[]Event{started, prompt, ask("a"), done("other")}, Permission},
+		"subagent permission persists": {[]Event{started, prompt, askAgent, stop}, Permission},
+		"subagent finished":            {[]Event{started, prompt, askAgent, stop, {Name: "SubagentStop", Agent: "x"}}, Idle},
+		"permission notification":      {[]Event{started, prompt, notice, done("other")}, Permission},
+		"notification cleared":         {[]Event{started, prompt, notice, stop}, Idle},
+		"other notification":           {[]Event{started, prompt, {Name: "Notification", Notification: "idle_prompt"}}, Working},
+		"question":                     {[]Event{started, prompt, question}, Question},
+		"question answered":            {[]Event{started, prompt, question, {Name: "PostToolUse", Tool: toolQuestion, Key: "b"}}, Working},
+		"question with permission":     {[]Event{started, prompt, question, ask("b")}, Permission},
+		"plan":                         {[]Event{started, prompt, {Name: "PermissionRequest", Tool: toolPlan}}, Permission},
+		"compact mid-turn":             {[]Event{started, prompt, {Name: "SessionStart", Source: "compact"}}, Working},
+		"ended":                        {[]Event{started, {Name: "SessionEnd"}}, Ended},
+		"clear opens a new session":    {[]Event{started, {Name: "SessionEnd"}, {Name: "SessionStart", Source: "clear"}}, Idle},
+		"interrupt cancels the dialog": {[]Event{started, prompt, ask("a"), {Name: "Interrupt"}}, Idle},
 	} {
 		if got := play(c.events...).status(); got != c.want {
-			t.Errorf("%s: %s, seharusnya %s", name, got, c.want)
+			t.Errorf("%s: got %s, want %s", name, got, c.want)
 		}
 	}
 	if got := play(started, prompt, Event{Name: "StopFailure", Error: "rate_limit"}).err; got != "rate_limit" {
@@ -59,7 +59,7 @@ func TestStatus(t *testing.T) {
 	}
 }
 
-// Hanya percakapan yang sudah berisi prompt yang bisa dilanjutkan.
+// Only conversations that already have a prompt can be continued.
 func TestResumableConversation(t *testing.T) {
 	start := func(source, id string) Event { return Event{Name: "SessionStart", Source: source, SessionID: id} }
 	prompt := func(id string) Event { return Event{Name: "UserPromptSubmit", SessionID: id} }
@@ -67,44 +67,44 @@ func TestResumableConversation(t *testing.T) {
 		events []Event
 		want   string
 	}{
-		"tanpa prompt":             {[]Event{start("startup", "a")}, ""},
-		"setelah prompt":           {[]Event{start("startup", "a"), prompt("a")}, "a"},
-		"clear":                    {[]Event{start("startup", "a"), prompt("a"), start("clear", "b")}, ""},
-		"clear lalu prompt":        {[]Event{start("startup", "a"), prompt("a"), start("clear", "b"), prompt("b")}, "b"},
-		"resume tanpa prompt":      {[]Event{start("resume", "c")}, "c"},
-		"compact":                  {[]Event{start("startup", "a"), prompt("a"), start("compact", "d")}, "d"},
-		"compact tanpa prompt":     {[]Event{start("startup", "a"), start("compact", "a")}, ""},
-		"berakhir tetap tersimpan": {[]Event{start("startup", "a"), prompt("a"), {Name: "SessionEnd"}}, "a"},
+		"no prompt":              {[]Event{start("startup", "a")}, ""},
+		"after a prompt":         {[]Event{start("startup", "a"), prompt("a")}, "a"},
+		"clear":                  {[]Event{start("startup", "a"), prompt("a"), start("clear", "b")}, ""},
+		"clear then prompt":      {[]Event{start("startup", "a"), prompt("a"), start("clear", "b"), prompt("b")}, "b"},
+		"resume without prompt":  {[]Event{start("resume", "c")}, "c"},
+		"compact":                {[]Event{start("startup", "a"), prompt("a"), start("compact", "d")}, "d"},
+		"compact without prompt": {[]Event{start("startup", "a"), start("compact", "a")}, ""},
+		"ended is still saved":   {[]Event{start("startup", "a"), prompt("a"), {Name: "SessionEnd"}}, "a"},
 	} {
 		if got := play(c.events...).conversation; got != c.want {
-			t.Errorf("%s: %q, seharusnya %q", name, got, c.want)
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
 		}
 	}
 }
 
 func TestGuard(t *testing.T) {
-	for _, text := range []string{"halo\ndunia;", "/compact", "a ! b"} {
+	for _, text := range []string{"hello\nworld;", "/compact", "a ! b"} {
 		if err := checkSend(Idle, text); err != nil {
-			t.Errorf("%q ditolak: %v", text, err)
+			t.Errorf("%q was rejected: %v", text, err)
 		}
 	}
 	for _, text := range []string{"", " ", "!ls", "  !ls", "/permissions", "/PERMIS", "/", "/config x", "a\x1b[201~b", "a\u009bb"} {
 		if checkSend(Idle, text) == nil {
-			t.Errorf("%q seharusnya ditolak", text)
+			t.Errorf("%q should be rejected", text)
 		}
 	}
 	for _, s := range []Status{Starting, Working, Question, Permission, Ended, Saved} {
-		if checkSend(s, "halo") == nil {
-			t.Errorf("send saat %s seharusnya ditolak", s)
+		if checkSend(s, "hello") == nil {
+			t.Errorf("send while %s should be rejected", s)
 		}
 	}
 	for _, s := range []Status{Starting, Permission, Ended, Saved} {
 		if checkKey(s, "Enter") == nil || checkKey(s, "Escape") == nil {
-			t.Errorf("key saat %s seharusnya ditolak", s)
+			t.Errorf("key while %s should be rejected", s)
 		}
 	}
 	if checkKey(Working, "Enter") == nil || checkKey(Working, "Escape") != nil || checkKey(Question, "Enter") != nil {
-		t.Error("aturan key salah")
+		t.Error("wrong key rules")
 	}
 }
 
@@ -116,7 +116,7 @@ func TestChildEnv(t *testing.T) {
 	}
 }
 
-// claude yang dijalankan pengguna di shell bukan sesi anak.
+// A claude that the user runs in a shell is not a child session.
 func TestShellEnvHasNoChildMarker(t *testing.T) {
 	got := ShellEnv([]string{"CLAUDECODE=1", ChildMarker + "=1", "PATH=/bin"})
 	if want := []string{"PATH=/bin", "TERM=xterm-256color", "COLORTERM=truecolor"}; !slices.Equal(got, want) {
@@ -139,16 +139,16 @@ func TestParseHook(t *testing.T) {
 	}
 }
 
-// Layar yang dikirim ke UI harus menghasilkan tampilan yang sama di terminal kosong.
+// The screen sent to the UI must look the same when written to an empty terminal.
 func TestAttachRestoresScreen(t *testing.T) {
 	for name, input := range map[string]string{
-		"kosong":         "",
-		"warna":          "\x1b[31mmerah\x1b[m biasa\r\n\x1b[1mtebal",
-		"baris penuh":    strings.Repeat("x", 45) + "\r\nakhir",
-		"scrollback":     strings.Repeat("baris\r\n", 30) + "akhir",
-		"kursor":         "satu\r\ndua\x1b[1;2H",
-		"layar penuh":    "utama\r\n\x1b[?1049h\x1b[2J\x1b[3;4Hpenuh",
-		"karakter lebar": "日本語 é 🎉\r\nselesai",
+		"empty":           "",
+		"color":           "\x1b[31mred\x1b[m plain\r\n\x1b[1mbold",
+		"full line":       strings.Repeat("x", 45) + "\r\nend",
+		"scrollback":      strings.Repeat("line\r\n", 30) + "end",
+		"cursor":          "one\r\ntwo\x1b[1;2H",
+		"full screen":     "main\r\n\x1b[?1049h\x1b[2J\x1b[3;4Hfull",
+		"wide characters": "日本語 é 🎉\r\ndone",
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := newTerminal(20, 6)
@@ -158,16 +158,16 @@ func TestAttachRestoresScreen(t *testing.T) {
 			dst.write([]byte(s.Data))
 
 			if got, want := dst.emu.Render(), src.emu.Render(); got != want {
-				t.Errorf("layar %q, seharusnya %q", got, want)
+				t.Errorf("screen %q, want %q", got, want)
 			}
 			if got, want := dst.emu.CursorPosition(), src.emu.CursorPosition(); got != want {
-				t.Errorf("kursor %v, seharusnya %v", got, want)
+				t.Errorf("cursor %v, want %v", got, want)
 			}
 			if got, want := dst.emu.Scrollback().Len(), src.emu.Scrollback().Len(); got != want {
-				t.Errorf("scrollback %d, seharusnya %d", got, want)
+				t.Errorf("scrollback %d, want %d", got, want)
 			}
 			if !dst.modes[2004] || dst.modes[1] || dst.emu.IsAltScreen() != src.emu.IsAltScreen() {
-				t.Errorf("mode tidak pulih: %v", dst.modes)
+				t.Errorf("modes not restored: %v", dst.modes)
 			}
 		})
 	}
@@ -175,9 +175,9 @@ func TestAttachRestoresScreen(t *testing.T) {
 
 func TestOutputSequence(t *testing.T) {
 	term := newTerminal(20, 5)
-	term.write([]byte("sebelum"))
+	term.write([]byte("before"))
 	if p, _ := term.take(); p != nil {
-		t.Fatal("keluaran dikirim padahal UI belum menyambung")
+		t.Fatal("output was sent although no UI is attached")
 	}
 	first := term.attach()
 	term.write([]byte("a"))
@@ -186,15 +186,15 @@ func TestOutputSequence(t *testing.T) {
 		t.Fatalf("%q %d", p, seq)
 	}
 	term.write([]byte("c"))
-	if again := term.attach(); again.Seq != first.Seq+1 || !strings.Contains(again.Data, "sebelumabc") {
+	if again := term.attach(); again.Seq != first.Seq+1 || !strings.Contains(again.Data, "beforeabc") {
 		t.Fatalf("%+v", again)
 	}
 	if p, _ := term.take(); p != nil {
-		t.Fatal("keluaran yang sudah ada di layar dikirim dua kali")
+		t.Fatal("output already on the screen was sent twice")
 	}
 }
 
-// Program yang mengirim query tidak boleh membuat emulator macet.
+// A program that sends queries must not make the emulator hang.
 func TestQueriesAreAnsweredOnce(t *testing.T) {
 	term := newTerminal(20, 5)
 	replies := make(chan string, 8)
@@ -212,20 +212,20 @@ func TestQueriesAreAnsweredOnce(t *testing.T) {
 	select {
 	case r := <-replies:
 		if r != "\x1b[1;1R" {
-			t.Errorf("balasan %q", r)
+			t.Errorf("reply %q", r)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("tidak ada balasan")
+		t.Fatal("no reply")
 	}
 }
 
-// xterm.js melipat baris yang berisi spasi sampai tepi begitu UI menyempitkan terminal,
-// jadi hanya spasi berwarna yang boleh dikirim di ujung baris.
+// xterm.js wraps lines padded with spaces to the edge as soon as the UI narrows the terminal,
+// so only colored spaces may be sent at the end of a line.
 func TestAttachTrimsBlankCells(t *testing.T) {
 	term := newTerminal(20, 3)
-	term.write([]byte("satu\r\n\x1b[44m  \x1b[m\r\n"))
-	want := "satu\x1b[m\r\n\x1b[44m  \x1b[m\x1b[m\r\n\x1b[m\x1b[3;1H"
+	term.write([]byte("one\r\n\x1b[44m  \x1b[m\r\n"))
+	want := "one\x1b[m\r\n\x1b[44m  \x1b[m\x1b[m\r\n\x1b[m\x1b[3;1H"
 	if got := term.attach().Data; got != want {
-		t.Errorf("%q, seharusnya %q", got, want)
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

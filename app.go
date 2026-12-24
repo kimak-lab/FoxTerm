@@ -47,7 +47,7 @@ func runApp() error {
 	manager, err := session.NewManager(session.Config{
 		Claude: findClaude(),
 		Hook:   []string{exe, "hook", socket},
-		// Diambil sebelum Wails sempat menambah variabelnya sendiri.
+		// Captured before Wails can add variables of its own.
 		Env:      os.Environ(),
 		Store:    store,
 		OnOutput: func(o session.Output) { app.Event.Emit("output", o) },
@@ -64,7 +64,7 @@ func runApp() error {
 
 	app = application.New(application.Options{
 		Name:        title,
-		Description: "Sesi Claude Code interaktif",
+		Description: "Interactive Claude Code sessions",
 		Icon:        icon,
 		Services:    []application.Service{application.NewService(&SessionService{manager: manager})},
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
@@ -82,7 +82,7 @@ func runApp() error {
 	})
 	show := func() { window.Show().Focus() }
 
-	// Menutup jendela tidak mematikan terminal yang masih berjalan.
+	// Closing the window does not kill terminals that are still running.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		if manager.Busy() {
 			window.Hide()
@@ -91,9 +91,9 @@ func runApp() error {
 	})
 
 	menu := app.NewMenu()
-	menu.Add("Buka jendela").OnClick(func(*application.Context) { show() })
+	menu.Add("Open window").OnClick(func(*application.Context) { show() })
 	menu.AddSeparator()
-	menu.Add("Hentikan semua terminal dan keluar").OnClick(func(*application.Context) { app.Quit() })
+	menu.Add("Stop all terminals and quit").OnClick(func(*application.Context) { app.Quit() })
 	app.SystemTray.New().SetIcon(icon).SetMenu(menu).OnClick(show)
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
@@ -126,11 +126,11 @@ func windowTitle(list []session.Info) string {
 	if n == 0 {
 		return title
 	}
-	return fmt.Sprintf("(%d menunggu Anda) %s", n, title)
+	return fmt.Sprintf("(%d waiting for you) %s", n, title)
 }
 
-// findClaude juga mencari di lokasi pemasangan bawaan, karena PATH aplikasi desktop
-// sering lebih pendek daripada PATH terminal.
+// findClaude also looks in the default install location, because the PATH of a desktop app
+// is often shorter than the PATH of a terminal.
 func findClaude() string {
 	name := cmp.Or(os.Getenv("CLAUDE_BIN"), "claude")
 	if path, err := exec.LookPath(name); err == nil {

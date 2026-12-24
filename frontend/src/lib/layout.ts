@@ -1,6 +1,6 @@
 import type { Row as SavedRow, Tile } from '../../bindings/ai-cli-interactive/internal/session';
 
-/** Satu baris grid, berisi satu atau dua terminal. Ukuran dalam persen. */
+/** One grid row, holding one or two terminals. Sizes are percentages. */
 export interface Row extends SavedRow {
 	tiles: Tile[];
 }
@@ -11,7 +11,7 @@ export const COLUMNS = 2;
 
 const copy = (rows: readonly Row[]): Row[] => rows.map((r) => ({ ...r, tiles: r.tiles.map((t) => ({ ...t })) }));
 
-/** Menjadikan jumlah ukuran 100. Ukuran 0 berarti rata-rata ukuran lainnya. */
+/** Makes the sizes add up to 100. A size of 0 means the average of the others. */
 function balance<T>(items: T[], size: (item: T) => number, set: (item: T, value: number) => void) {
 	const known = items.map(size).filter((n) => n > 0);
 	const average = known.length ? known.reduce((a, b) => a + b) / known.length : 1;
@@ -32,7 +32,7 @@ function find(rows: Row[], name: string) {
 	return { row, column: row < 0 ? -1 : rows[row].tiles.findIndex((t) => t.name === name) };
 }
 
-/** Menyesuaikan susunan tersimpan dengan terminal yang ada. Terminal baru mengisi tempat kosong di akhir. */
+/** Fits a saved layout to the terminals that exist. New terminals fill the free space at the end. */
 export function fit(saved: readonly SavedRow[] | null | undefined, names: readonly string[]): Row[] {
 	const missing = new Set(names);
 	const rows: Row[] = (saved ?? []).map((r) => ({
@@ -50,7 +50,7 @@ export function fit(saved: readonly SavedRow[] | null | undefined, names: readon
 	return tidy(out);
 }
 
-/** Menukar tempat dua terminal tanpa mengubah ukuran tempatnya. */
+/** Swaps two terminals without changing the sizes of their places. */
 export function swap(rows: readonly Row[], a: string, b: string): Row[] {
 	const out = copy(rows);
 	const from = find(out, a);
@@ -61,7 +61,7 @@ export function swap(rows: readonly Row[], a: string, b: string): Row[] {
 	return out;
 }
 
-/** Memindahkan terminal ke sisi terminal lain. Bila barisnya sudah penuh, keduanya bertukar tempat. */
+/** Moves a terminal to a side of another one. If that row is already full, the two swap places. */
 export function move(rows: readonly Row[], name: string, target: string, side: Side): Row[] {
 	if (name === target) return copy(rows);
 	const out = copy(rows);
@@ -72,7 +72,7 @@ export function move(rows: readonly Row[], name: string, target: string, side: S
 	if (side === 'top' || side === 'bottom') {
 		out.splice(to.row + (side === 'bottom' ? 1 : 0), 0, { height: 0, tiles: [{ ...tile, width: 100 }] });
 	} else if (out[to.row].tiles.length < COLUMNS) {
-		// Di baris yang sama lebarnya dipertahankan; dari baris lain ruangnya dibagi rata.
+		// Within the same row the width is kept; coming from another row, the space is shared evenly.
 		if (from.row !== to.row) tile.width = 0;
 		out[to.row].tiles.splice(to.column + (side === 'right' ? 1 : 0), 0, tile);
 	} else {
@@ -81,7 +81,7 @@ export function move(rows: readonly Row[], name: string, target: string, side: S
 	return tidy(out);
 }
 
-/** Terminal sebelum (-1) atau sesudah (1) name menurut urutan baca. */
+/** The terminal before (-1) or after (1) name in reading order. */
 export function neighbour(rows: readonly Row[], name: string, step: -1 | 1): string | undefined {
 	const names = rows.flatMap((r) => r.tiles.map((t) => t.name));
 	return names[names.indexOf(name) + step];

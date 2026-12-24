@@ -38,7 +38,7 @@
 		</AlertDialog.Header>
 		{#if error}<p class="text-destructive text-sm" role="alert">{error}</p>{/if}
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel>Batal</AlertDialog.Cancel>
+			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
 			<AlertDialog.Action variant="destructive" disabled={busy} onclick={run}>{question.action}</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

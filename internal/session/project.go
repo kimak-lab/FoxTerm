@@ -18,17 +18,17 @@ const maxName = 32
 
 var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
-// Project adalah satu folder beserta terminal di dalamnya.
+// Project is one folder and the terminals in it.
 type Project struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Path      string `json:"path"`
 	Terminals []Info `json:"terminals"`
-	// Layout adalah susunan terminal di layar. UI melengkapi terminal yang belum ada di dalamnya.
+	// Layout is how the terminals are arranged on screen. The UI adds any terminals missing from it.
 	Layout []Row `json:"layout"`
 }
 
-// Row adalah satu baris grid. Tinggi baris dan lebar ubin dalam persen.
+// Row is one grid row. Row heights and tile widths are percentages.
 type Row struct {
 	Height float64 `json:"height"`
 	Tiles  []Tile  `json:"tiles"`
@@ -59,7 +59,7 @@ func (m *Manager) Projects() []Project {
 	return out
 }
 
-// CreateProject mendaftarkan folder sebagai project. Nama kosong diambil dari nama folder.
+// CreateProject registers a folder as a project. An empty name is derived from the folder name.
 func (m *Manager) CreateProject(name, path string) (Project, error) {
 	if err := checkFolder(path); err != nil {
 		return Project{}, err
@@ -74,9 +74,9 @@ func (m *Manager) CreateProject(name, path string) (Project, error) {
 		if p.path == path || p.name == name {
 			m.mu.Unlock()
 			if p.path == path {
-				return Project{}, fmt.Errorf("Folder ini sudah menjadi project %q.", p.name)
+				return Project{}, fmt.Errorf("This folder is already project %q.", p.name)
 			}
-			return Project{}, fmt.Errorf("Project %q sudah ada.", name)
+			return Project{}, fmt.Errorf("Project %q already exists.", name)
 		}
 	}
 	p := &project{id: rand.Text(), name: cmp.Or(name, m.projectNameLocked(path)), path: path}
@@ -86,7 +86,7 @@ func (m *Manager) CreateProject(name, path string) (Project, error) {
 	return Project{ID: p.id, Name: p.name, Path: p.path, Terminals: []Info{}}, nil
 }
 
-// SetLayout menyimpan susunan terminal yang diatur pengguna.
+// SetLayout saves the terminal layout arranged by the user.
 func (m *Manager) SetLayout(id string, rows []Row) error {
 	m.mu.Lock()
 	i := slices.IndexFunc(m.projects, func(p *project) bool { return p.id == id })
@@ -100,7 +100,7 @@ func (m *Manager) SetLayout(id string, rows []Row) error {
 	return nil
 }
 
-// RemoveProject menutup semua terminal project lalu menghapusnya dari daftar. Foldernya tidak disentuh.
+// RemoveProject closes all terminals of a project, then removes it from the list. Its folder is not touched.
 func (m *Manager) RemoveProject(id string) error {
 	for {
 		m.mu.Lock()
@@ -122,12 +122,12 @@ func (m *Manager) RemoveProject(id string) error {
 			return nil
 		}
 		m.mu.Unlock()
-		// MCP bisa membuka terminal baru sementara ini berjalan, jadi daftarnya diperiksa lagi.
+		// MCP can open a new terminal while this runs, so the list is checked again.
 		each(open, func(s *session) { m.remove(s) })
 	}
 }
 
-// projectAtLocked mencari project terdekat yang foldernya memuat path.
+// projectAtLocked finds the closest project whose folder contains path.
 func (m *Manager) projectAtLocked(path string) *project {
 	path = filepath.Clean(path)
 	var best *project
@@ -148,7 +148,7 @@ func (m *Manager) projectNameLocked(path string) string {
 	})
 }
 
-// freeName menambahkan nomor di belakang base bila namanya sudah dipakai.
+// freeName appends a number to base if the name is already taken.
 func freeName(base string, taken func(string) bool) string {
 	name := base
 	for n := 2; taken(name); n++ {
@@ -159,13 +159,13 @@ func freeName(base string, taken func(string) bool) string {
 }
 
 var (
-	errName      = errors.New("Nama hanya boleh berisi huruf kecil, angka, dan tanda hubung, maksimal 32 karakter.")
-	errNoProject = errors.New("Project sudah dihapus.")
+	errName      = errors.New("Names may only contain lowercase letters, digits, and hyphens, up to 32 characters.")
+	errNoProject = errors.New("The project has been removed.")
 )
 
 func checkFolder(path string) error {
 	if st, err := os.Stat(path); !filepath.IsAbs(path) || err != nil || !st.IsDir() {
-		return fmt.Errorf("Folder kerja harus folder absolut yang sudah ada: %s", path)
+		return fmt.Errorf("The working folder must be an absolute path to an existing folder: %s", path)
 	}
 	return nil
 }

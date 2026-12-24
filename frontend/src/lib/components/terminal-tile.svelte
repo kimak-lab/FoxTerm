@@ -16,9 +16,9 @@
 	interface Props {
 		terminal: Info;
 		onclose: () => void;
-		/** Mulai menyeret ubin. Tidak ada bila ubin memenuhi layar. */
+		/** Starts dragging the tile. Absent while the tile is maximized. */
 		ongrab?: (e: PointerEvent) => void;
-		/** Bertukar tempat dengan ubin sebelum atau sesudahnya. */
+		/** Swaps places with the previous or next tile. */
 		onstep?: (step: -1 | 1) => void;
 		dragging?: boolean;
 		dropSide?: Side;
@@ -29,12 +29,12 @@
 	let error = $state('');
 	let opening = $state(false);
 
-	// Dibaca terpisah, supaya perubahan status tidak ikut memasang ulang terminal.
+	// Read separately, so that a status change does not remount the terminal.
 	const id = $derived(t.id);
 	const kind = $derived(t.kind);
 	const active = $derived(projects.current?.name === t.name);
 	const maximized = $derived(projects.maximized?.name === t.name);
-	const openLabel = $derived(t.resumable ? 'Lanjutkan percakapan' : 'Buka lagi');
+	const openLabel = $derived(t.resumable ? 'Continue conversation' : 'Reopen');
 	const dropArea: Record<Side, string> = {
 		left: 'inset-y-0 left-0 w-1/2',
 		right: 'inset-y-0 right-0 w-1/2',
@@ -91,8 +91,8 @@
 				variant="ghost"
 				size="icon-xs"
 				class="text-muted-foreground cursor-grab"
-				aria-label="Pindahkan {t.name}"
-				title="Seret untuk memindahkan, atau tekan tombol panah"
+				aria-label="Move {t.name}"
+				title="Drag to move, or press the arrow keys"
 				data-grip={t.name}
 				onkeydown={step}><GripIcon /></Button
 			>
@@ -106,13 +106,13 @@
 			<Button
 				variant="ghost"
 				size="icon-xs"
-				aria-label={maximized ? `Kembalikan ${t.name} ke grid` : `Perbesar ${t.name}`}
-				title={maximized ? 'Kembali ke grid' : 'Perbesar'}
+				aria-label={maximized ? `Restore ${t.name} to the grid` : `Maximize ${t.name}`}
+				title={maximized ? 'Back to grid' : 'Maximize'}
 				onclick={() => projects.toggleMaximized(t)}
 			>
 				{#if maximized}<MinimizeIcon />{:else}<MaximizeIcon />{/if}
 			</Button>
-			<Button variant="ghost" size="icon-xs" aria-label="Tutup {t.name}" title="Tutup terminal" onclick={onclose}><XIcon /></Button>
+			<Button variant="ghost" size="icon-xs" aria-label="Close {t.name}" title="Close terminal" onclick={onclose}><XIcon /></Button>
 		</div>
 	</header>
 
@@ -121,12 +121,12 @@
 	{/if}
 	{#if needsYou(t)}
 		<p class="border-b bg-amber-500/10 px-3 py-1.5 text-xs wrap-anywhere" role="status">
-			{t.status === Status.Permission ? 'Claude menunggu izin Anda' : 'Claude bertanya'}{#if t.status === Status.Permission && t.waiting?.length}:
+			{t.status === Status.Permission ? 'Claude is waiting for your permission' : 'Claude has a question'}{#if t.status === Status.Permission && t.waiting?.length}:
 				<code class="font-mono">{t.waiting.join(' · ')}</code>{/if}
 		</p>
 	{:else if t.status === Status.Ended}
 		<div class="bg-muted/50 flex items-center gap-3 border-b px-3 py-1 text-xs" role="status">
-			{t.kind === Kind.Shell ? 'Shell berakhir.' : 'Sesi berakhir.'}
+			{t.kind === Kind.Shell ? 'Shell ended.' : 'Session ended.'}
 			<Button variant="outline" size="xs" disabled={opening} onclick={open}>{openLabel}</Button>
 		</div>
 	{/if}
@@ -136,11 +136,11 @@
 			<Empty.Header>
 				<Empty.Description>
 					{#if t.kind === Kind.Shell}
-						Shell dibuka dari awal di folder yang sama.
+						The shell starts fresh in the same folder.
 					{:else if t.resumable}
-						Percakapan terakhirnya bisa dilanjutkan.
+						The last conversation can be continued.
 					{:else}
-						Belum ada percakapan, jadi Claude dibuka dari awal.
+						There is no conversation yet, so Claude starts fresh.
 					{/if}
 				</Empty.Description>
 			</Empty.Header>

@@ -1,5 +1,5 @@
-// Command ai-cli-interactive adalah aplikasi desktop untuk sesi Claude Code interaktif,
-// sekaligus server MCP yang mengendalikannya.
+// Command ai-cli-interactive is a desktop app for interactive Claude Code sessions,
+// and the MCP server that controls them.
 package main
 
 import (
@@ -41,7 +41,7 @@ func main() {
 	case len(args) == 3 && args[0] == "hook":
 		err = runHook(args[1], args[2])
 	default:
-		err = errors.New("pemakaian: ai-cli-interactive [mcp]")
+		err = errors.New("usage: ai-cli-interactive [mcp]")
 	}
 	if err != nil {
 		log.Fatal(err)
@@ -71,7 +71,7 @@ func runMCP() error {
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 
-// launchApp membuka aplikasi bila belum berjalan, lepas dari proses MCP ini.
+// launchApp opens the app if it is not running yet, detached from this MCP process.
 func launchApp(ctx context.Context, c *control.Client, dir string) error {
 	if _, err := c.List(ctx); !errors.Is(err, control.ErrNotRunning) {
 		return err
@@ -100,13 +100,13 @@ func launchApp(ctx context.Context, c *control.Client, dir string) error {
 	for {
 		select {
 		case err := <-exited:
-			// Kode 0 berarti aplikasi lain lebih dulu berjalan.
+			// Exit code 0 means another instance was already running.
 			if err != nil {
-				return fmt.Errorf("Aplikasi gagal dibuka (%w). Lihat %s", err, logPath)
+				return fmt.Errorf("The app failed to open (%w). See %s", err, logPath)
 			}
 			exited = nil
 		case <-ctx.Done():
-			return fmt.Errorf("Aplikasi tidak kunjung siap. Lihat %s", logPath)
+			return fmt.Errorf("The app did not become ready in time. See %s", logPath)
 		case <-time.After(100 * time.Millisecond):
 		}
 		if _, err := c.List(ctx); err == nil {

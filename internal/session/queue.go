@@ -6,8 +6,8 @@ import (
 	"sync"
 )
 
-// queue menulis input ke PTY dari satu goroutine. push tidak pernah memblokir: bila paste
-// besar menunggu dibaca program, keluaran program tetap harus bisa diproses.
+// queue writes input to the PTY from a single goroutine. push never blocks: while a large
+// paste waits for the program to read it, the program's output must still be processed.
 type queue struct {
 	mu     sync.Mutex
 	cond   *sync.Cond

@@ -6,13 +6,13 @@ import (
 	"strings"
 )
 
-// Pagar agar dialog izin tetap dijawab manusia di jendela aplikasi. Hanya berlaku untuk
-// input dari MCP. Ini mencegah kecelakaan, bukan batas keamanan: proses dengan akses
-// shell tetap bisa memakai cara lain.
+// Guards that keep permission dialogs answered by a human in the app window. They only apply
+// to input from MCP. They prevent accidents and are not a security boundary: a process with
+// shell access can still find another way.
 
 type keySeq struct {
 	name, normal string
-	// app dipakai saat program mengaktifkan mode application cursor keys.
+	// app is used while the program has application cursor keys mode enabled.
 	app string
 }
 
@@ -35,7 +35,7 @@ var keys = []keySeq{
 	{name: "7", normal: "7"}, {name: "8", normal: "8"}, {name: "9", normal: "9"},
 }
 
-// KeyNames mengembalikan semua tombol yang boleh ditekan lewat MCP.
+// KeyNames returns all keys that may be pressed over MCP.
 func KeyNames() []string {
 	out := make([]string, len(keys))
 	for i, k := range keys {
@@ -60,11 +60,11 @@ var blockedCommands = []string{
 func needsHuman(s Status) error {
 	switch s {
 	case Permission:
-		return errors.New("Sesi menunggu persetujuan izin. Hanya pengguna yang boleh menjawabnya.")
+		return errors.New("The session is waiting for a permission decision. Only the user may answer it.")
 	case Starting:
-		return errors.New("Sesi belum siap, mungkin menunggu dialog kepercayaan folder atau login. Hanya pengguna yang boleh menjawabnya.")
+		return errors.New("The session is not ready, possibly waiting on a folder trust or login dialog. Only the user may answer it.")
 	case Ended, Saved:
-		return errors.New("Sesi tidak berjalan. Buka lagi dengan tool resume.")
+		return errors.New("The session is not running. Reopen it with the resume tool.")
 	}
 	return nil
 }
@@ -75,28 +75,28 @@ func checkSend(s Status, text string) error {
 	}
 	switch s {
 	case Working:
-		return errors.New("Sesi masih bekerja. Panggil wait dulu, atau key Escape untuk menghentikannya.")
+		return errors.New("The session is still working. Call wait first, or key Escape to interrupt it.")
 	case Question:
-		return errors.New("Sesi menampilkan pertanyaan pilihan. Jawab dengan tool key.")
+		return errors.New("The session is showing a multiple-choice question. Answer it with the key tool.")
 	}
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
-		return errors.New("Teks kosong.")
+		return errors.New("The text is empty.")
 	}
 	if strings.ContainsFunc(text, func(r rune) bool {
 		return r < 0x20 && r != '\t' && r != '\n' || r >= 0x7f && r <= 0x9f
 	}) {
-		return errors.New("Teks mengandung karakter kontrol.")
+		return errors.New("The text contains control characters.")
 	}
 	if strings.HasPrefix(trimmed, "!") {
-		return errors.New("Awalan ! menjalankan shell tanpa dialog izin, jadi tidak diizinkan.")
+		return errors.New("The ! prefix runs a shell command without a permission dialog, so it is not allowed.")
 	}
 	word := strings.ToLower(strings.Fields(trimmed)[0])
 	if strings.HasPrefix(word, "/") {
 		for _, c := range blockedCommands {
-			// Awalan ikut ditolak karena Enter bisa melengkapinya menjadi perintah penuh.
+			// Prefixes are rejected too, because Enter can complete them to the full command.
 			if strings.HasPrefix(c, word) {
-				return fmt.Errorf("%s mengubah izin atau akun, jadi hanya boleh dijalankan pengguna.", c)
+				return fmt.Errorf("%s changes permissions or the account, so only the user may run it.", c)
 			}
 		}
 	}
@@ -108,7 +108,7 @@ func checkKey(s Status, key string) error {
 		return err
 	}
 	if s == Working && key != "Escape" && key != "Ctrl+C" {
-		return errors.New("Saat sesi bekerja hanya Escape dan Ctrl+C yang diizinkan, karena dialog izin bisa muncul kapan saja.")
+		return errors.New("While the session is working only Escape and Ctrl+C are allowed, because a permission dialog can appear at any time.")
 	}
 	return nil
 }

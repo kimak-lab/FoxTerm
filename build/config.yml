@@ -1,10 +1,10 @@
-# Dipakai oleh `wails3 dev`.
+# Used by `wails3 dev`.
 version: '3'
 
 info:
   productName: "AI CLI Interactive"
   productIdentifier: "io.github.ai-cli-interactive"
-  description: "Sesi Claude Code interaktif"
+  description: "Interactive Claude Code sessions"
   version: "0.2.0"
 
 dev_mode:

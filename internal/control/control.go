@@ -1,4 +1,4 @@
-// Package control menghubungkan proses mcp dan hook ke aplikasi lewat Unix socket.
+// Package control connects the mcp and hook processes to the app over a Unix socket.
 package control
 
 import (
@@ -18,10 +18,10 @@ import (
 	"ai-cli-interactive/internal/session"
 )
 
-// ErrNotRunning berarti aplikasi belum berjalan.
-var ErrNotRunning = errors.New("Aplikasi AI CLI Interactive belum berjalan.")
+// ErrNotRunning means the app is not running.
+var ErrNotRunning = errors.New("The AI CLI Interactive app is not running.")
 
-// StorePath mengembalikan lokasi daftar project, terpisah untuk setiap instance.
+// StorePath returns the location of the project list, separate for each instance.
 func StorePath() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -34,7 +34,7 @@ func instance() string {
 	return cmp.Or(os.Getenv("AI_CLI_INTERACTIVE_SOCKET"), "ai-cli-interactive")
 }
 
-// SocketPath mengembalikan lokasi socket, dengan folder yang hanya bisa dibuka pemiliknya.
+// SocketPath returns the location of the socket, in a folder only its owner can open.
 func SocketPath() (string, error) {
 	base := os.Getenv("XDG_RUNTIME_DIR")
 	if base == "" {
@@ -51,8 +51,8 @@ func SocketPath() (string, error) {
 	return filepath.Join(dir, "control.sock"), nil
 }
 
-// Listen mengambil kunci instance tunggal lalu membuka socket. ok bernilai false bila
-// aplikasi lain sudah memegangnya.
+// Listen takes the single-instance lock and then opens the socket. ok is false if
+// another instance already holds the lock.
 func Listen(path string) (l net.Listener, ok bool, err error) {
 	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -77,7 +77,7 @@ func Listen(path string) (l net.Listener, ok bool, err error) {
 	return &lockedListener{l, lock}, true, nil
 }
 
-// lockedListener memegang kunci instance tunggal selama socket terbuka.
+// lockedListener holds the single-instance lock while the socket is open.
 type lockedListener struct {
 	net.Listener
 	lock *os.File
@@ -104,7 +104,7 @@ type response struct {
 	Error  string         `json:"error,omitempty"`
 }
 
-// Serve melayani permintaan sampai listener ditutup. show dipanggil saat aplikasi dibuka lagi.
+// Serve handles requests until the listener is closed. show is called when the app is opened again.
 func Serve(l net.Listener, m *session.Manager, show func()) error {
 	mux := http.NewServeMux()
 	handle := func(op string, fn func(context.Context, request, *response) error) {
@@ -123,7 +123,10 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 		})
 	}
 	handle("start", func(ctx context.Context, in request, out *response) (err error) {
-		in.Kind = session.Claude // shell hanya untuk UI
+		in.Kind = session.Claude // shells are for the UI only
+		if in.PermissionMode == session.AutoMode {
+			return errors.New("Only the user may choose the auto permission mode, in the app window.")
+		}
 		i, err := m.Start(in.StartOptions)
 		if err != nil {
 			return err
@@ -172,7 +175,7 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 	return http.Serve(l, mux)
 }
 
-// Client memanggil aplikasi yang sedang berjalan.
+// Client calls the running app.
 type Client struct {
 	http http.Client
 }
@@ -203,7 +206,7 @@ func (c *Client) call(ctx context.Context, op string, in request) (response, err
 	defer res.Body.Close()
 	var out response
 	if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
-		return response{}, fmt.Errorf("jawaban aplikasi tidak terbaca: %w", err)
+		return response{}, fmt.Errorf("cannot read the app's response: %w", err)
 	}
 	if out.Error != "" {
 		return response{}, errors.New(out.Error)

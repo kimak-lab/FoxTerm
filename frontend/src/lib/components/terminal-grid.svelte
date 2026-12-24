@@ -8,12 +8,12 @@
 
 	let { onclose }: { onclose: (t: Info) => void } = $props();
 
-	/** Jarak sebelum tekan dianggap menyeret, supaya klik biasa tetap klik. */
+	/** Distance before a press counts as a drag, so that a plain click stays a click. */
 	const DRAG_START = 5;
 	const MIN_ROW_HEIGHT = 200;
 
-	// Grid hanya dibangun ulang bila letak terminal berubah. Selama batasnya ditarik, paneforge yang
-	// memegang ukuran, jadi perubahan ukuran tidak boleh ikut memicu.
+	// The grid is only rebuilt when terminals change place. While a divider is dragged, paneforge
+	// owns the sizes, so size changes must not trigger a rebuild.
 	const shape = $derived(JSON.stringify([projects.project?.id, projects.rows.map((r) => r.tiles.map((t) => t.name))]));
 
 	let drag = $state.raw<{ name: string; over?: string; side?: Side }>();

@@ -7,13 +7,13 @@ import (
 	"io"
 )
 
-// HookEvents adalah hook Claude Code yang dipasang di setiap sesi.
+// HookEvents are the Claude Code hooks installed in every session.
 var HookEvents = []string{
 	"SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure",
 	"SubagentStop", "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd",
 }
 
-// ParseHook meringkas JSON yang dikirim Claude Code ke stdin hook.
+// ParseHook summarizes the JSON that Claude Code sends to the hook's stdin.
 func ParseHook(r io.Reader) (Event, error) {
 	var in struct {
 		Name         string  `json:"hook_event_name"`
@@ -38,7 +38,7 @@ func ParseHook(r io.Reader) (Event, error) {
 		e.Message = *in.LastMessage
 	}
 	if in.Tool != "" {
-		// json.Marshal mengurutkan kunci map, jadi hash-nya stabil.
+		// json.Marshal sorts map keys, so the hash is stable.
 		canonical, err := json.Marshal(in.Input)
 		if err != nil {
 			return Event{}, err

@@ -1,4 +1,4 @@
-// Package session mengelola project dan terminalnya: sesi Claude Code interaktif atau shell di dalam PTY.
+// Package session manages projects and their terminals: interactive Claude Code sessions or shells inside a PTY.
 package session
 
 import (
@@ -21,58 +21,62 @@ import (
 	"github.com/creack/pty"
 )
 
-// NamePattern adalah bentuk nama project dan nama terminal yang sah.
+// NamePattern is the valid form of project and terminal names.
 const NamePattern = `^[a-z0-9][a-z0-9-]{0,31}$`
 
-// AddressPattern adalah bentuk nama lengkap terminal: project/terminal.
+// AddressPattern is the form of a terminal's full name: project/terminal.
 const AddressPattern = `^[a-z0-9][a-z0-9-]{0,31}/[a-z0-9][a-z0-9-]{0,31}$`
 
-// ModelPattern adalah bentuk alias atau ID model yang sah.
+// ModelPattern is the valid form of a model alias or ID.
 const ModelPattern = `^[A-Za-z0-9][\w.:/\[\]-]*$`
 
 var (
 	nameRE  = regexp.MustCompile(NamePattern)
 	modelRE = regexp.MustCompile(ModelPattern)
 
-	// PermissionModes adalah mode izin yang boleh dipilih saat membuka sesi.
+	// PermissionModes are the permission modes that can be chosen when opening a session, from the UI or MCP.
 	PermissionModes = []string{"manual", "plan", "acceptEdits"}
 )
+
+// AutoMode leaves permission decisions to Claude Code's classifier. Only the user may choose it,
+// in the UI, because over MCP this mode would bypass the permission guards.
+const AutoMode = "auto"
 
 const (
 	defaultCols, defaultRows = 140, 45
 
-	// Jeda antara teks dan Enter, supaya Claude selesai memproses paste.
+	// Delay between the text and Enter, so that Claude can finish processing the paste.
 	pasteDelay = 300 * time.Millisecond
-	// Slash command lokal tidak memicu event, jadi batas tunggunya pendek.
+	// Local slash commands trigger no events, so the wait is short.
 	sendTimeout = 3 * time.Second
 	keyDelay    = 200 * time.Millisecond
 	killTimeout = 3 * time.Second
-	// Keluaran dikumpulkan sebentar supaya UI tidak dibanjiri event kecil.
+	// Output is collected briefly so that the UI is not flooded with small events.
 	flushDelay = 8 * time.Millisecond
 )
 
-// Kind adalah jenis program di dalam terminal.
+// Kind is the type of program in a terminal.
 type Kind string
 
 const (
 	Claude Kind = "claude"
-	// Shell hanya bisa dipakai dari UI. Lewat MCP, shell akan melewati pagar izin.
+	// Shell is only available from the UI. Over MCP, a shell would bypass the permission guards.
 	Shell Kind = "shell"
 )
 
 type Config struct {
-	// Claude adalah path atau nama program claude.
+	// Claude is the path or name of the claude program.
 	Claude string
-	// Hook adalah awalan perintah hook; ID sesi ditambahkan di belakangnya.
+	// Hook is the start of the hook command; the session ID is appended to it.
 	Hook []string
 	Env  []string
-	// Store adalah berkas daftar project. Bila kosong, daftar tidak disimpan.
+	// Store is the project list file. If empty, the list is not saved.
 	Store string
-	// StartTimeout membatasi tunggu di WaitReady; bawaannya 15 detik.
+	// StartTimeout limits the wait in WaitReady; it defaults to 15 seconds.
 	StartTimeout time.Duration
-	// OnOutput dipanggil berurutan per sesi, hanya untuk sesi yang disambungkan ke UI.
+	// OnOutput is called in order per session, only for sessions attached to the UI.
 	OnOutput func(Output)
-	// OnChange dipanggil setiap daftar atau status sesi berubah.
+	// OnChange is called whenever the list or a session's status changes.
 	OnChange func()
 }
 
@@ -82,22 +86,22 @@ type Output struct {
 	Data []byte `json:"data"`
 }
 
-// StartOptions memilih project lewat ProjectID, atau lewat Cwd bila ProjectID kosong.
+// StartOptions selects the project by ProjectID, or by Cwd if ProjectID is empty.
 type StartOptions struct {
 	ProjectID string `json:"projectId"`
-	// Kind bawaannya Claude.
+	// Kind defaults to Claude.
 	Kind Kind `json:"kind"`
-	// Name boleh kosong; namanya lalu dibuat dari jenis terminal.
+	// Name may be empty; it is then derived from the terminal type.
 	Name string `json:"name"`
-	// Cwd bawaannya folder project.
+	// Cwd defaults to the project folder.
 	Cwd            string `json:"cwd"`
 	Model          string `json:"model"`
 	PermissionMode string `json:"permissionMode"`
 }
 
-// Info adalah keadaan sesi pada satu saat.
+// Info is the state of a session at one point in time.
 type Info struct {
-	// ID berganti setiap kali terminal dibuka lagi.
+	// ID changes every time the terminal is reopened.
 	ID          string   `json:"id"`
 	ProjectID   string   `json:"projectId"`
 	Project     string   `json:"project"`
@@ -109,13 +113,13 @@ type Info struct {
 	LastMessage string   `json:"lastMessage"`
 	Error       string   `json:"error"`
 	Waiting     []string `json:"waiting"`
-	// Resumable berarti ada percakapan yang bisa dilanjutkan.
+	// Resumable means there is a conversation that can be continued.
 	Resumable bool `json:"resumable"`
 
 	events int
 }
 
-// Address adalah nama lengkap terminal di MCP.
+// Address is the terminal's full name in MCP.
 func (i Info) Address() string { return i.Project + "/" + i.Name }
 
 type session struct {
@@ -123,16 +127,16 @@ type session struct {
 	project *project
 	spec    spec
 
-	// Semua kosong pada terminal yang belum dibuka lagi.
+	// All empty for a terminal that has not been reopened yet.
 	cmd   *exec.Cmd
 	pty   *os.File
 	term  *terminal
 	input *queue
 	exit  chan struct{}
-	// sending membuat input MCP berurutan, supaya dua teks tidak bercampur.
+	// sending serializes MCP input, so that two texts do not get mixed up.
 	sending sync.Mutex
 
-	// Dilindungi Manager.mu.
+	// Guarded by Manager.mu.
 	state   state
 	dead    bool
 	changed chan struct{}
@@ -145,12 +149,12 @@ type Manager struct {
 	sessions []*session
 	closed   bool
 
-	// saving mengurutkan penulisan berkas dan melindungi stored.
+	// saving serializes file writes and guards stored.
 	saving sync.Mutex
 	stored []byte
 }
 
-// NewManager memuat daftar project yang tersimpan tanpa menjalankan terminalnya.
+// NewManager loads the saved project list without starting its terminals.
 func NewManager(cfg Config) (*Manager, error) {
 	if cfg.OnOutput == nil {
 		cfg.OnOutput = func(Output) {}
@@ -192,7 +196,7 @@ func (m *Manager) info(s *session) Info {
 	return m.infoLocked(s)
 }
 
-// update mengubah satu sesi lalu memberi tahu semua yang menunggu.
+// update changes one session, then notifies everyone waiting on it.
 func (m *Manager) update(s *session, fn func()) {
 	m.mu.Lock()
 	fn()
@@ -211,7 +215,7 @@ func (m *Manager) find(match func(*session) bool) *session {
 	return nil
 }
 
-// byName mencari sesi Claude untuk MCP. Shell sengaja tidak terlihat dari sini.
+// byName finds a Claude session for MCP. Shells are deliberately not visible here.
 func (m *Manager) byName(address string) (*session, error) {
 	project, name, _ := strings.Cut(address, "/")
 	if s := m.find(func(s *session) bool {
@@ -219,26 +223,26 @@ func (m *Manager) byName(address string) (*session, error) {
 	}); s != nil {
 		return s, nil
 	}
-	return nil, fmt.Errorf("Sesi %q tidak ada. Pakai nama lengkap project/terminal dari tool list.", address)
+	return nil, fmt.Errorf("Session %q does not exist. Use the full project/terminal name from the list tool.", address)
 }
 
 func (m *Manager) byID(id string) (*session, error) {
 	if s := m.find(func(s *session) bool { return s.id == id }); s != nil {
 		return s, nil
 	}
-	return nil, errors.New("Terminal sudah ditutup.")
+	return nil, errors.New("The terminal is already closed.")
 }
 
-// running seperti byID, tetapi menolak terminal yang belum dibuka lagi.
+// running is like byID, but rejects terminals that have not been reopened yet.
 func (m *Manager) running(id string) (*session, error) {
 	s, err := m.byID(id)
 	if err == nil && s.pty == nil {
-		return nil, errors.New("Terminal belum dibuka.")
+		return nil, errors.New("The terminal is not open yet.")
 	}
 	return s, err
 }
 
-// List mengembalikan sesi Claude saja, untuk MCP.
+// List returns Claude sessions only, for MCP.
 func (m *Manager) List() []Info {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -251,12 +255,12 @@ func (m *Manager) List() []Info {
 	return out
 }
 
-// Busy melaporkan apakah masih ada proses yang berjalan.
+// Busy reports whether any process is still running.
 func (m *Manager) Busy() bool {
 	return m.find(func(s *session) bool { return s.pty != nil && !s.dead }) != nil
 }
 
-// Start membuka terminal baru dan langsung kembali tanpa menunggu Claude siap.
+// Start opens a new terminal and returns right away without waiting for Claude to be ready.
 func (m *Manager) Start(o StartOptions) (Info, error) {
 	m.mu.Lock()
 	s, err := m.createLocked(o)
@@ -296,7 +300,7 @@ func (m *Manager) createLocked(o StartOptions) (*session, error) {
 	if o.Name == "" {
 		o.Name = freeName(string(o.Kind), taken)
 	} else if taken(o.Name) {
-		return nil, fmt.Errorf("Terminal %q sudah ada di project %q.", o.Name, p.name)
+		return nil, fmt.Errorf("Terminal %q already exists in project %q.", o.Name, p.name)
 	}
 
 	t := spec{Kind: o.Kind, Name: o.Name, Cwd: o.Cwd}
@@ -314,8 +318,8 @@ func (m *Manager) createLocked(o StartOptions) (*session, error) {
 	return s, nil
 }
 
-// Open menjalankan lagi terminal yang tersimpan atau sudah berakhir. Claude melanjutkan
-// percakapan terakhirnya; shell mulai dari awal di folder yang sama.
+// Open restarts a saved or ended terminal. Claude continues its last conversation;
+// a shell starts fresh in the same folder.
 func (m *Manager) Open(id string) (Info, error) {
 	old, err := m.byID(id)
 	if err != nil {
@@ -323,12 +327,12 @@ func (m *Manager) Open(id string) (Info, error) {
 	}
 	if old.pty != nil {
 		if m.info(old).Status != Ended {
-			return Info{}, errors.New("Terminal masih berjalan.")
+			return Info{}, errors.New("The terminal is still running.")
 		}
 		select {
 		case <-old.exit:
 		case <-time.After(killTimeout):
-			return Info{}, errors.New("Proses sebelumnya belum berhenti. Coba lagi sebentar.")
+			return Info{}, errors.New("The previous process has not stopped yet. Try again in a moment.")
 		}
 	}
 
@@ -336,7 +340,7 @@ func (m *Manager) Open(id string) (Info, error) {
 	i := slices.Index(m.sessions, old)
 	if i < 0 {
 		m.mu.Unlock()
-		return Info{}, errors.New("Terminal sudah dibuka atau ditutup.")
+		return Info{}, errors.New("The terminal has already been opened or closed.")
 	}
 	s, err := m.launchLocked(old.project, old.specLocked())
 	if err != nil {
@@ -353,7 +357,7 @@ func (m *Manager) Open(id string) (Info, error) {
 	return info, nil
 }
 
-// Resume adalah Open untuk MCP.
+// Resume is Open for MCP.
 func (m *Manager) Resume(name string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -374,22 +378,22 @@ func (t spec) check() error {
 		return nil
 	case Claude:
 	default:
-		return fmt.Errorf("Jenis terminal tidak dikenal: %s", t.Kind)
+		return fmt.Errorf("Unknown terminal type: %s", t.Kind)
 	}
 	if t.Model != "" && !modelRE.MatchString(t.Model) {
-		return fmt.Errorf("Model tidak valid: %s", t.Model)
+		return fmt.Errorf("Invalid model: %s", t.Model)
 	}
-	if !slices.Contains(PermissionModes, t.PermissionMode) {
-		return fmt.Errorf("Mode izin tidak valid: %s", t.PermissionMode)
+	if t.PermissionMode != AutoMode && !slices.Contains(PermissionModes, t.PermissionMode) {
+		return fmt.Errorf("Invalid permission mode: %s", t.PermissionMode)
 	}
 	return nil
 }
 
-// launchLocked menjalankan program terminal. Pemanggil mendaftarkan sesinya sebelum melepas
-// Manager.mu, supaya hook pertama tidak datang lebih dulu.
+// launchLocked starts the terminal's program. The caller registers the session before releasing
+// Manager.mu, so that the first hook cannot arrive before that.
 func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 	if m.closed {
-		return nil, errors.New("Aplikasi sedang ditutup.")
+		return nil, errors.New("The app is shutting down.")
 	}
 	if err := t.check(); err != nil {
 		return nil, err
@@ -416,7 +420,7 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 	var err error
 	s.pty, err = pty.StartWithSize(s.cmd, &pty.Winsize{Cols: defaultCols, Rows: defaultRows})
 	if err != nil {
-		return nil, fmt.Errorf("%s gagal dijalankan: %w", s.cmd.Path, err)
+		return nil, fmt.Errorf("Cannot run %s: %w", s.cmd.Path, err)
 	}
 	return s, nil
 }
@@ -426,10 +430,10 @@ func (m *Manager) claudeArgs(id string, t spec) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Mode izin selalu dikirim: tanpa itu, sesi manual bisa dilanjutkan dalam mode bawaan lain.
+	// The permission mode is always passed: without it, a manual session could resume in a different default mode.
 	args := []string{"--settings", settings, "--permission-mode", t.PermissionMode}
 	if t.Conversation != "" {
-		// Claude melanjutkan dengan model terakhir percakapan itu.
+		// Claude continues with the conversation's last model.
 		return append(args, "--resume", t.Conversation), nil
 	}
 	if t.Model != "" {
@@ -463,7 +467,7 @@ func (m *Manager) run(s *session) {
 	drained := make(chan struct{})
 
 	go s.input.drain(s.pty)
-	go func() { // balasan emulator atas query terminal
+	go func() { // the emulator's replies to terminal queries
 		buf := make([]byte, 4096)
 		for {
 			n, err := s.term.emu.Read(buf)
@@ -509,13 +513,13 @@ func (m *Manager) run(s *session) {
 	}()
 	go func() {
 		failed := s.cmd.Wait() != nil
-		// Proses cucu bisa menahan PTY tetap terbuka, jadi sisa keluaran tidak ditunggu selamanya.
+		// A grandchild process can keep the PTY open, so the remaining output is not awaited forever.
 		select {
 		case <-drained:
 		case <-time.After(500 * time.Millisecond):
 		}
 		s.input.close()
-		// Percakapan bisa sudah dihapus Claude. Pembukaan berikutnya lalu mulai dari awal.
+		// Claude may have deleted the conversation. The next open then starts fresh.
 		lost := failed && s.spec.Conversation != "" && strings.Contains(s.term.text(0), "No conversation found")
 		m.update(s, func() {
 			s.dead = true
@@ -527,7 +531,7 @@ func (m *Manager) run(s *session) {
 	}()
 }
 
-// terminate menghentikan proses terminal dan menunggu sampai selesai.
+// terminate stops the terminal's process and waits for it to exit.
 func (s *session) terminate() {
 	if s.pty == nil {
 		return
@@ -554,7 +558,7 @@ func (s *session) release() {
 	}
 }
 
-// remove menghentikan terminal lalu menghapusnya dari project.
+// remove stops a terminal, then removes it from its project.
 func (m *Manager) remove(s *session) Info {
 	last := m.info(s)
 	s.terminate()
@@ -570,7 +574,7 @@ func (m *Manager) remove(s *session) Info {
 	return last
 }
 
-// Stop menutup sesi atas nama MCP. Percakapannya tetap bisa dibuka dengan claude --resume.
+// Stop closes a session on behalf of MCP. Its conversation can still be opened with claude --resume.
 func (m *Manager) Stop(name string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -579,7 +583,7 @@ func (m *Manager) Stop(name string) (Info, error) {
 	return m.remove(s), nil
 }
 
-// Remove menutup terminal dari UI.
+// Remove closes a terminal from the UI.
 func (m *Manager) Remove(id string) error {
 	s, err := m.byID(id)
 	if err == nil {
@@ -588,7 +592,7 @@ func (m *Manager) Remove(id string) error {
 	return err
 }
 
-// Shutdown menghentikan semua proses. Terminalnya tetap tersimpan untuk dibuka lagi.
+// Shutdown stops all processes. The terminals stay saved so they can be reopened.
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
 	m.closed = true
@@ -597,7 +601,7 @@ func (m *Manager) Shutdown() {
 	each(all, (*session).terminate)
 }
 
-// Hook mencatat event dari hook Claude Code.
+// Hook records an event from a Claude Code hook.
 func (m *Manager) Hook(id string, e Event) error {
 	s, err := m.running(id)
 	if err != nil {
@@ -607,7 +611,7 @@ func (m *Manager) Hook(id string, e Event) error {
 	return nil
 }
 
-// Send mengetik teks lalu Enter atas nama MCP.
+// Send types text and then Enter on behalf of MCP.
 func (m *Manager) Send(ctx context.Context, name, text string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -627,13 +631,13 @@ func (m *Manager) Send(ctx context.Context, name, text string) (Info, error) {
 
 	now := m.info(s)
 	if now.Status != Idle {
-		return Info{}, fmt.Errorf("Status berubah menjadi %s. Teks sudah diketik, tetapi belum dikirim.", now.Status)
+		return Info{}, fmt.Errorf("The status changed to %s. The text was typed but not submitted.", now.Status)
 	}
 	s.input.push([]byte("\r"))
 	return m.until(ctx, s, sendTimeout, func(i Info) bool { return i.events > now.events }), nil
 }
 
-// Key menekan tombol berurutan atas nama MCP.
+// Key presses keys in order on behalf of MCP.
 func (m *Manager) Key(name string, names []string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -644,7 +648,7 @@ func (m *Manager) Key(name string, names []string) (Info, error) {
 	for _, n := range names {
 		k, ok := findKey(n)
 		if !ok {
-			return Info{}, fmt.Errorf("Tombol tidak dikenal: %s", n)
+			return Info{}, fmt.Errorf("Unknown key: %s", n)
 		}
 		if err := checkKey(m.info(s).Status, n); err != nil {
 			return Info{}, err
@@ -659,7 +663,7 @@ func (m *Manager) Key(name string, names []string) (Info, error) {
 	return m.info(s), nil
 }
 
-// Wait menunggu sampai sesi selesai bekerja, bertanya, atau butuh izin.
+// Wait blocks until the session finishes working, asks a question, or needs permission.
 func (m *Manager) Wait(ctx context.Context, name string, timeout time.Duration) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -668,7 +672,7 @@ func (m *Manager) Wait(ctx context.Context, name string, timeout time.Duration) 
 	return m.until(ctx, s, timeout, func(i Info) bool { return i.Status != Working && i.Status != Starting }), nil
 }
 
-// WaitReady menunggu Claude siap menerima prompt setelah Start.
+// WaitReady waits until Claude is ready to accept a prompt after Start.
 func (m *Manager) WaitReady(ctx context.Context, name string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -677,7 +681,7 @@ func (m *Manager) WaitReady(ctx context.Context, name string) (Info, error) {
 	return m.until(ctx, s, m.cfg.StartTimeout, func(i Info) bool { return i.Status != Starting }), nil
 }
 
-// until mengembalikan keadaan terakhir saat kondisi terpenuhi, sesi berakhir, atau waktu habis.
+// until returns the latest state once the condition is met, the session ends, or time runs out.
 func (m *Manager) until(ctx context.Context, s *session, timeout time.Duration, done func(Info) bool) Info {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
@@ -698,7 +702,7 @@ func (m *Manager) until(ctx context.Context, s *session, timeout time.Duration, 
 	}
 }
 
-// Screen membaca layar sebagai teks polos.
+// Screen reads the screen as plain text.
 func (m *Manager) Screen(name string, history int) (string, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -710,7 +714,7 @@ func (m *Manager) Screen(name string, history int) (string, error) {
 	return s.term.text(history), nil
 }
 
-// Attach menyambungkan UI ke satu sesi. Keluaran berikutnya dikirim lewat OnOutput.
+// Attach connects the UI to a session. Later output is sent through OnOutput.
 func (m *Manager) Attach(id string) (Screen, error) {
 	s, err := m.running(id)
 	if err != nil {
@@ -725,8 +729,8 @@ func (m *Manager) Detach(id string) {
 	}
 }
 
-// Input meneruskan ketikan pengguna dari UI. Tidak melewati pagar MCP, karena di sinilah
-// pengguna menjawab dialog izin.
+// Input forwards what the user types in the UI. It is not subject to the MCP guards, because
+// this is where the user answers permission dialogs.
 func (m *Manager) Input(id, data string) error {
 	s, err := m.running(id)
 	if err != nil {

@@ -41,34 +41,34 @@
 	<Dialog.Content class="sm:max-w-md">
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>Project baru</Dialog.Title>
-				<Dialog.Description>Satu project adalah satu folder, berapa pun repo di dalamnya.</Dialog.Description>
+				<Dialog.Title>New project</Dialog.Title>
+				<Dialog.Description>A project is one folder, no matter how many repos are inside it.</Dialog.Description>
 			</Dialog.Header>
 			<Field.Group>
 				<Field.Field>
 					<Field.Label for="path">Folder</Field.Label>
 					<div class="flex gap-2">
-						<Input id="path" bind:value={path} required spellcheck="false" placeholder="/home/anda/proyek" />
-						<Button variant="outline" onclick={pick}>Pilih…</Button>
+						<Input id="path" bind:value={path} required spellcheck="false" placeholder="/home/you/project" />
+						<Button variant="outline" onclick={pick}>Choose…</Button>
 					</div>
 				</Field.Field>
 				<Field.Field>
-					<Field.Label for="name">Nama (opsional)</Field.Label>
+					<Field.Label for="name">Name (optional)</Field.Label>
 					<Input
 						id="name"
 						bind:value={name}
 						maxlength={32}
 						pattern="[a-z0-9][a-z0-9\-]*"
-						title="Huruf kecil, angka, dan tanda hubung"
+						title="Lowercase letters, digits, and hyphens"
 						spellcheck="false"
-						placeholder="Dari nama folder"
+						placeholder="From the folder name"
 					/>
 				</Field.Field>
 				{#if error}<Field.Error>{error}</Field.Error>{/if}
 			</Field.Group>
 			<Dialog.Footer>
-				<Button variant="outline" onclick={onclose}>Batal</Button>
-				<Button type="submit" disabled={busy}>Buat project</Button>
+				<Button variant="outline" onclick={onclose}>Cancel</Button>
+				<Button type="submit" disabled={busy}>Create project</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

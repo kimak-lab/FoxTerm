@@ -9,7 +9,7 @@ export default defineConfig({
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: { runes: ({ filename }) => (filename.includes('node_modules') ? undefined : true) },
-			// SPA: main.go menyematkan frontend/dist ke dalam binary.
+			// SPA: main.go embeds frontend/dist into the binary.
 			adapter: adapter({ pages: 'dist', assets: 'dist', fallback: 'index.html' })
 		})
 	]

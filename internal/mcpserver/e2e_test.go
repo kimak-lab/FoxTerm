@@ -21,8 +21,8 @@ import (
 	"ai-cli-interactive/internal/session"
 )
 
-// Binary test ini juga berperan sebagai hook dan sebagai Claude tiruan, jadi tidak ada
-// kuota yang terpakai.
+// This test binary also acts as the hook and as a fake Claude, so that no
+// quota is used.
 func TestMain(m *testing.M) {
 	switch {
 	case len(os.Args) == 4 && os.Args[1] == "hook":
@@ -77,7 +77,8 @@ func fakeClaude() {
 		source = "resume"
 	}
 	fmt.Printf("FAKE source=%s model=%v ", source, slices.Contains(os.Args, "--model"))
-	fmt.Printf("nested=%q child=%s\n", os.Getenv("CLAUDECODE"), os.Getenv(session.ChildMarker))
+	fmt.Printf("nested=%q child=%s ", os.Getenv("CLAUDECODE"), os.Getenv(session.ChildMarker))
+	fmt.Printf("mode=%s\n", os.Args[slices.Index(os.Args, "--permission-mode")+1])
 	if cwd, _ := os.Getwd(); strings.HasSuffix(cwd, "untrusted") {
 		fmt.Println("Trust this repository?")
 	} else {
@@ -89,20 +90,20 @@ func fakeClaude() {
 		if waiting {
 			waiting = false
 			fire("PostToolUse", permission)
-			fire("Stop", map[string]any{"last_assistant_message": "izin dijawab"})
+			fire("Stop", map[string]any{"last_assistant_message": "permission answered"})
 			continue
 		}
 		fire("UserPromptSubmit", nil)
 		switch line {
-		case "butuh izin":
+		case "need permission":
 			waiting = true
 			fire("PermissionRequest", permission)
-			fmt.Println("Izinkan rm x?")
-		case "keluar":
+			fmt.Println("Allow rm x?")
+		case "exit":
 			os.Exit(3)
 		default:
 			time.Sleep(300 * time.Millisecond)
-			fire("Stop", map[string]any{"last_assistant_message": "gema: " + line})
+			fire("Stop", map[string]any{"last_assistant_message": "echo: " + line})
 		}
 	}
 }
@@ -125,7 +126,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Path Unix socket dibatasi sekitar 108 byte, jadi t.TempDir bisa terlalu panjang.
+	// Unix socket paths are limited to about 108 bytes, so t.TempDir can be too long.
 	dir, err := os.MkdirTemp("", "aci")
 	if err != nil {
 		t.Fatal(err)
@@ -176,14 +177,14 @@ func (h *harness) want(pattern, tool string, args map[string]any) {
 	h.t.Helper()
 	text, isErr := h.call(tool, args)
 	if isErr || !regexp.MustCompile("(?s)"+pattern).MatchString(text) {
-		h.t.Fatalf("%s: tidak cocok dengan %q:\n%s", tool, pattern, text)
+		h.t.Fatalf("%s: does not match %q:\n%s", tool, pattern, text)
 	}
 }
 
 func (h *harness) deny(tool string, args map[string]any) {
 	h.t.Helper()
 	if text, isErr := h.call(tool, args); !isErr {
-		h.t.Fatalf("%s seharusnya ditolak:\n%s", tool, text)
+		h.t.Fatalf("%s should be rejected:\n%s", tool, text)
 	}
 }
 
@@ -191,12 +192,12 @@ func (h *harness) eventually(what string, ok func() bool) {
 	h.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			h.t.Fatalf("tidak terjadi: %s", what)
+			h.t.Fatalf("did not happen: %s", what)
 		}
 	}
 }
 
-// folder membuat folder project dengan nama tertentu.
+// folder creates a project folder with the given name.
 func folder(t *testing.T, name string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
@@ -211,62 +212,85 @@ type args = map[string]any
 func TestConversation(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	cwd := folder(t, "toko")
-	h.want(`sesi: toko/a\n.*status: idle.*nested="" child=1`, "start", args{"name": "a", "cwd": cwd})
+	cwd := folder(t, "shop")
+	h.want(`session: shop/a\n.*status: idle.*nested="" child=1`, "start", args{"name": "a", "cwd": cwd})
 	h.deny("start", args{"name": "a", "cwd": cwd})
 
-	h.want(`status:`, "send", args{"name": "toko/a", "text": "halo; dunia;"})
-	h.want(`status: idle.*gema: halo; dunia;`, "wait", args{"name": "toko/a", "timeout_seconds": 10})
+	h.want(`status:`, "send", args{"name": "shop/a", "text": "hello; world;"})
+	h.want(`status: idle.*echo: hello; world;`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 
-	h.want(`status:`, "send", args{"name": "toko/a", "text": "butuh izin"})
-	h.want(`status: permission.*Bash rm x.*jendela`, "wait", args{"name": "toko/a", "timeout_seconds": 10})
-	h.eventually("dialog tampil", func() bool {
-		text, _ := h.call("screen", args{"name": "toko/a", "history": 10})
-		return strings.Contains(text, "Izinkan rm x?")
+	h.want(`status:`, "send", args{"name": "shop/a", "text": "need permission"})
+	h.want(`status: permission.*Bash rm x.*window`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.eventually("dialog shown", func() bool {
+		text, _ := h.call("screen", args{"name": "shop/a", "history": 10})
+		return strings.Contains(text, "Allow rm x?")
 	})
-	h.deny("key", args{"name": "toko/a", "keys": []string{"Enter"}})
-	h.deny("send", args{"name": "toko/a", "text": "ya"})
-	h.want(`^toko/a\tpermission\t`, "list", nil)
+	h.deny("key", args{"name": "shop/a", "keys": []string{"Enter"}})
+	h.deny("send", args{"name": "shop/a", "text": "yes"})
+	h.want(`^shop/a\tpermission\t`, "list", nil)
 
-	// Pengguna menjawab dari UI.
+	// The user answers from the UI.
 	if err := h.manager.Input(h.manager.List()[0].ID, "\r"); err != nil {
 		t.Fatal(err)
 	}
-	h.eventually("izin terjawab", func() bool {
+	h.eventually("permission answered", func() bool {
 		i := h.manager.List()[0]
-		return i.LastMessage == "izin dijawab" && i.Status == session.Idle
+		return i.LastMessage == "permission answered" && i.Status == session.Idle
 	})
-	h.want(`claude --resume sid`, "stop", args{"name": "toko/a"})
-	h.want(`Tidak ada sesi`, "list", nil)
+	h.want(`claude --resume sid`, "stop", args{"name": "shop/a"})
+	h.want(`No sessions`, "list", nil)
 }
 
 func TestTrustDialogNeedsHuman(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.want(`status: starting.*jendela.*Trust this`, "start", args{"name": "b", "cwd": folder(t, "untrusted")})
+	h.want(`status: starting.*window.*Trust this`, "start", args{"name": "b", "cwd": folder(t, "untrusted")})
 	h.deny("key", args{"name": "untrusted/b", "keys": []string{"Enter"}})
 }
 
 func TestExitedProcess(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.want(`status: idle`, "start", args{"name": "c", "cwd": folder(t, "toko")})
-	h.call("send", args{"name": "toko/c", "text": "keluar"})
-	h.want(`status: ended.*FAKE`, "wait", args{"name": "toko/c", "timeout_seconds": 5})
-	h.want(`status: idle.*source=resume`, "resume", args{"name": "toko/c"})
-	h.want(`Sesi ditutup`, "stop", args{"name": "toko/c"})
+	h.want(`status: idle`, "start", args{"name": "c", "cwd": folder(t, "shop")})
+	h.call("send", args{"name": "shop/c", "text": "exit"})
+	h.want(`status: ended.*FAKE`, "wait", args{"name": "shop/c", "timeout_seconds": 5})
+	h.want(`status: idle.*source=resume`, "resume", args{"name": "shop/c"})
+	h.want(`Session closed`, "stop", args{"name": "shop/c"})
 }
 
 func TestInvalidArguments(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.deny("start", args{"name": "d", "cwd": "relatif"})
-	h.deny("start", args{"name": "Salah Nama", "cwd": t.TempDir()})
+	h.deny("start", args{"name": "d", "cwd": "relative"})
+	h.deny("start", args{"name": "Bad Name", "cwd": t.TempDir()})
 	h.deny("start", args{"name": "d", "cwd": t.TempDir(), "permission_mode": "bypassPermissions"})
 	h.deny("start", args{"name": "d", "cwd": t.TempDir(), "model": "--dangerously-skip-permissions"})
-	h.deny("screen", args{"name": "tidak/ada"})
-	h.deny("screen", args{"name": "tanpa-project"})
+	h.deny("screen", args{"name": "does-not/exist"})
+	h.deny("screen", args{"name": "no-project"})
 	h.deny("key", args{"name": "x/d", "keys": []string{"Shift+Tab"}})
+}
+
+// Auto mode is for the UI only, even if the MCP schema is bypassed, and it survives reopening the session.
+func TestAutoModeIsOnlyForUI(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	cwd := folder(t, "shop")
+	h.deny("start", args{"name": "a", "cwd": cwd, "permission_mode": session.AutoMode})
+	if _, err := h.client.Start(t.Context(), session.StartOptions{Name: "a", Cwd: cwd, PermissionMode: session.AutoMode}); err == nil {
+		t.Fatal("the socket accepted auto mode")
+	}
+	if p := h.manager.Projects(); len(p) != 0 {
+		t.Fatalf("%+v", p)
+	}
+	if _, err := h.manager.Start(session.StartOptions{Name: "a", Cwd: cwd, PermissionMode: session.AutoMode}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.manager.WaitReady(t.Context(), "shop/a"); err != nil {
+		t.Fatal(err)
+	}
+	h.want(`status: working`, "send", args{"name": "shop/a", "text": "exit"})
+	h.want(`status: ended.*mode=auto`, "wait", args{"name": "shop/a", "timeout_seconds": 5})
+	h.want(`status: idle.*source=resume.*mode=auto`, "resume", args{"name": "shop/a"})
 }
 
 func TestInvalidStartLeavesNoProject(t *testing.T) {
@@ -274,55 +298,55 @@ func TestInvalidStartLeavesNoProject(t *testing.T) {
 	h := newHarness(t)
 	h.deny("start", args{"name": "d", "cwd": t.TempDir(), "model": "--x"})
 	if p := h.manager.Projects(); len(p) != 0 {
-		t.Fatalf("project tersisa: %+v", p)
+		t.Fatalf("leftover project: %+v", p)
 	}
 }
 
 func TestProjects(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	toko := folder(t, "Toko Online")
-	sub := filepath.Join(toko, "api")
+	shop := folder(t, "Online Shop")
+	sub := filepath.Join(shop, "api")
 	if err := os.Mkdir(sub, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	p, err := h.manager.CreateProject("", toko+"/")
-	if err != nil || p.Name != "toko-online" || p.Path != toko {
+	p, err := h.manager.CreateProject("", shop+"/")
+	if err != nil || p.Name != "online-shop" || p.Path != shop {
 		t.Fatal(p, err)
 	}
-	if _, err := h.manager.CreateProject("lain", toko); err == nil {
-		t.Fatal("folder yang sama diterima dua kali")
+	if _, err := h.manager.CreateProject("other", shop); err == nil {
+		t.Fatal("the same folder was accepted twice")
 	}
-	if _, err := h.manager.CreateProject("toko-online", t.TempDir()); err == nil {
-		t.Fatal("nama yang sama diterima dua kali")
+	if _, err := h.manager.CreateProject("online-shop", t.TempDir()); err == nil {
+		t.Fatal("the same name was accepted twice")
 	}
 
-	// Subfolder masuk ke project yang memuatnya; folder saudara dengan awalan sama tidak.
-	h.want(`sesi: toko-online/a\n`, "start", args{"name": "a", "cwd": sub})
-	sibling := toko + " 2"
+	// A subfolder joins the project that contains it; a sibling folder with the same prefix does not.
+	h.want(`session: online-shop/a\n`, "start", args{"name": "a", "cwd": sub})
+	sibling := shop + " 2"
 	if err := os.Mkdir(sibling, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	h.want(`sesi: toko-online-2/a\n`, "start", args{"name": "a", "cwd": sibling})
+	h.want(`session: online-shop-2/a\n`, "start", args{"name": "a", "cwd": sibling})
 
 	for _, want := range []string{"claude", "claude-2"} {
-		if i, err := h.manager.Start(session.StartOptions{ProjectID: p.ID}); err != nil || i.Name != want || i.Cwd != toko {
+		if i, err := h.manager.Start(session.StartOptions{ProjectID: p.ID}); err != nil || i.Name != want || i.Cwd != shop {
 			t.Fatal(i, err)
 		}
 	}
 	if err := h.manager.RemoveProject(p.ID); err != nil {
 		t.Fatal(err)
 	}
-	h.want(`^toko-online-2/a\t[^\n]*$`, "list", nil)
+	h.want(`^online-shop-2/a\t[^\n]*$`, "list", nil)
 	if _, err := os.Stat(sub); err != nil {
-		t.Fatal("folder project ikut terhapus")
+		t.Fatal("the project folder was deleted too")
 	}
 }
 
 func TestShellIsOnlyForTheUser(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	p, err := h.manager.CreateProject("toko", t.TempDir())
+	p, err := h.manager.CreateProject("shop", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,32 +354,32 @@ func TestShellIsOnlyForTheUser(t *testing.T) {
 	if err != nil || i.Name != "shell" || i.Status != session.Running {
 		t.Fatal(i, err)
 	}
-	h.want(`Tidak ada sesi`, "list", nil)
+	h.want(`No sessions`, "list", nil)
 	for tool, a := range map[string]args{
 		"send": {"text": "ls"}, "key": {"keys": []string{"Enter"}}, "screen": {}, "wait": {}, "stop": {}, "resume": {},
 	} {
-		a["name"] = "toko/shell"
+		a["name"] = "shop/shell"
 		h.deny(tool, a)
 	}
 
-	// Program latar depan ikut berhenti saat terminal ditutup.
+	// The foreground program stops too when the terminal is closed.
 	pidFile := filepath.Join(p.Path, "pid")
 	if err := h.manager.Input(i.ID, "echo marker=[$"+session.ChildMarker+"] > env; sh -c 'echo $$ > pid; exec sleep 300'\r"); err != nil {
 		t.Fatal(err)
 	}
 	var pid string
-	h.eventually("program berjalan", func() bool {
+	h.eventually("program running", func() bool {
 		b, _ := os.ReadFile(pidFile)
 		pid = strings.TrimSpace(string(b))
 		return pid != ""
 	})
 	if env, _ := os.ReadFile(filepath.Join(p.Path, "env")); strings.TrimSpace(string(env)) != "marker=[]" {
-		t.Fatalf("env shell: %s", env)
+		t.Fatalf("shell env: %s", env)
 	}
 	if err := h.manager.Remove(i.ID); err != nil {
 		t.Fatal(err)
 	}
-	h.eventually("program berhenti", func() bool {
+	h.eventually("program stopped", func() bool {
 		_, err := os.Stat("/proc/" + pid)
 		return os.IsNotExist(err)
 	})
@@ -365,79 +389,79 @@ func TestTerminalsSurviveRestart(t *testing.T) {
 	t.Parallel()
 	store := filepath.Join(t.TempDir(), "conf", "projects.json")
 	h := openHarness(t, store)
-	cwd := folder(t, "toko")
-	h.want(`source=startup model=true`, "start", args{"name": "lama", "cwd": cwd, "model": "sonnet", "permission_mode": "plan"})
-	h.want(`status`, "send", args{"name": "toko/lama", "text": "halo"})
-	h.want(`gema: halo`, "wait", args{"name": "toko/lama", "timeout_seconds": 10})
-	h.want(`status: idle`, "start", args{"name": "kosong", "cwd": cwd})
+	cwd := folder(t, "shop")
+	h.want(`source=startup model=true`, "start", args{"name": "old", "cwd": cwd, "model": "sonnet", "permission_mode": "plan"})
+	h.want(`status`, "send", args{"name": "shop/old", "text": "hello"})
+	h.want(`echo: hello`, "wait", args{"name": "shop/old", "timeout_seconds": 10})
+	h.want(`status: idle`, "start", args{"name": "empty", "cwd": cwd})
 	p := h.manager.Projects()[0]
 	if _, err := h.manager.Start(session.StartOptions{ProjectID: p.ID, Kind: session.Shell}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.manager.CreateProject("tanpa-terminal", t.TempDir()); err != nil {
+	if _, err := h.manager.CreateProject("no-terminals", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	layout := []session.Row{{Height: 70, Tiles: []session.Tile{{Name: "kosong", Width: 30}, {Name: "lama", Width: 70}}}}
+	layout := []session.Row{{Height: 70, Tiles: []session.Tile{{Name: "empty", Width: 30}, {Name: "old", Width: 70}}}}
 	if err := h.manager.SetLayout(p.ID, layout); err != nil {
 		t.Fatal(err)
 	}
 	h.manager.Shutdown()
 	if h.manager.Busy() {
-		t.Fatal("masih ada proses setelah Shutdown")
+		t.Fatal("a process is still running after Shutdown")
 	}
 	if _, err := h.manager.Start(session.StartOptions{ProjectID: p.ID}); err == nil {
-		t.Fatal("terminal baru diterima setelah Shutdown")
+		t.Fatal("a new terminal was accepted after Shutdown")
 	}
 
 	h = openHarness(t, store)
 	all := h.manager.Projects()
-	if len(all) != 2 || len(all[0].Terminals) != 3 || all[1].Name != "tanpa-terminal" || h.manager.Busy() {
+	if len(all) != 2 || len(all[0].Terminals) != 3 || all[1].Name != "no-terminals" || h.manager.Busy() {
 		t.Fatalf("%+v", all)
 	}
 	if !reflect.DeepEqual(all[0].Layout, layout) {
-		t.Errorf("susunan berubah: %+v", all[0].Layout)
+		t.Errorf("layout changed: %+v", all[0].Layout)
 	}
 	for _, i := range all[0].Terminals {
-		if i.Status != session.Saved || i.Resumable != (i.Name == "lama") {
+		if i.Status != session.Saved || i.Resumable != (i.Name == "old") {
 			t.Errorf("%+v", i)
 		}
 		if _, err := h.manager.Attach(i.ID); err == nil {
-			t.Error("terminal tersimpan bisa disambungkan")
+			t.Error("a saved terminal can be attached")
 		}
 	}
-	h.deny("send", args{"name": "toko/lama", "text": "halo"})
-	h.want(`status: idle.*source=resume model=false`, "resume", args{"name": "toko/lama"})
-	h.deny("resume", args{"name": "toko/lama"})
-	h.want(`status: idle.*source=startup`, "resume", args{"name": "toko/kosong"})
+	h.deny("send", args{"name": "shop/old", "text": "hello"})
+	h.want(`status: idle.*source=resume model=false`, "resume", args{"name": "shop/old"})
+	h.deny("resume", args{"name": "shop/old"})
+	h.want(`status: idle.*source=startup`, "resume", args{"name": "shop/empty"})
 	if i, err := h.manager.Open(all[0].Terminals[2].ID); err != nil || i.Status != session.Running {
 		t.Fatal(i, err)
 	}
 }
 
-// Claude menghapus percakapan lama. Terminalnya harus tetap bisa dipakai lagi.
+// Claude deletes old conversations. The terminal must still be usable afterwards.
 func TestLostConversationStartsOver(t *testing.T) {
 	t.Parallel()
 	store := filepath.Join(t.TempDir(), "projects.json")
-	body := fmt.Sprintf(`{"projects":[{"name":"toko","path":%q,"terminals":[{"kind":"claude","name":"a","cwd":%[1]q,"permissionMode":"manual","conversation":"hilang"}]}]}`, t.TempDir())
+	body := fmt.Sprintf(`{"projects":[{"name":"shop","path":%q,"terminals":[{"kind":"claude","name":"a","cwd":%[1]q,"permissionMode":"manual","conversation":"gone"}]}]}`, t.TempDir())
 	if err := os.WriteFile(store, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h := openHarness(t, store)
-	h.want(`status: ended.*No conversation found`, "resume", args{"name": "toko/a"})
-	h.want(`status: idle.*source=startup`, "resume", args{"name": "toko/a"})
+	h.want(`status: ended.*No conversation found`, "resume", args{"name": "shop/a"})
+	h.want(`status: idle.*source=startup`, "resume", args{"name": "shop/a"})
 }
 
 func TestBrokenStoreIsKept(t *testing.T) {
 	t.Parallel()
 	store := filepath.Join(t.TempDir(), "projects.json")
-	if err := os.WriteFile(store, []byte("{rusak"), 0o600); err != nil {
+	if err := os.WriteFile(store, []byte("{corrupt"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h := openHarness(t, store)
 	if _, err := h.manager.CreateProject("a", t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(store + ".rusak"); string(b) != "{rusak" {
+	if b, err := os.ReadFile(store + ".corrupt"); string(b) != "{corrupt" {
 		t.Fatal(string(b), err)
 	}
 }
@@ -447,7 +471,7 @@ func TestChildSessionHasNoTools(t *testing.T) {
 	h := newHarness(t)
 	r, err := connect(t, h.client, true).ListTools(t.Context(), nil)
 	if err == nil && len(r.Tools) > 0 {
-		t.Fatalf("sesi anak mendapat %d tool", len(r.Tools))
+		t.Fatalf("the child session got %d tools", len(r.Tools))
 	}
 }
 
@@ -460,6 +484,6 @@ func TestSingleInstance(t *testing.T) {
 	}
 	defer l.Close()
 	if _, ok, err := control.Listen(path); ok || err != nil {
-		t.Fatalf("instance kedua: ok=%v err=%v", ok, err)
+		t.Fatalf("second instance: ok=%v err=%v", ok, err)
 	}
 }

@@ -6,19 +6,19 @@ vars:
 
 tasks:
   build:
-    summary: Membangun aplikasi untuk produksi
+    summary: Build the app for production
     deps: [frontend]
     cmds:
       - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s" -o {{.BIN}} .
 
   build:dev:
-    summary: Membangun aplikasi untuk mode pengembangan
+    summary: Build the app for development
     deps: [frontend]
     cmds:
       - go build -buildvcs=false -o {{.BIN}} .
 
   dev:
-    summary: Menjalankan aplikasi dengan hot reload
+    summary: Run the app with hot reload
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
@@ -49,7 +49,7 @@ tasks:
       - wails3 generate bindings -ts -i -clean=true
 
   test:
-    summary: Menjalankan semua pemeriksaan
+    summary: Run all checks
     deps: [test:go, test:frontend]
 
   test:go:

@@ -11,14 +11,14 @@ import (
 	"path/filepath"
 )
 
-// spec adalah setelan terminal yang disimpan supaya bisa dibuka lagi.
+// spec holds the terminal settings that are saved so it can be reopened.
 type spec struct {
 	Kind           Kind   `json:"kind"`
 	Name           string `json:"name"`
 	Cwd            string `json:"cwd"`
 	Model          string `json:"model,omitempty"`
 	PermissionMode string `json:"permissionMode,omitempty"`
-	// Conversation adalah ID percakapan Claude yang bisa dilanjutkan.
+	// Conversation is the ID of the Claude conversation that can be continued.
 	Conversation string `json:"conversation,omitempty"`
 }
 
@@ -33,7 +33,7 @@ type savedFile struct {
 	Projects []savedProject `json:"projects"`
 }
 
-// load membaca daftar project. Terminalnya berstatus Saved sampai dibuka lagi.
+// load reads the project list. Its terminals are Saved until they are reopened.
 func (m *Manager) load() error {
 	if m.cfg.Store == "" {
 		return nil
@@ -42,13 +42,13 @@ func (m *Manager) load() error {
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	} else if err != nil {
-		return fmt.Errorf("daftar project tidak terbaca: %w", err)
+		return fmt.Errorf("cannot read the project list: %w", err)
 	}
 	var file savedFile
 	if err := json.Unmarshal(body, &file); err != nil {
-		// Berkas rusak disisihkan, bukan ditimpa, supaya masih bisa diperbaiki.
-		log.Printf("daftar project rusak, disisihkan ke %s.rusak: %v", m.cfg.Store, err)
-		return os.Rename(m.cfg.Store, m.cfg.Store+".rusak")
+		// A corrupt file is set aside, not overwritten, so that it can still be repaired.
+		log.Printf("project list is corrupt, moved to %s.corrupt: %v", m.cfg.Store, err)
+		return os.Rename(m.cfg.Store, m.cfg.Store+".corrupt")
 	}
 	for _, sp := range file.Projects {
 		p := &project{id: rand.Text(), name: sp.Name, path: sp.Path, layout: sp.Layout}
@@ -63,7 +63,7 @@ func (m *Manager) load() error {
 	return nil
 }
 
-// save menulis daftar project bila isinya berubah.
+// save writes the project list if its contents changed.
 func (m *Manager) save() {
 	if m.cfg.Store == "" {
 		return
@@ -78,7 +78,7 @@ func (m *Manager) save() {
 		err = writeFile(m.cfg.Store, body)
 	}
 	if err != nil {
-		log.Printf("daftar project gagal disimpan: %v", err)
+		log.Printf("cannot save the project list: %v", err)
 		return
 	}
 	m.stored = body
@@ -100,7 +100,7 @@ func (m *Manager) snapshot() ([]byte, error) {
 	return json.MarshalIndent(file, "", "  ")
 }
 
-// writeFile mengganti berkas sekaligus, supaya tidak pernah tersimpan setengah jadi.
+// writeFile replaces the file atomically, so that it is never left half-written.
 func writeFile(path string, body []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {

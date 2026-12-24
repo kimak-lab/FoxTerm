@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Status sesi dihitung dari event hook Claude Code, bukan ditebak dari teks layar.
+// Status of a session is derived from Claude Code hook events, not guessed from the screen text.
 type Status string
 
 const (
@@ -15,19 +15,19 @@ const (
 	Question   Status = "question"
 	Permission Status = "permission"
 	Ended      Status = "ended"
-	// Running adalah shell yang terbuka. Shell tidak punya hook, jadi kesibukannya tidak diketahui.
+	// Running is an open shell. Shells have no hooks, so whether one is busy is unknown.
 	Running Status = "running"
-	// Saved adalah terminal dari pemakaian sebelumnya yang belum dibuka lagi.
+	// Saved is a terminal from an earlier run that has not been reopened yet.
 	Saved Status = "saved"
 )
 
-// Event adalah ringkasan satu hook Claude Code.
+// Event is a summary of one Claude Code hook.
 type Event struct {
 	Name      string `json:"name"`
 	SessionID string `json:"sessionId,omitempty"`
 	Source    string `json:"source,omitempty"`
 	Tool      string `json:"tool,omitempty"`
-	// Key adalah hash nama tool dan input, untuk mencocokkan PermissionRequest dengan PostToolUse.
+	// Key is a hash of the tool name and input, used to match PermissionRequest with PostToolUse.
 	Key          string `json:"key,omitempty"`
 	Detail       string `json:"detail,omitempty"`
 	Agent        string `json:"agent,omitempty"`
@@ -43,14 +43,14 @@ type pending struct {
 type state struct {
 	phase   Status
 	pending []pending
-	// notice adalah dialog yang hanya diketahui dari Notification, misalnya izin jaringan sandbox.
+	// notice is a dialog known only from a Notification, such as sandbox network permission.
 	notice      string
 	sessionID   string
 	lastMessage string
 	err         string
 	events      int
-	// conversation adalah ID percakapan yang sudah berisi prompt. Tanpa prompt, Claude tidak
-	// menyimpan apa pun dan --resume akan gagal.
+	// conversation is the ID of a conversation that already has a prompt. Without one, Claude
+	// saves nothing and --resume would fail.
 	conversation string
 }
 
@@ -70,7 +70,7 @@ const (
 func (s *state) endTurn(phase Status) {
 	s.phase = phase
 	s.notice = ""
-	// Izin milik subagent latar tetap terbuka walau giliran utama selesai.
+	// Permissions of background subagents stay open even after the main turn ends.
 	s.pending = slices.DeleteFunc(s.pending, func(p pending) bool { return p.agent == "" })
 }
 
@@ -91,7 +91,7 @@ func (s *state) apply(e Event) {
 		default:
 			s.conversation = ""
 		}
-		// Compact bisa terjadi di tengah giliran, jadi tidak mengubah status.
+		// Compaction can happen mid-turn, so it does not change the status.
 		if e.Source != "compact" {
 			s.endTurn(Idle)
 			s.pending = nil
@@ -104,7 +104,7 @@ func (s *state) apply(e Event) {
 		s.pending = append(s.pending, pending{e.Tool, e.Key, e.Detail, e.Agent})
 	case "PostToolUse", "PostToolUseFailure":
 		i := slices.IndexFunc(s.pending, func(p pending) bool {
-			// Input kedua tool ini berubah setelah dijawab, jadi dicocokkan lewat nama saja.
+			// The input of these two tools changes once answered, so they are matched by name only.
 			if p.tool == toolQuestion || p.tool == toolPlan {
 				return p.tool == e.Tool
 			}
@@ -153,7 +153,7 @@ func (s *state) status() Status {
 	return s.phase
 }
 
-// waiting menjelaskan apa yang sedang menunggu jawaban pengguna.
+// waiting describes what is waiting for the user's answer.
 func (s *state) waiting() []string {
 	out := []string{}
 	for _, p := range s.pending {

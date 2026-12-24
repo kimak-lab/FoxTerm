@@ -22,7 +22,7 @@
 
 <Sidebar.Root>
 	<Sidebar.Header class="h-11 flex-row items-center border-b px-3">
-		<h1 class="text-sm font-medium">Project</h1>
+		<h1 class="text-sm font-medium">Projects</h1>
 	</Sidebar.Header>
 	<Sidebar.Content>
 		<Sidebar.Group>
@@ -34,15 +34,15 @@
 								<FolderIcon />
 								<span class="truncate">{p.name}</span>
 								{#if waiting(p)}
-									<span class="ml-auto shrink-0 text-xs text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} menunggu</span>
+									<span class="ml-auto shrink-0 text-xs text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
 								{/if}
 							</Sidebar.MenuButton>
-							<Sidebar.MenuAction class="right-7" aria-label="Terminal baru di {p.name}" title="Terminal baru" onclick={() => onnewterminal(p)}>
+							<Sidebar.MenuAction class="right-7" aria-label="New terminal in {p.name}" title="New terminal" onclick={() => onnewterminal(p)}>
 								<PlusIcon />
 							</Sidebar.MenuAction>
 							<Collapsible.Trigger>
 								{#snippet child({ props })}
-									<Sidebar.MenuAction {...props} aria-label="Lipat {p.name}">
+									<Sidebar.MenuAction {...props} aria-label="Toggle {p.name}">
 										<ChevronIcon class="transition-transform group-data-[state=open]/collapsible:rotate-90" />
 									</Sidebar.MenuAction>
 								{/snippet}
@@ -65,7 +65,7 @@
 											</Sidebar.MenuSubButton>
 										</Sidebar.MenuSubItem>
 									{:else}
-										<li class="text-muted-foreground px-2 py-1 text-xs">Belum ada terminal</li>
+										<li class="text-muted-foreground px-2 py-1 text-xs">No terminals yet</li>
 									{/each}
 								</Sidebar.MenuSub>
 							</Collapsible.Content>
@@ -76,6 +76,6 @@
 		</Sidebar.Group>
 	</Sidebar.Content>
 	<Sidebar.Footer>
-		<Sidebar.MenuButton variant="outline" onclick={onnewproject}><PlusIcon /> Project baru</Sidebar.MenuButton>
+		<Sidebar.MenuButton variant="outline" onclick={onnewproject}><PlusIcon /> New project</Sidebar.MenuButton>
 	</Sidebar.Footer>
 </Sidebar.Root>

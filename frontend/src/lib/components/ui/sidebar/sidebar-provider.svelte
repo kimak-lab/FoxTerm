@@ -23,7 +23,7 @@
 		onOpenChange?: (open: boolean) => void;
 	} = $props();
 
-	// Tanpa pintasan Ctrl+B bawaan, karena dipakai program di dalam terminal.
+	// Without the default Ctrl+B shortcut, because programs in the terminal use it.
 	setSidebar({
 		open: () => open,
 		setOpen: (value: boolean) => {

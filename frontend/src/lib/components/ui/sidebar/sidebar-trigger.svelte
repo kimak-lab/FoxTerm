@@ -32,5 +32,5 @@
 	{...restProps}
 >
 	<PanelLeftIcon class="cn-rtl-flip" />
-	<span class="sr-only">Tampilkan atau sembunyikan daftar project</span>
+	<span class="sr-only">Show or hide the project list</span>
 </Button>

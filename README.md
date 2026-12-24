@@ -1,75 +1,76 @@
 # ai-cli-interactive
 
-Aplikasi desktop untuk menjalankan sesi Claude Code interaktif dan shell, dikelompokkan per project, sekaligus server MCP supaya agent lain bisa mengendalikan sesi Claude-nya. Dibuat dengan Wails v3 dan SvelteKit.
+A desktop app for running interactive Claude Code sessions and shells, grouped by project. It is also an MCP server that lets other agents control its Claude sessions. Built with Wails v3 and SvelteKit.
 
-## Pemasangan
+## Installation
 
-Butuh Linux dengan GTK 4 dan WebKitGTK 6.0, Go 1.27+, Node.js, `wails3`, dan `claude`.
+Requires Linux with GTK 4 and WebKitGTK 6.0, Go 1.27+, Node.js, `wails3`, and `claude`.
 
 ```bash
 wails3 build
 claude mcp add -s user ai-cli-interactive -- "$PWD/bin/ai-cli-interactive" mcp
 ```
 
-## Pemakaian
+## Usage
 
-Jalankan `./bin/ai-cli-interactive`, atau biarkan tool `start` membukanya.
+Run `./bin/ai-cli-interactive`, or let the `start` tool open it.
 
-- Satu project adalah satu folder, berapa pun repo di dalamnya. Setiap project bisa berisi banyak terminal: Claude Code atau shell.
-- Project dan terminal tersimpan saat aplikasi keluar. Terminal yang tersimpan baru dijalankan saat diklik: Claude melanjutkan percakapan terakhirnya, shell mulai dari awal di folder yang sama.
-- Semua terminal satu project tampil bersama dalam grid dua kolom. Seret judulnya untuk memindahkan: ke sisi kiri atau kanan terminal lain untuk berdampingan, ke tepi atas atau bawahnya untuk baris sendiri. Tarik batas di antaranya untuk mengubah ukuran, klik dua kali judulnya untuk memperbesar. Susunannya ikut tersimpan.
-- Menghapus project menutup terminalnya, tanpa menyentuh foldernya.
-- Menutup jendela saat masih ada terminal yang berjalan hanya menyembunyikannya. Jalankan aplikasi lagi atau pakai ikon tray untuk memunculkannya.
-- "Hentikan semua terminal dan keluar" di menu tray menghentikan semua proses.
-- Di terminal: `Ctrl+Shift+C` menyalin, `Ctrl+Shift+V` menempel, `Shift+Enter` membuat baris baru di Claude Code.
+- A project is one folder, no matter how many repos are inside it. Each project can hold many terminals: Claude Code or shells.
+- Projects and terminals are saved when the app quits. A saved terminal only starts when you click it: Claude continues its last conversation, a shell starts fresh in the same folder.
+- All terminals of a project are shown together in a two-column grid. Drag a terminal by its title to move it: to the left or right side of another terminal to place them side by side, or to its top or bottom edge for a row of its own. Drag the dividers to resize, and double-click a title to maximize. The layout is saved too.
+- Removing a project closes its terminals without touching its folder.
+- Closing the window while terminals are still running only hides it. Run the app again or use the tray icon to bring it back.
+- "Stop all terminals and quit" in the tray menu stops all processes.
+- In a terminal: `Ctrl+Shift+C` copies, `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code.
 
-## Tool MCP
+## MCP tools
 
-| Tool | Fungsi |
+| Tool | Purpose |
 |---|---|
-| `start` | Membuka sesi di `cwd`, dengan `model` dan `permission_mode` (`manual`, `plan`, `acceptEdits`) |
-| `resume` | Membuka lagi sesi `saved` atau `ended` dan melanjutkan percakapannya |
-| `send` | Mengetik prompt atau slash command lalu Enter, hanya saat `idle` |
-| `key` | Menekan tombol, misalnya `Down`, `Enter`, `Escape` |
-| `wait` | Menunggu sesi selesai atau butuh sesuatu, lalu mengembalikan jawaban terakhir |
-| `screen` | Membaca layar dan scrollback |
-| `list`, `stop` | Melihat dan menutup sesi |
+| `start` | Opens a session in `cwd`, with a `model` and `permission_mode` (`manual`, `plan`, `acceptEdits`) |
+| `resume` | Reopens a `saved` or `ended` session and continues its conversation |
+| `send` | Types a prompt or slash command, then presses Enter; only while `idle` |
+| `key` | Presses keys, such as `Down`, `Enter`, `Escape` |
+| `wait` | Waits until the session finishes or needs something, then returns the last answer |
+| `screen` | Reads the screen and scrollback |
+| `list`, `stop` | List and close sessions |
 
-Sesi disebut dengan nama lengkap `project/terminal`, misalnya `toko-online/api`. `start` cukup memakai nama terminal: sesinya masuk ke project terdekat yang memuat `cwd`, atau ke project baru bila belum ada.
+Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none.
 
-Status dihitung dari hook Claude Code yang dipasang per sesi lewat `--settings`, bukan dari teks layar: `starting`, `idle`, `working`, `question`, `permission`, `ended`, ditambah `saved` untuk sesi yang belum dibuka lagi. Hook dan setelan Anda sendiri tetap berlaku.
+The status is derived from Claude Code hooks installed per session through `--settings`, not from the screen text: `starting`, `idle`, `working`, `question`, `permission`, `ended`, plus `saved` for sessions that have not been reopened yet. Your own hooks and settings still apply.
 
-## Batasan
+## Limitations
 
-- Dialog izin, persetujuan rencana, dan kepercayaan folder hanya bisa dijawab di jendela aplikasi. Semua input MCP ditolak selama dialog itu terbuka.
-- Setelah izin disetujui, status tetap `permission` sampai tool selesai berjalan.
-- Shell tidak terlihat dari MCP, karena mengetik di shell akan melewati dialog izin.
-- Awalan `!`, Shift+Tab, dan perintah seperti `/permissions` atau `/config` ditolak dari MCP karena bisa melewati atau mengubah izin.
-- Pagar ini mencegah kecelakaan, bukan batas keamanan. Proses lain milik pengguna yang sama tetap bisa mencari jalan lain.
-- Di dalam sesi, server MCP ini tidak menawarkan tool, supaya sesi tidak beranak tanpa henti.
+- Permission, plan approval, and folder trust dialogs can only be answered in the app window. All MCP input is rejected while such a dialog is open.
+- After a permission is granted, the status stays `permission` until the tool finishes running.
+- The `auto` permission mode, which leaves approvals to Claude Code's classifier, can only be chosen in the app window. An `auto` session created by the user can still be used and resumed over MCP.
+- Shells are not visible over MCP, because typing in a shell would bypass permission dialogs.
+- The `!` prefix, Shift+Tab, and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions.
+- These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
+- Inside a session, this MCP server offers no tools, so that sessions cannot spawn sessions endlessly.
 
-## Struktur
+## Structure
 
-| Lokasi | Isi |
+| Location | Contents |
 |---|---|
-| `main.go`, `app.go`, `service.go` | Subcommand, jendela Wails, dan API untuk UI |
-| `internal/session` | Project, penyimpanan, PTY, emulator terminal, status, dan pagar input |
-| `internal/control` | Unix socket antara aplikasi, `mcp`, dan `hook` |
-| `internal/mcpserver` | Tool MCP |
-| `frontend` | UI SvelteKit (SPA) dengan xterm.js dan [shadcn-svelte](https://shadcn-svelte.com). Komponennya di `src/lib/components/ui`, ditambah dengan `npx shadcn-svelte@latest add <nama>` |
+| `main.go`, `app.go`, `service.go` | Subcommands, the Wails window, and the API for the UI |
+| `internal/session` | Projects, storage, PTY, terminal emulator, status, and input guards |
+| `internal/control` | Unix socket between the app, `mcp`, and `hook` |
+| `internal/mcpserver` | MCP tools |
+| `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
 
-Socket dan log berada di `$XDG_RUNTIME_DIR/ai-cli-interactive/`. Daftar project berada di `~/.config/ai-cli-interactive/projects.json`.
+The socket and log are in `$XDG_RUNTIME_DIR/ai-cli-interactive/`. The project list is in `~/.config/ai-cli-interactive/projects.json`.
 
-| Variabel | Fungsi |
+| Variable | Purpose |
 |---|---|
-| `CLAUDE_BIN` | Path `claude` lain |
-| `AI_CLI_INTERACTIVE_SOCKET` | Nama folder socket dan daftar project, untuk menjalankan instance terpisah |
+| `CLAUDE_BIN` | Path to a different `claude` |
+| `AI_CLI_INTERACTIVE_SOCKET` | Name of the folder for the socket and project list, for running a separate instance |
 
-## Pengembangan
+## Development
 
 ```bash
 wails3 task dev    # hot reload
-wails3 task test   # vet, test Go, serta pemeriksaan tipe dan test frontend
+wails3 task test   # vet, Go tests, and the frontend type check and tests
 ```
 
-Test memakai Claude tiruan, jadi tidak memakai kuota.
+The tests use a fake Claude, so they do not use any quota.
