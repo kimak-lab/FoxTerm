@@ -109,7 +109,7 @@ MCP servers that are already running keep using the old version until Claude Cod
 
 GitHub Actions builds and tests every pull request and every push to `main`. The binaries are attached to the workflow run for 14 days.
 
-To publish a release, push a tag, then approve the `release` job in GitHub Actions:
+To publish a release, push a tag, then approve the `release` job in GitHub Actions. The tag is the only source of the version, so there is no version to change in the code:
 
 ```bash
 git tag v0.2.0

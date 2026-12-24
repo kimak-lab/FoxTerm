@@ -5,7 +5,6 @@ info:
   productName: "AI CLI Interactive"
   productIdentifier: "io.github.ai-cli-interactive"
   description: "Interactive Claude Code sessions"
-  version: "0.2.0"
 
 dev_mode:
   root_path: .
