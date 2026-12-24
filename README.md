@@ -74,3 +74,21 @@ wails3 task test   # vet, Go tests, and the frontend type check and tests
 ```
 
 The tests use a fake Claude, so they do not use any quota.
+
+## Releases
+
+GitHub Actions builds and tests every pull request and every push to `main`. The binaries are attached to the workflow run for 14 days.
+
+To publish a release, push a tag, then approve the `release` job in GitHub Actions:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+Releases are signed with the `RELEASE_KEY` secret of the `release` environment. To verify a download, put `SHA256SUMS` and `SHA256SUMS.sig` next to it and use [`build/release.pub`](build/release.pub):
+
+```bash
+openssl pkeyutl -verify -rawin -pubin -inkey release.pub -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum -c --ignore-missing SHA256SUMS
+```
