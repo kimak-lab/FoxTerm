@@ -1,5 +1,5 @@
-import { SettingsService } from '../../bindings/ai-cli-interactive';
-import { Kind } from '../../bindings/ai-cli-interactive/internal/session';
+import { SettingsService } from '../../bindings/foxterm';
+import { Kind } from '../../bindings/foxterm/internal/session';
 import { errorText } from '#lib/projects.svelte.ts';
 
 export interface Option {

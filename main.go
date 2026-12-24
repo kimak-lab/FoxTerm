@@ -1,4 +1,4 @@
-// Command ai-cli-interactive is a desktop app for interactive AI CLI sessions,
+// Command foxterm is a desktop app for interactive AI CLI sessions,
 // and the MCP server that controls them.
 package main
 
@@ -17,9 +17,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"ai-cli-interactive/internal/control"
-	"ai-cli-interactive/internal/mcpserver"
-	"ai-cli-interactive/internal/session"
+	"foxterm/internal/control"
+	"foxterm/internal/mcpserver"
+	"foxterm/internal/session"
 )
 
 // version is set by release builds. A development build never updates itself.
@@ -38,7 +38,7 @@ var releaseKey []byte
 
 func main() {
 	log.SetFlags(0)
-	log.SetPrefix("ai-cli-interactive: ")
+	log.SetPrefix("foxterm: ")
 	args := os.Args[1:]
 	var err error
 	switch {
@@ -51,7 +51,7 @@ func main() {
 	case len(args) == 3 && args[0] == "hook":
 		err = runHook(args[1], args[2])
 	default:
-		err = errors.New("usage: ai-cli-interactive [mcp]")
+		err = errors.New("usage: foxterm [mcp]")
 	}
 	if err != nil {
 		log.Fatal(err)

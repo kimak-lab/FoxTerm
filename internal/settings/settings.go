@@ -13,7 +13,7 @@ import (
 	"regexp"
 	"slices"
 
-	"ai-cli-interactive/internal/session"
+	"foxterm/internal/session"
 )
 
 // Theme is the color scheme of the app.

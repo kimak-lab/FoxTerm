@@ -1,4 +1,4 @@
-module ai-cli-interactive
+module foxterm
 
 go 1.27
 

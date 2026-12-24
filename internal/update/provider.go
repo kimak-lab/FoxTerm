@@ -85,7 +85,7 @@ func (p *Provider) Check(ctx context.Context, req updater.CheckRequest) (*update
 		return nil, err
 	}
 	// The signed name contains the version, so an old release cannot pose as a new one.
-	name := fmt.Sprintf("ai-cli-interactive-v%s-%s-%s.tar.gz", r.Version, req.Platform, req.Arch)
+	name := fmt.Sprintf("foxterm-v%s-%s-%s.tar.gz", r.Version, req.Platform, req.Arch)
 	if r.Artifact.Filename != name {
 		return nil, fmt.Errorf("release %s offers %q instead of %q", r.Version, r.Artifact.Filename, name)
 	}

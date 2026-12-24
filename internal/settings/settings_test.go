@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"ai-cli-interactive/internal/session"
+	"foxterm/internal/session"
 )
 
 func load(t *testing.T, body string) (Settings, string, error) {

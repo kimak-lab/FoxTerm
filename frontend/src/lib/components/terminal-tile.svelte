@@ -5,7 +5,7 @@
 	import MinimizeIcon from '@lucide/svelte/icons/minimize-2';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { SessionService } from '../../../bindings/ai-cli-interactive';
+	import { SessionService } from '../../../bindings/foxterm';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Side } from '#lib/layout.ts';

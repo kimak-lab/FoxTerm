@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Installs or updates ai-cli-interactive from GitHub Releases, for the current user only.
+# Installs or updates foxterm from GitHub Releases, for the current user only.
 #
-#   curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.sh | bash
 #
 # Options, as environment variables:
 #   VERSION      release to install, such as v1.2.3 (default: the latest)
 #   INSTALL_DIR  where to put the binary (default: ~/.local/bin)
 set -euo pipefail
 
-releases="https://github.com/kimak-lab/ai-cli-interactive/releases"
+releases="https://github.com/kimak-lab/FoxTerm/releases"
 # Same key as build/release.pub. scripts/sign-release.sh checks that.
 release_key="-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAk5CXThckHOueSkxazuZ9XevgeZOX40iBFTYkiLLh2IQ=
@@ -35,18 +35,18 @@ add_to_menu() {
   # Escaped as the desktop entry specification requires.
   command="$(printf '%s' "$bin" | sed -e 's/["`$\\]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')"
   # The file must be named after ProgramName in app.go, so that the window gets this icon.
-  install -D -m 644 "$icon" "$data/icons/hicolor/scalable/apps/ai-cli-interactive.svg" &&
+  install -D -m 644 "$icon" "$data/icons/hicolor/scalable/apps/foxterm.svg" &&
     mkdir -p "$data/applications" &&
-    cat >"$data/applications/ai-cli-interactive.desktop" <<EOF &&
+    cat >"$data/applications/foxterm.desktop" <<EOF &&
 [Desktop Entry]
 Type=Application
-Name=AI CLI Interactive
+Name=FoxTerm
 Comment=Interactive Claude Code sessions
 Exec="$command"
-Icon=ai-cli-interactive
+Icon=foxterm
 Terminal=false
 Categories=Development;
-StartupWMClass=ai-cli-interactive
+StartupWMClass=foxterm
 EOF
     # Makes the desktop notice the new icon, even if it has an icon cache.
     touch "$data/icons/hicolor"
@@ -82,10 +82,10 @@ main() {
   # Not local: the trap runs after main has returned.
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
-  name="ai-cli-interactive-$tag-linux-$arch.tar.gz"
-  icon="ai-cli-interactive-$tag.svg"
+  name="foxterm-$tag-linux-$arch.tar.gz"
+  icon="foxterm-$tag.svg"
   base="$releases/download/$tag"
-  echo "Downloading ai-cli-interactive $tag for linux-$arch..."
+  echo "Downloading foxterm $tag for linux-$arch..."
   for file in SHA256SUMS SHA256SUMS.sig "$name" "$icon"; do
     fetch -o "$tmp/$file" "$base/$file" || fail "cannot download $base/$file"
   done
@@ -98,15 +98,15 @@ main() {
   verify "$icon"
 
   mkdir "$tmp/new"
-  tar -xzf "$tmp/$name" -C "$tmp/new" ai-cli-interactive
+  tar -xzf "$tmp/$name" -C "$tmp/new" foxterm
   # A rename also works while the old version is running.
-  install -m 755 "$tmp/new/ai-cli-interactive" "$dir/.ai-cli-interactive.new"
-  mv -f "$dir/.ai-cli-interactive.new" "$dir/ai-cli-interactive"
-  echo "Installed $dir/ai-cli-interactive"
-  add_to_menu "$dir/ai-cli-interactive" "$tmp/$icon" ||
+  install -m 755 "$tmp/new/foxterm" "$dir/.foxterm.new"
+  mv -f "$dir/.foxterm.new" "$dir/foxterm"
+  echo "Installed $dir/foxterm"
+  add_to_menu "$dir/foxterm" "$tmp/$icon" ||
     echo "Could not add the app to the application menu. You can still run it from a terminal."
 
-  missing="$(ldd "$dir/ai-cli-interactive" 2>/dev/null | awk '/not found/ { print "  " $1 }' || true)"
+  missing="$(ldd "$dir/foxterm" 2>/dev/null | awk '/not found/ { print "  " $1 }' || true)"
   if [[ -n "$missing" ]]; then
     printf '\nThese libraries are missing:\n%s\n' "$missing"
     echo "Install GTK 4 and WebKitGTK 6.0. On Debian or Ubuntu: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4"
@@ -114,7 +114,7 @@ main() {
   if [[ ":$PATH:" != *":$dir:"* ]]; then
     printf '\n%s is not in your PATH. Add it, or run the app by its full path.\n' "$dir"
   fi
-  printf '\nTo let Claude Code control the app, run:\n  claude mcp add -s user ai-cli-interactive -- "%s/ai-cli-interactive" mcp\n' "$dir"
+  printf '\nTo let Claude Code control the app, run:\n  claude mcp add -s user foxterm -- "%s/foxterm" mcp\n' "$dir"
 }
 
 main

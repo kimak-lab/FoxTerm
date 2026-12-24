@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  BIN: bin/ai-cli-interactive
+  BIN: bin/foxterm
   # Set by release builds, without the "v". Other builds never update themselves.
   VERSION: '{{.VERSION | default "dev"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'

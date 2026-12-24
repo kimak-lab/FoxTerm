@@ -72,7 +72,7 @@ var claudeModels = modelQuery{
 var codexModels = modelQuery{
 	args: []string{"app-server"},
 	send: []string{
-		`{"id":0,"method":"initialize","params":{"clientInfo":{"name":"ai-cli-interactive","title":"AI CLI Interactive","version":"1"}}}`,
+		`{"id":0,"method":"initialize","params":{"clientInfo":{"name":"foxterm","title":"FoxTerm","version":"1"}}}`,
 		`{"method":"initialized"}`,
 		`{"id":1,"method":"model/list","params":{"limit":200}}`,
 	},

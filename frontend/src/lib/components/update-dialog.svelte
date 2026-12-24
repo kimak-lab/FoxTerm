@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Browser, Events, Updater } from '@wailsio/runtime';
-	import { UpdateService, type Update } from '../../../bindings/ai-cli-interactive';
+	import { UpdateService, type Update } from '../../../bindings/foxterm';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import { errorText, projects, Status } from '#lib/projects.svelte.ts';
 

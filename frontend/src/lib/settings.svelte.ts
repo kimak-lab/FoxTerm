@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime';
-import { SettingsService, type SettingsState } from '../../bindings/ai-cli-interactive';
-import type { Settings as Values } from '../../bindings/ai-cli-interactive/internal/settings';
+import { SettingsService, type SettingsState } from '../../bindings/foxterm';
+import type { Settings as Values } from '../../bindings/foxterm/internal/settings';
 
 class Settings {
 	// Set by load, before the first component is created.

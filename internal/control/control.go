@@ -15,11 +15,11 @@ import (
 	"syscall"
 	"time"
 
-	"ai-cli-interactive/internal/session"
+	"foxterm/internal/session"
 )
 
 // ErrNotRunning means the app is not running.
-var ErrNotRunning = errors.New("The AI CLI Interactive app is not running.")
+var ErrNotRunning = errors.New("The FoxTerm app is not running.")
 
 // errOldApp means the running app does not know the requested operation.
 var errOldApp = errors.New("The running app is an older version without support for this. Ask the user to update or restart it.")
@@ -34,7 +34,7 @@ func StorePath() (string, error) {
 }
 
 func instance() string {
-	return cmp.Or(os.Getenv("AI_CLI_INTERACTIVE_SOCKET"), "ai-cli-interactive")
+	return cmp.Or(os.Getenv("FOXTERM_SOCKET"), "foxterm")
 }
 
 // SocketPath returns the location of the socket, in a folder only its owner can open.

@@ -9,11 +9,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 
-	"ai-cli-interactive/internal/update"
+	"foxterm/internal/update"
 )
 
 const (
-	repository    = "kimak-lab/ai-cli-interactive"
+	repository    = "kimak-lab/FoxTerm"
 	checkInterval = 6 * time.Hour
 )
 

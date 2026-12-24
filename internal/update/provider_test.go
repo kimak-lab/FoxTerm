@@ -32,7 +32,7 @@ func TestCheck(t *testing.T) {
 	_, otherKey, _ := ed25519.GenerateKey(nil)
 	archive := []byte("archive")
 	digest := sha256.Sum256(archive)
-	const asset = "ai-cli-interactive-v1.1.0-linux-amd64.tar.gz"
+	const asset = "foxterm-v1.1.0-linux-amd64.tar.gz"
 	sign := func(r *release, key ed25519.PrivateKey, sums string) {
 		r.files["SHA256SUMS"] = []byte(sums)
 		r.files["SHA256SUMS.sig"] = ed25519.Sign(key, []byte(sums))
@@ -59,7 +59,7 @@ func TestCheck(t *testing.T) {
 		{name: "archive not listed", change: func(r *release) { sign(r, key, sums("other.tar.gz")) }, err: "not in SHA256SUMS"},
 		{name: "short checksum", change: func(r *release) { sign(r, key, "abcd  "+asset+"\n") }, err: "checksum"},
 		{name: "old archive as new release", change: func(r *release) {
-			r.asset = "ai-cli-interactive-v1.0.0-linux-amd64.tar.gz"
+			r.asset = "foxterm-v1.0.0-linux-amd64.tar.gz"
 			sign(r, key, sums(r.asset))
 		}, err: "instead of"},
 		{name: "other architecture", change: func(r *release) { r.asset = strings.Replace(asset, "amd64", "arm64", 1) }, err: "no asset"},

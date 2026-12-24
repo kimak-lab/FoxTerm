@@ -1,5 +1,5 @@
 import { Events } from '@wailsio/runtime';
-import { UpdateService, type Update } from '../../bindings/ai-cli-interactive';
+import { UpdateService, type Update } from '../../bindings/foxterm';
 
 class Updates {
 	/** The newer version that can be installed. */

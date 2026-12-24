@@ -4,8 +4,8 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type ITerminalOptions, type ITheme } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { untrack } from 'svelte';
-import { SessionService } from '../../bindings/ai-cli-interactive';
-import { Kind } from '../../bindings/ai-cli-interactive/internal/session';
+import { SessionService } from '../../bindings/foxterm';
+import { Kind } from '../../bindings/foxterm/internal/session';
 import { settings } from '#lib/settings.svelte.ts';
 
 interface Output {

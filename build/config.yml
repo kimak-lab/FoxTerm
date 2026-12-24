@@ -2,8 +2,8 @@
 version: '3'
 
 info:
-  productName: "AI CLI Interactive"
-  productIdentifier: "io.github.ai-cli-interactive"
+  productName: "FoxTerm"
+  productIdentifier: "io.github.foxterm"
   description: "Interactive Claude Code sessions"
 
 dev_mode:
@@ -20,6 +20,6 @@ dev_mode:
       type: blocking
     - cmd: wails3 task dev:frontend
       type: background
-    - cmd: ./bin/ai-cli-interactive
+    - cmd: ./bin/foxterm
       type: primary
       exit_policy: shutdown

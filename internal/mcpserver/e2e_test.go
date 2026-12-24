@@ -19,8 +19,8 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"ai-cli-interactive/internal/control"
-	"ai-cli-interactive/internal/session"
+	"foxterm/internal/control"
+	"foxterm/internal/session"
 )
 
 // This test binary also acts as the hook and as a fake Claude and Codex, so that no

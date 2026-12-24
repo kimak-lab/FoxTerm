@@ -9,12 +9,12 @@ import (
 )
 
 // ChildMarker marks processes that run inside a session.
-const ChildMarker = "AI_CLI_INTERACTIVE_CHILD"
+const ChildMarker = "FOXTERM_CHILD"
 
 // These tell the Codex hook where to report. Its command must be the same for every session.
 const (
-	HookSocketEnv = "AI_CLI_INTERACTIVE_HOOK_SOCKET"
-	HookIDEnv     = "AI_CLI_INTERACTIVE_HOOK_ID"
+	HookSocketEnv = "FOXTERM_HOOK_SOCKET"
+	HookIDEnv     = "FOXTERM_HOOK_ID"
 )
 
 // dropEnv lists the identity of the parent AI session and the launching terminal. If it

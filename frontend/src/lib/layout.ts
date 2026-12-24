@@ -1,4 +1,4 @@
-import type { Row as SavedRow, Tile } from '../../bindings/ai-cli-interactive/internal/session';
+import type { Row as SavedRow, Tile } from '../../bindings/foxterm/internal/session';
 
 /** One grid row, holding one or two terminals. Sizes are percentages. */
 export interface Row extends SavedRow {

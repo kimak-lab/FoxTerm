@@ -5,7 +5,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"ai-cli-interactive/internal/session"
+	"foxterm/internal/session"
 )
 
 // SessionService is the API used by the UI.

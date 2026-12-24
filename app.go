@@ -15,11 +15,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 
-	"ai-cli-interactive/internal/control"
-	"ai-cli-interactive/internal/session"
+	"foxterm/internal/control"
+	"foxterm/internal/session"
 )
 
-const title = "AI CLI Interactive"
+const title = "FoxTerm"
 
 func runApp() error {
 	// During an update this process may be the helper that replaces the binary. It must get
@@ -81,7 +81,7 @@ func runApp() error {
 		},
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		OnShutdown: manager.Shutdown,
-		Linux:      application.LinuxOptions{ProgramName: "ai-cli-interactive"},
+		Linux:      application.LinuxOptions{ProgramName: "foxterm"},
 	})
 	if version != devVersion {
 		if err := updates.setup(app); err != nil {

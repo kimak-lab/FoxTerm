@@ -4,8 +4,8 @@
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import SunIcon from '@lucide/svelte/icons/sun';
-	import { SettingsService, UpdateService } from '../../../bindings/ai-cli-interactive';
-	import { Theme, type Settings } from '../../../bindings/ai-cli-interactive/internal/settings';
+	import { SettingsService, UpdateService } from '../../../bindings/foxterm';
+	import { Theme, type Settings } from '../../../bindings/foxterm/internal/settings';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';

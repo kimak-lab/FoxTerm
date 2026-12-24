@@ -21,11 +21,11 @@ trap 'rm -rf "$tmp"' EXIT
 printf '%s\n' "$RELEASE_KEY" >"$tmp/key.pem"
 
 cd "$dir"
-for file in ai-cli-interactive-linux-*.tar.gz; do
-  mv -- "$file" "ai-cli-interactive-$tag-${file#ai-cli-interactive-}"
+for file in foxterm-linux-*.tar.gz; do
+  mv -- "$file" "foxterm-$tag-${file#foxterm-}"
 done
 # Not in the archives: the updater only accepts archives with a single file.
-install -m 644 "$root/build/logo.svg" "ai-cli-interactive-$tag.svg"
+install -m 644 "$root/build/logo.svg" "foxterm-$tag.svg"
 sha256sum -- *.tar.gz *.svg >"$tmp/SHA256SUMS"
 openssl pkeyutl -sign -rawin -inkey "$tmp/key.pem" -in "$tmp/SHA256SUMS" -out "$tmp/SHA256SUMS.sig"
 # Fails if RELEASE_KEY does not belong to build/release.pub.

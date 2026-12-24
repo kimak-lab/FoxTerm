@@ -96,11 +96,11 @@ jobs:
         run: wails3 task test
 
       - name: Package
-        run: tar -czf "ai-cli-interactive-linux-${{ matrix.arch }}.tar.gz" -C bin ai-cli-interactive
+        run: tar -czf "foxterm-linux-${{ matrix.arch }}.tar.gz" -C bin foxterm
       - uses: actions/upload-artifact@v7
         with:
-          name: ai-cli-interactive-linux-${{ matrix.arch }}
-          path: ai-cli-interactive-linux-${{ matrix.arch }}.tar.gz
+          name: foxterm-linux-${{ matrix.arch }}
+          path: foxterm-linux-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
           retention-days: 14
 

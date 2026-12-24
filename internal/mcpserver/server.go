@@ -11,11 +11,11 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"ai-cli-interactive/internal/control"
-	"ai-cli-interactive/internal/session"
+	"foxterm/internal/control"
+	"foxterm/internal/session"
 )
 
-const instructions = "Controls interactive Claude Code and Codex sessions shown in the AI CLI Interactive desktop app. " +
+const instructions = "Controls interactive Claude Code and Codex sessions shown in the FoxTerm desktop app. " +
 	"Every session belongs to a project, which is one folder. After start, refer to a session by its full name, project/terminal. " +
 	"Flow: start, send, wait, then stop when done. " +
 	"Permission and folder trust dialogs may only be answered by the user in the app window: ask the user to open it, " +
@@ -62,7 +62,7 @@ type waitArgs struct {
 // New creates the MCP server. launch opens the app if it is not running. If child is true,
 // the server offers no tools, so that sessions cannot spawn sessions endlessly.
 func New(version string, c *control.Client, launch func(context.Context) error, child bool) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "ai-cli-interactive", Version: version}, &mcp.ServerOptions{Instructions: instructions})
+	server := mcp.NewServer(&mcp.Implementation{Name: "foxterm", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	if child {
 		return server
 	}
@@ -228,7 +228,7 @@ func report(ctx context.Context, c *control.Client, i session.Info, err error) (
 		}
 	}
 	if i.Status == session.Permission || i.Status == session.Starting {
-		parts = append(parts, fmt.Sprintf("Ask the user to answer it themselves in the AI CLI Interactive window, session %q.", i.Address()))
+		parts = append(parts, fmt.Sprintf("Ask the user to answer it themselves in the FoxTerm window, session %q.", i.Address()))
 	}
 	if i.Status == session.Idle && i.LastMessage != "" {
 		return strings.Join(append(parts, "", "last answer:", i.LastMessage), "\n"), nil

@@ -11,8 +11,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
-	"ai-cli-interactive/internal/session"
-	"ai-cli-interactive/internal/settings"
+	"foxterm/internal/session"
+	"foxterm/internal/settings"
 )
 
 // SettingsState is what the UI needs to show the settings.

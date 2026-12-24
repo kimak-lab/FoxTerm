@@ -1,7 +1,7 @@
 import { Events } from '@wailsio/runtime';
 import { SvelteMap } from 'svelte/reactivity';
-import { SessionService } from '../../bindings/ai-cli-interactive';
-import { Kind, Status, type Info, type Project, type StartOptions } from '../../bindings/ai-cli-interactive/internal/session';
+import { SessionService } from '../../bindings/foxterm';
+import { Kind, Status, type Info, type Project, type StartOptions } from '../../bindings/foxterm/internal/session';
 import { fit, type Row } from '#lib/layout.ts';
 
 export { Kind, Status, type Info, type Project };

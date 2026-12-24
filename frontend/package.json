@@ -1,5 +1,5 @@
 {
-  "name": "ai-cli-interactive-ui",
+  "name": "foxterm-ui",
   "private": true,
   "type": "module",
   "imports": {

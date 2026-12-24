@@ -1,6 +1,6 @@
-<img src="build/logo.svg" width="112" alt="AI CLI Interactive" />
+<img src="build/logo.svg" width="112" alt="FoxTerm" />
 
-# ai-cli-interactive
+# FoxTerm
 
 A desktop app for running interactive Claude Code and Codex sessions and shells, grouped by project. It is also an MCP server that lets other agents control its AI sessions. Built with Wails v3 and SvelteKit.
 
@@ -9,27 +9,27 @@ A desktop app for running interactive Claude Code and Codex sessions and shells,
 Requires Linux with GTK 4 and WebKitGTK 6.0, and `claude`, `codex`, or both.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.sh | bash
 ```
 
-[`install.sh`](install.sh) puts the latest release in `~/.local/bin`, after checking its signature (this needs OpenSSL 3), and adds the app and its icon to the application menu. Nothing is installed if the check fails. Run the same command again to update. You can also download the files from the [latest release](https://github.com/kimak-lab/ai-cli-interactive/releases/latest).
+[`install.sh`](install.sh) puts the latest release in `~/.local/bin`, after checking its signature (this needs OpenSSL 3), and adds the app and its icon to the application menu. Nothing is installed if the check fails. Run the same command again to update. You can also download the files from the [latest release](https://github.com/kimak-lab/FoxTerm/releases/latest).
 
 To choose a version or another folder:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | VERSION=v1.2.3 INSTALL_DIR=~/bin bash
+curl -fsSL https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.sh | VERSION=v1.2.3 INSTALL_DIR=~/bin bash
 ```
 
 Choose a folder you can write to, so that the app can update itself. Then let Claude Code control the app:
 
 ```bash
-claude mcp add -s user ai-cli-interactive -- ~/.local/bin/ai-cli-interactive mcp
+claude mcp add -s user foxterm -- ~/.local/bin/foxterm mcp
 ```
 
 Or let Codex control it:
 
 ```bash
-codex mcp add ai-cli-interactive -- ~/.local/bin/ai-cli-interactive mcp
+codex mcp add foxterm -- ~/.local/bin/foxterm mcp
 ```
 
 ### From source
@@ -38,12 +38,12 @@ Also requires Go 1.27+, Node.js, and `wails3`.
 
 ```bash
 wails3 build
-claude mcp add -s user ai-cli-interactive -- "$PWD/bin/ai-cli-interactive" mcp
+claude mcp add -s user foxterm -- "$PWD/bin/foxterm" mcp
 ```
 
 ## Usage
 
-Open AI CLI Interactive from the application menu, run `ai-cli-interactive`, or let the `start` or `create_project` tool open it.
+Open FoxTerm from the application menu, run `foxterm`, or let the `start` or `create_project` tool open it.
 
 - A project is one folder, no matter how many repos are inside it. Each project can hold many terminals: Claude Code, Codex, or shells.
 - Projects and terminals are saved when the app quits. A saved terminal only starts when you click it: Claude Code and Codex continue their last conversation, a shell starts fresh in the same folder.
@@ -67,7 +67,7 @@ Settings cannot be read or changed over MCP.
 
 ### Codex
 
-The first time you open Codex, it shows "Hooks need review" for the three hooks of this app. Check that the commands point to `ai-cli-interactive`, then trust them. Codex remembers this, and asks again only if the app moves to another folder. Without the hooks the status still works, but the last answer is not available and the conversation cannot be continued later.
+The first time you open Codex, it shows "Hooks need review" for the three hooks of this app. Check that the commands point to `foxterm`, then trust them. Codex remembers this, and asks again only if the app moves to another folder. Without the hooks the status still works, but the last answer is not available and the conversation cannot be continued later.
 
 | Permission mode | Codex runs with |
 |---|---|
@@ -117,12 +117,12 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 | `internal/mcpserver` | MCP tools |
 | `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
 
-The socket and log are in `$XDG_RUNTIME_DIR/ai-cli-interactive/`. The project list and the settings are in `~/.config/ai-cli-interactive/`, as `projects.json` and `settings.json`.
+The socket and log are in `$XDG_RUNTIME_DIR/foxterm/`. The project list and the settings are in `~/.config/foxterm/`, as `projects.json` and `settings.json`.
 
 | Variable | Purpose |
 |---|---|
 | `CLAUDE_BIN`, `CODEX_BIN` | Path to a different `claude` or `codex`, unless the settings name one |
-| `AI_CLI_INTERACTIVE_SOCKET` | Name of the folder for the socket, project list, and settings, for running a separate instance |
+| `FOXTERM_SOCKET` | Name of the folder for the socket, project list, and settings, for running a separate instance |
 
 ## Development
 
