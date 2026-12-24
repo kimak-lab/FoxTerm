@@ -1,10 +1,32 @@
+<img src="build/logo.svg" width="112" alt="AI CLI Interactive" />
+
 # ai-cli-interactive
 
 A desktop app for running interactive Claude Code sessions and shells, grouped by project. It is also an MCP server that lets other agents control its Claude sessions. Built with Wails v3 and SvelteKit.
 
 ## Installation
 
-Requires Linux with GTK 4 and WebKitGTK 6.0, Go 1.27+, Node.js, `wails3`, and `claude`.
+Requires Linux with GTK 4 and WebKitGTK 6.0, and `claude`.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | bash
+```
+
+[`install.sh`](install.sh) puts the latest release in `~/.local/bin`, after checking its signature (this needs OpenSSL 3). Nothing is installed if the check fails. To choose a version or another folder:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | VERSION=v1.2.3 INSTALL_DIR=~/bin bash
+```
+
+Choose a folder you can write to, so that the app can update itself. Then let Claude Code control the app:
+
+```bash
+claude mcp add -s user ai-cli-interactive -- ~/.local/bin/ai-cli-interactive mcp
+```
+
+### From source
+
+Also requires Go 1.27+, Node.js, and `wails3`.
 
 ```bash
 wails3 build
@@ -13,7 +35,7 @@ claude mcp add -s user ai-cli-interactive -- "$PWD/bin/ai-cli-interactive" mcp
 
 ## Usage
 
-Run `./bin/ai-cli-interactive`, or let the `start` tool open it.
+Run `ai-cli-interactive`, or let the `start` tool open it.
 
 - A project is one folder, no matter how many repos are inside it. Each project can hold many terminals: Claude Code or shells.
 - Projects and terminals are saved when the app quits. A saved terminal only starts when you click it: Claude continues its last conversation, a shell starts fresh in the same folder.
@@ -74,6 +96,14 @@ wails3 task test   # vet, Go tests, and the frontend type check and tests
 ```
 
 The tests use a fake Claude, so they do not use any quota.
+
+## Updates
+
+A release checks GitHub for a newer version when it opens and every 6 hours. If there is one, a button appears in the sidebar. Nothing is downloaded until you click it and confirm. The app then restarts, which stops all running terminals.
+
+An update is only installed if `SHA256SUMS` is signed with the release key built into the app and the archive matches it. Builds from source never check for updates.
+
+MCP servers that are already running keep using the old version until Claude Code reconnects to them. The protocol in `internal/control` must therefore stay compatible with the previous release.
 
 ## Releases
 

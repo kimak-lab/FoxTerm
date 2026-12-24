@@ -10,20 +10,25 @@
 	import NewTerminal from '#lib/components/new-terminal.svelte';
 	import ProjectSidebar from '#lib/components/project-sidebar.svelte';
 	import TerminalGrid from '#lib/components/terminal-grid.svelte';
+	import UpdateDialog from '#lib/components/update-dialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { errorText, Kind, projects, Status, type Info, type Project } from '#lib/projects.svelte.ts';
+	import { updates } from '#lib/update.svelte.ts';
+	import type { Update } from '../../bindings/ai-cli-interactive';
 
 	let creatingProject = $state(false);
 	let creatingIn = $state.raw<Project>();
 	let question = $state.raw<Question>();
+	let updating = $state.raw<Update>();
 	let error = $state('');
 
 	const project = $derived(projects.project);
 	const saved = $derived(projects.terminals.filter((t) => t.status === Status.Saved));
 
 	$effect(() => projects.connect());
+	$effect(() => updates.connect());
 
 	async function openAll() {
 		error = '';
@@ -54,7 +59,7 @@
 </script>
 
 <Sidebar.Provider class="h-svh">
-	<ProjectSidebar onnewproject={() => (creatingProject = true)} onnewterminal={(p) => (creatingIn = p)} />
+	<ProjectSidebar onnewproject={() => (creatingProject = true)} onnewterminal={(p) => (creatingIn = p)} onupdate={() => (updating = updates.available ?? undefined)} />
 	<Sidebar.Inset class="min-h-0 min-w-0">
 		<header class="flex h-11 shrink-0 items-center gap-2 border-b px-2">
 			<Sidebar.Trigger />
@@ -109,4 +114,5 @@
 	/>
 {/if}
 {#if creatingIn}<NewTerminal project={creatingIn} onclose={() => (creatingIn = undefined)} />{/if}
+{#if updating}<UpdateDialog update={updating} onclose={() => (updating = undefined)} />{/if}
 {#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

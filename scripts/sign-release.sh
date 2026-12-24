@@ -7,8 +7,13 @@
 set -euo pipefail
 
 tag="$1" dir="$2"
-pub="$(cd "$(dirname "$0")/.." && pwd)/build/release.pub"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+pub="$root/build/release.pub"
 : "${RELEASE_KEY:?RELEASE_KEY is empty: store the private key in the release environment}"
+if [[ "$(<"$root/install.sh")" != *"$(<"$pub")"* ]]; then
+  echo "install.sh does not contain the key in build/release.pub" >&2
+  exit 1
+fi
 
 umask 077
 tmp="$(mktemp -d)"

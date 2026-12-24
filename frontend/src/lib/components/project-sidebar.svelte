@@ -1,5 +1,6 @@
 <script lang="ts">
 	import BotIcon from '@lucide/svelte/icons/bot';
+	import UpdateIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import ChevronIcon from '@lucide/svelte/icons/chevron-right';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import PlusIcon from '@lucide/svelte/icons/plus';
@@ -8,9 +9,10 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { Kind, needsYou, projects, statusColor, statusLabel, type Info, type Project } from '#lib/projects.svelte.ts';
 	import { focusTerminal } from '#lib/terminal.ts';
+	import { updates } from '#lib/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
 
-	let { onnewproject, onnewterminal }: { onnewproject: () => void; onnewterminal: (p: Project) => void } = $props();
+	let { onnewproject, onnewterminal, onupdate }: { onnewproject: () => void; onnewterminal: (p: Project) => void; onupdate: () => void } = $props();
 
 	const waiting = (p: Project) => p.terminals?.filter(needsYou).length ?? 0;
 
@@ -76,6 +78,9 @@
 		</Sidebar.Group>
 	</Sidebar.Content>
 	<Sidebar.Footer>
+		{#if updates.available}
+			<Sidebar.MenuButton onclick={onupdate}><UpdateIcon /> Update to v{updates.available.version}</Sidebar.MenuButton>
+		{/if}
 		<Sidebar.MenuButton variant="outline" onclick={onnewproject}><PlusIcon /> New project</Sidebar.MenuButton>
 	</Sidebar.Footer>
 </Sidebar.Root>

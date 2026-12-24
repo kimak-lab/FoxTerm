@@ -153,7 +153,7 @@ func openHarness(t *testing.T, store string) *harness {
 func connect(t *testing.T, c *control.Client, child bool) *mcp.ClientSession {
 	t.Helper()
 	a, b := mcp.NewInMemoryTransports()
-	server := New(c, func(context.Context) error { return nil }, child)
+	server := New("test", c, func(context.Context) error { return nil }, child)
 	if _, err := server.Connect(t.Context(), a, nil); err != nil {
 		t.Fatal(err)
 	}

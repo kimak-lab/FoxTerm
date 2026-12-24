@@ -2,6 +2,8 @@ version: '3'
 
 vars:
   BIN: bin/ai-cli-interactive
+  # Set by release builds, without the "v". Other builds never update themselves.
+  VERSION: '{{.VERSION | default "dev"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
 
 tasks:
@@ -9,7 +11,7 @@ tasks:
     summary: Build the app for production
     deps: [frontend]
     cmds:
-      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s" -o {{.BIN}} .
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.version={{.VERSION}}" -o {{.BIN}} .
 
   build:dev:
     summary: Build the app for development
@@ -43,7 +45,7 @@ tasks:
       - npm install --no-audit --no-fund
 
   bindings:
-    sources: [service.go, internal/session/*.go]
+    sources: [service.go, update.go, internal/session/*.go]
     generates: [frontend/bindings/**/*.ts]
     cmds:
       - wails3 generate bindings -ts -i -clean=true

@@ -22,11 +22,19 @@ import (
 	"ai-cli-interactive/internal/session"
 )
 
+// version is set by release builds. A development build never updates itself.
+var version = devVersion
+
+const devVersion = "dev"
+
 //go:embed all:frontend/dist
 var assets embed.FS
 
-//go:embed build/appicon.png
+//go:embed build/logo.png
 var icon []byte
+
+//go:embed build/release.pub
+var releaseKey []byte
 
 func main() {
 	log.SetFlags(0)
@@ -67,7 +75,7 @@ func runMCP() error {
 	defer cancel()
 	client := control.NewClient(socket)
 	launch := func(ctx context.Context) error { return launchApp(ctx, client, filepath.Dir(socket)) }
-	server := mcpserver.New(client, launch, os.Getenv(session.ChildMarker) != "")
+	server := mcpserver.New(version, client, launch, os.Getenv(session.ChildMarker) != "")
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 

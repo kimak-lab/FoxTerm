@@ -13,6 +13,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"ai-cli-interactive/internal/control"
 	"ai-cli-interactive/internal/session"
@@ -21,6 +22,10 @@ import (
 const title = "AI CLI Interactive"
 
 func runApp() error {
+	// During an update this process may be the helper that replaces the binary. It must get
+	// here before the single-instance lock, which the old version still holds.
+	updater.HandleHelperMode()
+
 	socket, err := control.SocketPath()
 	if err != nil {
 		return err
@@ -62,15 +67,27 @@ func runApp() error {
 		return err
 	}
 
+	updates := &UpdateService{}
 	app = application.New(application.Options{
 		Name:        title,
 		Description: "Interactive Claude Code sessions",
 		Icon:        icon,
-		Services:    []application.Service{application.NewService(&SessionService{manager: manager})},
-		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
-		OnShutdown:  manager.Shutdown,
-		Linux:       application.LinuxOptions{ProgramName: "ai-cli-interactive"},
+		Services: []application.Service{
+			application.NewService(&SessionService{manager: manager}),
+			application.NewService(updates),
+		},
+		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
+		OnShutdown: manager.Shutdown,
+		Linux:      application.LinuxOptions{ProgramName: "ai-cli-interactive"},
 	})
+	if version != devVersion {
+		if err := updates.setup(app); err != nil {
+			return err
+		}
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			go updates.watch(app.Context())
+		})
+	}
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            title,
 		Width:            1200,

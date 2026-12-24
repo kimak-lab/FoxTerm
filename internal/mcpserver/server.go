@@ -55,8 +55,8 @@ type waitArgs struct {
 
 // New creates the MCP server. launch opens the app if it is not running. If child is true,
 // the server offers no tools, so that sessions cannot spawn sessions endlessly.
-func New(c *control.Client, launch func(context.Context) error, child bool) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "ai-cli-interactive", Version: "0.2.0"}, &mcp.ServerOptions{Instructions: instructions})
+func New(version string, c *control.Client, launch func(context.Context) error, child bool) *mcp.Server {
+	server := mcp.NewServer(&mcp.Implementation{Name: "ai-cli-interactive", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	if child {
 		return server
 	}

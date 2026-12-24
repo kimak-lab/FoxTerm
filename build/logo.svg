@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256">
+  <title>AI CLI Interactive</title>
+  <defs>
+    <linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#ffbd65"/>
+      <stop offset="1" stop-color="#f46b2d"/>
+    </linearGradient>
+    <linearGradient id="muzzle" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fff4da"/>
+      <stop offset="1" stop-color="#ffcf93"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Folded ears and crown -->
+  <path fill="url(#fur)" d="M9 152 29 105 18 29Q16 11 32 19L94 53Q128 47 162 53L224 19Q240 11 238 29L227 105 247 152 128 188Z"/>
+  <path fill="#e36330" d="M29 105 18 29Q17 20 20.5 17.5L79 68ZM227 105 238 29Q239 20 235.5 17.5L177 68Z"/>
+  <path fill="#702f28" d="M46 87 41 52Q40 46 46 49L79 68Q60 74 46 87ZM210 87 215 52Q216 46 210 49L177 68Q196 74 210 87Z"/>
+
+  <!-- Cheeks and muzzle -->
+  <path fill="url(#muzzle)" d="M9 152Q33 139 71 145L128 165 185 145Q223 139 247 152Q250 159 242 163L197 185 207 189Q176 202 143 229Q128 241 113 229Q80 202 49 189L59 185 14 163Q6 159 9 152Z"/>
+
+  <!-- Terminal prompt -->
+  <path fill="#20232b" d="M128 76C71 76 43 89 36 140Q35 151 46 154L101 173Q128 182 155 173L210 154Q221 151 220 140C213 89 185 76 128 76Z"/>
+  <path fill="none" stroke="#ffad57" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" d="M78 106 102 126 78 146"/>
+  <path stroke="#fffaf0" stroke-width="16" stroke-linecap="round" d="M143 142H181"/>
+  <path fill="#20232b" d="M115 192H141Q149 192 144 199L134 209Q128 215 122 209L112 199Q107 192 115 192Z"/>
+</svg>

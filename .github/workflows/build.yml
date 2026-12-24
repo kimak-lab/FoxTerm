@@ -75,9 +75,23 @@ jobs:
         if: steps.wails-cache.outputs.cache-hit != 'true'
         run: go install "github.com/wailsapp/wails/v3/cmd/wails3@${{ steps.wails.outputs.version }}"
 
+      # Only a release knows its version, and only a release updates itself.
+      - name: Get version
+        id: version
+        run: |
+          version=dev
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+              echo "::error::The tag must look like v1.2.3 or v1.2.3-rc.1"
+              exit 1
+            fi
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       # Build first: main.go embeds frontend/dist, so go vet needs it.
       - name: Build
-        run: wails3 task build
+        run: wails3 task build VERSION=${{ steps.version.outputs.version }}
       - name: Test
         run: wails3 task test
 
