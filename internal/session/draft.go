@@ -223,7 +223,8 @@ func (s *session) noteLocked(data string) bool {
 	if !s.spec.Kind.IsAgent() || keys == "" {
 		return false
 	}
-	if leavesText(keys, s.inDialogLocked()) {
+	// Between turns, a dialog of a background agent may be open or not, so keys can go to the input.
+	if leavesText(keys, s.inDialogLocked() && s.state.phase != Idle) {
 		s.leftover, s.typedAfter = true, true
 	}
 	if s.question == nil {
@@ -234,8 +235,8 @@ func (s *session) noteLocked(data string) bool {
 	return true
 }
 
-// inDialogLocked reports whether keys go to a dialog of the CLI instead of its input. While it starts,
-// that can be the one that asks to trust the folder.
+// inDialogLocked reports whether a dialog of the CLI is open that takes the keys. While it starts, that
+// can be the one that asks to trust the folder.
 func (s *session) inDialogLocked() bool {
 	return slices.Contains([]Status{Starting, Question, Permission}, s.state.status())
 }

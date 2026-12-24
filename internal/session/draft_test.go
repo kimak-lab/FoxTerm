@@ -456,3 +456,81 @@ func TestDraftOutlivesOtherQuestion(t *testing.T) {
 	d.ask(t)
 	d.expect(t, send, "draft")
 }
+
+// The title of Claude Code can show that a dialog may be open again, or was answered. It says nothing
+// about the input.
+func TestTitlesAndDrafts(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	hook := func(name, agent string) { _ = m.Hook("a", Event{Name: name, Tool: "Bash", Key: "k", Agent: agent}) }
+	status := func(want Status) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); d.Info().Status != want; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s, not %s", d.Info().Status, want)
+			}
+		}
+	}
+	// answered is a dialog of a background agent that stays after the turn, and was answered.
+	hook("UserPromptSubmit", "")
+	hook("PermissionRequest", "x")
+	hook("Stop", "")
+	answered := func() {
+		t.Helper()
+		m.claudeTitle(d.s, "✳ task")
+		status(Permission)
+		m.claudeTitle(d.s, "◐ task")
+		status(Idle)
+	}
+
+	// Work in the title does not mean that the CLI took what is typed.
+	answered()
+	if err := m.Input("a", "rest", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Input("a", "\r", ""); err != nil {
+		t.Fatal(err)
+	}
+	m.claudeTitle(d.s, "◑ task")
+	d.write(t, "draft")
+	if !d.ask(t).Question.Leftover {
+		t.Error("the title ended the leftover")
+	}
+
+	// The question cannot stay open over a dialog, and the text does not come back.
+	d.typed()
+	m.claudeTitle(d.s, "✳ task")
+	if i := d.Info(); i.Status != Permission || i.Unsent != Withdrawn || i.Question != nil || d.Draft() != "" {
+		t.Errorf("%+v, draft %q", i, d.Draft())
+	}
+	answered()
+	if i := d.Info(); i.Status != Idle || i.Question != nil {
+		t.Errorf("%+v", i)
+	}
+
+	// Enter is not pressed if a dialog may be open by then.
+	d.write(t, "new")
+	i := d.ask(t)
+	if err := m.Answer("a", i.ConfirmID, Answer{OK: true, Shown: true, Empty: true}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(pasteDelay / 3)
+	m.claudeTitle(d.s, "✳ task")
+	d.settle(t)
+	if got := d.typed(); got != strings.TrimSuffix(pasted("new"), "\r") || d.Info().Unsent != Incomplete {
+		t.Errorf("typed %q, %+v", got, d.Info())
+	}
+
+	// After the turn, that dialog may not be there: a key that would answer it can be in the input.
+	m.mu.Lock()
+	d.s.leftover = false
+	m.mu.Unlock()
+	if err := m.Input("a", "y", ""); err != nil {
+		t.Fatal(err)
+	}
+	answered()
+	d.write(t, "x")
+	if !d.ask(t).Question.Leftover {
+		t.Error("a key that may be in the input was forgotten")
+	}
+}
