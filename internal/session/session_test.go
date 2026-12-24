@@ -8,7 +8,7 @@ import (
 )
 
 func play(events ...Event) *state {
-	s := newState()
+	s := newState(spec{Kind: Claude})
 	for _, e := range events {
 		s.apply(e)
 	}
@@ -59,6 +59,29 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// Hanya percakapan yang sudah berisi prompt yang bisa dilanjutkan.
+func TestResumableConversation(t *testing.T) {
+	start := func(source, id string) Event { return Event{Name: "SessionStart", Source: source, SessionID: id} }
+	prompt := func(id string) Event { return Event{Name: "UserPromptSubmit", SessionID: id} }
+	for name, c := range map[string]struct {
+		events []Event
+		want   string
+	}{
+		"tanpa prompt":             {[]Event{start("startup", "a")}, ""},
+		"setelah prompt":           {[]Event{start("startup", "a"), prompt("a")}, "a"},
+		"clear":                    {[]Event{start("startup", "a"), prompt("a"), start("clear", "b")}, ""},
+		"clear lalu prompt":        {[]Event{start("startup", "a"), prompt("a"), start("clear", "b"), prompt("b")}, "b"},
+		"resume tanpa prompt":      {[]Event{start("resume", "c")}, "c"},
+		"compact":                  {[]Event{start("startup", "a"), prompt("a"), start("compact", "d")}, "d"},
+		"compact tanpa prompt":     {[]Event{start("startup", "a"), start("compact", "a")}, ""},
+		"berakhir tetap tersimpan": {[]Event{start("startup", "a"), prompt("a"), {Name: "SessionEnd"}}, "a"},
+	} {
+		if got := play(c.events...).conversation; got != c.want {
+			t.Errorf("%s: %q, seharusnya %q", name, got, c.want)
+		}
+	}
+}
+
 func TestGuard(t *testing.T) {
 	for _, text := range []string{"halo\ndunia;", "/compact", "a ! b"} {
 		if err := checkSend(Idle, text); err != nil {
@@ -70,12 +93,12 @@ func TestGuard(t *testing.T) {
 			t.Errorf("%q seharusnya ditolak", text)
 		}
 	}
-	for _, s := range []Status{Starting, Working, Question, Permission, Ended} {
+	for _, s := range []Status{Starting, Working, Question, Permission, Ended, Saved} {
 		if checkSend(s, "halo") == nil {
 			t.Errorf("send saat %s seharusnya ditolak", s)
 		}
 	}
-	for _, s := range []Status{Starting, Permission, Ended} {
+	for _, s := range []Status{Starting, Permission, Ended, Saved} {
 		if checkKey(s, "Enter") == nil || checkKey(s, "Escape") == nil {
 			t.Errorf("key saat %s seharusnya ditolak", s)
 		}
@@ -89,6 +112,14 @@ func TestChildEnv(t *testing.T) {
 	got := ChildEnv([]string{"CLAUDECODE=1", "CLAUDE_CODE_MESSAGING_TOKEN=x", "TMUX=y", "TERM=dumb", "CLAUDE_CONFIG_DIR=/c", "PATH=/bin"})
 	want := []string{"CLAUDE_CONFIG_DIR=/c", "PATH=/bin", "TERM=xterm-256color", "COLORTERM=truecolor", ChildMarker + "=1"}
 	if !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+}
+
+// claude yang dijalankan pengguna di shell bukan sesi anak.
+func TestShellEnvHasNoChildMarker(t *testing.T) {
+	got := ShellEnv([]string{"CLAUDECODE=1", ChildMarker + "=1", "PATH=/bin"})
+	if want := []string{"PATH=/bin", "TERM=xterm-256color", "COLORTERM=truecolor"}; !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
 }

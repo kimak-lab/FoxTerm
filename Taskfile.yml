@@ -62,3 +62,4 @@ tasks:
     dir: frontend
     cmds:
       - npm run check
+      - npm test

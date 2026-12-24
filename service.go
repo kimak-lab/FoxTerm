@@ -13,16 +13,29 @@ type SessionService struct {
 	manager *session.Manager
 }
 
-func (s *SessionService) List() []session.Info { return s.manager.List() }
+func (s *SessionService) Projects() []session.Project { return s.manager.Projects() }
+
+// CreateProject mendaftarkan folder. Nama kosong diambil dari nama folder.
+func (s *SessionService) CreateProject(name, path string) (session.Project, error) {
+	return s.manager.CreateProject(name, path)
+}
+
+// SetLayout menyimpan susunan terminal di layar.
+func (s *SessionService) SetLayout(projectID string, rows []session.Row) error {
+	return s.manager.SetLayout(projectID, rows)
+}
+
+// RemoveProject menutup semua terminal project tanpa menyentuh foldernya.
+func (s *SessionService) RemoveProject(id string) error { return s.manager.RemoveProject(id) }
 
 func (s *SessionService) Start(o session.StartOptions) (session.Info, error) {
 	return s.manager.Start(o)
 }
 
-func (s *SessionService) Stop(name string) error {
-	_, err := s.manager.Stop(name)
-	return err
-}
+// Open menjalankan lagi terminal yang tersimpan atau sudah berakhir. ID-nya berganti.
+func (s *SessionService) Open(id string) (session.Info, error) { return s.manager.Open(id) }
+
+func (s *SessionService) Remove(id string) error { return s.manager.Remove(id) }
 
 // Attach mengembalikan isi layar sesi dan mulai mengirim event "output" untuknya.
 func (s *SessionService) Attach(id string) (session.Screen, error) { return s.manager.Attach(id) }
@@ -45,7 +58,7 @@ func (s *SessionService) PickFolder(current string) (string, error) {
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		CanCreateDirectories(true).
-		SetTitle("Pilih folder kerja").
+		SetTitle("Pilih folder project").
 		SetDirectory(current).
 		PromptForSingleSelection()
 }

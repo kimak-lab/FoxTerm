@@ -33,6 +33,10 @@ func runApp() error {
 		return control.NewClient(socket).Show(context.Background())
 	}
 	defer listener.Close()
+	store, err := control.StorePath()
+	if err != nil {
+		return err
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -40,11 +44,12 @@ func runApp() error {
 
 	var app *application.App
 	changed := make(chan struct{}, 1)
-	manager := session.NewManager(session.Config{
+	manager, err := session.NewManager(session.Config{
 		Claude: findClaude(),
 		Hook:   []string{exe, "hook", socket},
 		// Diambil sebelum Wails sempat menambah variabelnya sendiri.
 		Env:      os.Environ(),
+		Store:    store,
 		OnOutput: func(o session.Output) { app.Event.Emit("output", o) },
 		OnChange: func() {
 			select {
@@ -53,6 +58,9 @@ func runApp() error {
 			}
 		},
 	})
+	if err != nil {
+		return err
+	}
 
 	app = application.New(application.Options{
 		Name:        title,
@@ -60,7 +68,7 @@ func runApp() error {
 		Icon:        icon,
 		Services:    []application.Service{application.NewService(&SessionService{manager: manager})},
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
-		OnShutdown:  manager.StopAll,
+		OnShutdown:  manager.Shutdown,
 		Linux:       application.LinuxOptions{ProgramName: "ai-cli-interactive"},
 	})
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -74,9 +82,9 @@ func runApp() error {
 	})
 	show := func() { window.Show().Focus() }
 
-	// Menutup jendela tidak mematikan sesi yang masih berjalan.
+	// Menutup jendela tidak mematikan terminal yang masih berjalan.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if len(manager.List()) > 0 {
+		if manager.Busy() {
 			window.Hide()
 			e.Cancel()
 		}
@@ -85,16 +93,15 @@ func runApp() error {
 	menu := app.NewMenu()
 	menu.Add("Buka jendela").OnClick(func(*application.Context) { show() })
 	menu.AddSeparator()
-	menu.Add("Tutup semua sesi dan keluar").OnClick(func(*application.Context) { app.Quit() })
+	menu.Add("Hentikan semua terminal dan keluar").OnClick(func(*application.Context) { app.Quit() })
 	app.SystemTray.New().SetIcon(icon).SetMenu(menu).OnClick(show)
 
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go func() {
 			shown := title
 			for range changed {
-				list := manager.List()
-				app.Event.Emit("sessions", list)
-				if t := windowTitle(list); t != shown {
+				app.Event.Emit("projects", manager.Projects())
+				if t := windowTitle(manager.List()); t != shown {
 					window.SetTitle(t)
 					shown = t
 				}

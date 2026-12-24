@@ -1,211 +1,112 @@
 <script lang="ts">
-	import NewSession from '#lib/NewSession.svelte';
-	import { errorText, sessions, Status, statusLabel } from '#lib/sessions.svelte.ts';
-	import { openTerminal } from '#lib/terminal.ts';
+	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
+	import GridIcon from '@lucide/svelte/icons/layout-grid';
+	import PlayIcon from '@lucide/svelte/icons/play';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import { SessionService } from '../../bindings/ai-cli-interactive';
+	import Confirm, { type Question } from '#lib/components/confirm.svelte';
+	import NewProject from '#lib/components/new-project.svelte';
+	import NewTerminal from '#lib/components/new-terminal.svelte';
+	import ProjectSidebar from '#lib/components/project-sidebar.svelte';
+	import TerminalGrid from '#lib/components/terminal-grid.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import { errorText, Kind, projects, Status, type Info, type Project } from '#lib/projects.svelte.ts';
 
-	let creating = $state(false);
-	let closing = $state<string>();
-	let closeError = $state('');
+	let creatingProject = $state(false);
+	let creatingIn = $state.raw<Project>();
+	let question = $state.raw<Question>();
+	let error = $state('');
 
-	const current = $derived(sessions.current);
-	const id = $derived(current?.id);
-	const needsYou = (s: Status) => s === Status.Permission || s === Status.Question;
+	const project = $derived(projects.project);
+	const saved = $derived(projects.terminals.filter((t) => t.status === Status.Saved));
 
-	$effect(() => sessions.connect());
+	$effect(() => projects.connect());
 
-	async function stop(name: string) {
-		closeError = '';
-		try {
-			await sessions.stop(name);
-			closing = undefined;
-		} catch (e) {
-			closeError = errorText(e);
-		}
+	async function openAll() {
+		error = '';
+		const failed = (await Promise.allSettled(saved.map((t) => SessionService.Open(t.id)))).find((r) => r.status === 'rejected');
+		if (failed) error = errorText(failed.reason);
+	}
+
+	function askClose(t: Info) {
+		question = {
+			title: `Tutup terminal ${t.name}?`,
+			description:
+				t.kind === Kind.Shell
+					? 'Shell dan program di dalamnya dihentikan.'
+					: 'Proses Claude dihentikan. Percakapannya tetap bisa dibuka lagi dengan claude --resume.',
+			action: 'Tutup terminal',
+			run: () => SessionService.Remove(t.id)
+		};
+	}
+
+	function askRemove(p: Project) {
+		question = {
+			title: `Hapus project ${p.name}?`,
+			description: 'Semua terminalnya ditutup dan prosesnya dihentikan. Folder dan isinya tidak dihapus.',
+			action: 'Hapus project',
+			run: () => SessionService.RemoveProject(p.id)
+		};
 	}
 </script>
 
-<div class="app">
-	<nav aria-label="Sesi">
-		<header>
-			<h1>Sesi</h1>
-			<button onclick={() => (creating = true)}>Sesi baru</button>
-		</header>
-		<ul>
-			{#each sessions.list as s (s.id)}
-				<li>
-					<button class="session" aria-current={s.id === id} onclick={() => sessions.select(s.id)}>
-						<span class="name">{s.name}</span>
-						<span class="status {s.status}">{statusLabel[s.status]}</span>
-						<span class="cwd" title={s.cwd}>{s.cwd.split('/').at(-1) || '/'}</span>
-					</button>
-				</li>
-			{/each}
-		</ul>
-	</nav>
-
-	<main>
-		{#if current}
-			<header>
-				<h2>{current.name}</h2>
-				<span class="path" title={current.cwd}>{current.cwd}</span>
-				<button onclick={() => (closing = current.name)}>Tutup sesi</button>
-			</header>
-			{#if needsYou(current.status)}
-				<p class="notice" role="status">
-					{current.status === Status.Permission ? 'Claude menunggu izin Anda' : 'Claude bertanya'}{#if current.status === Status.Permission && current.waiting?.length}:
-						<code>{current.waiting.join(' · ')}</code>{/if}. Jawab di terminal.
-				</p>
-			{:else if current.status === Status.Ended}
-				<p class="notice ended" role="status">
-					Sesi berakhir.{#if current.sessionId}
-						Lanjutkan dengan <code>claude --resume {current.sessionId}</code>{/if}
-				</p>
-			{:else if current.error}
-				<p class="notice error" role="alert">{current.error}</p>
+<Sidebar.Provider class="h-svh">
+	<ProjectSidebar onnewproject={() => (creatingProject = true)} onnewterminal={(p) => (creatingIn = p)} />
+	<Sidebar.Inset class="min-h-0 min-w-0">
+		<header class="flex h-11 shrink-0 items-center gap-2 border-b px-2">
+			<Sidebar.Trigger />
+			{#if project}
+				<h2 class="text-sm font-medium whitespace-nowrap">{project.name}</h2>
+				<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path}</span>
+				{#if saved.length > 1}
+					<Button variant="outline" size="sm" onclick={openAll}><PlayIcon /> Buka semua ({saved.length})</Button>
+				{/if}
+				{#if projects.terminals.length > 1}
+					<Button variant="ghost" size="sm" title="Ratakan menjadi dua kolom" onclick={() => projects.even()}><GridIcon /> <span class="max-lg:sr-only">Rapikan</span></Button>
+				{/if}
+				<Button size="sm" onclick={() => (creatingIn = project)}><PlusIcon /> <span class="max-lg:sr-only">Terminal baru</span></Button>
+				<Button variant="ghost" size="icon-sm" aria-label="Hapus project {project.name}" title="Hapus project" onclick={() => askRemove(project)}>
+					<TrashIcon />
+				</Button>
 			{/if}
-			{#key id}
-				<div class="terminal" {@attach (node) => openTerminal(node, id!)}></div>
-			{/key}
-		{:else}
-			<div class="empty">
-				<h2>Belum ada sesi</h2>
-				<p>Buka sesi di sini, atau minta agent Anda membukanya lewat MCP.</p>
-				<button class="primary" onclick={() => (creating = true)}>Sesi baru</button>
-			</div>
-		{/if}
-	</main>
-</div>
-
-{#if creating}<NewSession onclose={() => (creating = false)} />{/if}
-
-{#if closing}
-	<dialog {@attach (node) => node.showModal()} onclose={() => (closing = undefined)} aria-labelledby="close-title">
-		<h2 id="close-title">Tutup sesi {closing}?</h2>
-		<p>Proses Claude dihentikan. Percakapannya tetap bisa dibuka lagi dengan <code>claude --resume</code>.</p>
-		{#if closeError}<p class="error" role="alert">{closeError}</p>{/if}
-		<div class="actions">
-			<button onclick={() => (closing = undefined)}>Batal</button>
-			<button class="danger" onclick={() => stop(closing!)}>Tutup sesi</button>
+		</header>
+		{#if error}<p class="text-destructive bg-destructive/10 border-b px-3 py-1.5 text-xs" role="alert">{error}</p>{/if}
+		<div class="min-h-0 flex-1">
+			{#if projects.terminals.length}
+				<TerminalGrid onclose={askClose} />
+			{:else}
+				<Empty.Root class="h-full">
+					<Empty.Header>
+						<Empty.Media variant="icon"><FolderPlusIcon /></Empty.Media>
+						<Empty.Title>{project ? 'Belum ada terminal' : 'Belum ada project'}</Empty.Title>
+						<Empty.Description>
+							{project ? 'Buka Claude Code atau shell di folder project ini.' : 'Pilih folder untuk memulai, atau minta agent Anda membuka sesi lewat MCP.'}
+						</Empty.Description>
+					</Empty.Header>
+					<Empty.Content>
+						{#if project}
+							<Button onclick={() => (creatingIn = project)}>Terminal baru</Button>
+						{:else}
+							<Button onclick={() => (creatingProject = true)}>Project baru</Button>
+						{/if}
+					</Empty.Content>
+				</Empty.Root>
+			{/if}
 		</div>
-	</dialog>
-{/if}
+	</Sidebar.Inset>
+</Sidebar.Provider>
 
-<style>
-	.app {
-		display: grid;
-		grid-template-columns: 232px 1fr;
-		height: 100vh;
-	}
-	header {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		height: 52px;
-		padding: 0 12px 0 16px;
-	}
-	nav {
-		display: flex;
-		flex-direction: column;
-		min-height: 0;
-		background: var(--panel);
-		border-right: 1px solid var(--line);
-	}
-	nav header {
-		justify-content: space-between;
-	}
-	ul {
-		flex: 1;
-		overflow-y: auto;
-		margin: 0;
-		padding: 4px 8px;
-		list-style: none;
-	}
-	.session {
-		display: grid;
-		grid-template-columns: 1fr auto;
-		gap: 2px 8px;
-		width: 100%;
-		margin-bottom: 2px;
-		padding: 8px 10px;
-		border-color: transparent;
-		background: none;
-		text-align: left;
-	}
-	.session:hover {
-		background: var(--raised);
-	}
-	.session[aria-current='true'] {
-		background: var(--raised);
-		border-color: var(--line);
-	}
-	.name,
-	.cwd,
-	.path {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.name {
-		font-weight: 600;
-	}
-	.cwd,
-	.path {
-		color: var(--muted);
-		font-size: 13px;
-	}
-	.cwd {
-		grid-column: 1 / -1;
-	}
-	.status {
-		color: var(--muted);
-		font-size: 13px;
-	}
-	.status.working {
-		color: var(--info);
-	}
-	.status.idle {
-		color: var(--ok);
-	}
-	.status.permission,
-	.status.question {
-		color: var(--accent);
-		font-weight: 600;
-	}
-	main {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-		min-height: 0;
-	}
-	main header {
-		border-bottom: 1px solid var(--line);
-	}
-	.path {
-		flex: 1;
-	}
-	.notice {
-		margin: 0;
-		padding: 8px 16px;
-		overflow-wrap: anywhere;
-		background: var(--accent-soft);
-		border-bottom: 1px solid var(--line);
-	}
-	.notice.ended {
-		background: var(--panel);
-	}
-	.terminal {
-		flex: 1;
-		min-height: 0;
-		margin: 8px 4px 8px 12px;
-		overflow: hidden;
-	}
-	.empty {
-		margin: auto;
-		padding: 24px;
-		text-align: center;
-	}
-	.empty p {
-		margin: 8px 0 20px;
-		color: var(--muted);
-	}
-</style>
+{#if creatingProject}
+	<NewProject
+		onclose={() => (creatingProject = false)}
+		oncreated={(p) => {
+			projects.show(p.id);
+			creatingIn = p;
+		}}
+	/>
+{/if}
+{#if creatingIn}<NewTerminal project={creatingIn} onclose={() => (creatingIn = undefined)} />{/if}
+{#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

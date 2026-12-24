@@ -63,8 +63,8 @@ func needsHuman(s Status) error {
 		return errors.New("Sesi menunggu persetujuan izin. Hanya pengguna yang boleh menjawabnya.")
 	case Starting:
 		return errors.New("Sesi belum siap, mungkin menunggu dialog kepercayaan folder atau login. Hanya pengguna yang boleh menjawabnya.")
-	case Ended:
-		return errors.New("Sesi sudah berakhir.")
+	case Ended, Saved:
+		return errors.New("Sesi tidak berjalan. Buka lagi dengan tool resume.")
 	}
 	return nil
 }

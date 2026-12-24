@@ -31,10 +31,14 @@ var dropEnv = []string{
 }
 
 // ChildEnv menyiapkan lingkungan untuk proses Claude di dalam PTY.
-func ChildEnv(env []string) []string {
+func ChildEnv(env []string) []string { return append(ShellEnv(env), ChildMarker+"=1") }
+
+// ShellEnv menyiapkan lingkungan untuk shell pengguna. Tanpa ChildMarker, karena claude yang
+// dijalankan pengguna di situ bukan sesi anak.
+func ShellEnv(env []string) []string {
 	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(dropEnv, name)
 	})
-	return append(out, "TERM=xterm-256color", "COLORTERM=truecolor", ChildMarker+"=1")
+	return append(out, "TERM=xterm-256color", "COLORTERM=truecolor")
 }

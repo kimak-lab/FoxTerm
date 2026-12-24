@@ -15,6 +15,10 @@ const (
 	Question   Status = "question"
 	Permission Status = "permission"
 	Ended      Status = "ended"
+	// Running adalah shell yang terbuka. Shell tidak punya hook, jadi kesibukannya tidak diketahui.
+	Running Status = "running"
+	// Saved adalah terminal dari pemakaian sebelumnya yang belum dibuka lagi.
+	Saved Status = "saved"
 )
 
 // Event adalah ringkasan satu hook Claude Code.
@@ -45,9 +49,18 @@ type state struct {
 	lastMessage string
 	err         string
 	events      int
+	// conversation adalah ID percakapan yang sudah berisi prompt. Tanpa prompt, Claude tidak
+	// menyimpan apa pun dan --resume akan gagal.
+	conversation string
 }
 
-func newState() state { return state{phase: Starting} }
+func newState(t spec) state {
+	s := state{phase: Starting, sessionID: t.Conversation, conversation: t.Conversation}
+	if t.Kind == Shell {
+		s.phase = Running
+	}
+	return s
+}
 
 const (
 	toolQuestion = "AskUserQuestion"
@@ -68,6 +81,16 @@ func (s *state) apply(e Event) {
 	}
 	switch e.Name {
 	case "SessionStart":
+		switch e.Source {
+		case "resume", "fork":
+			s.conversation = s.sessionID
+		case "compact":
+			if s.conversation != "" {
+				s.conversation = s.sessionID
+			}
+		default:
+			s.conversation = ""
+		}
 		// Compact bisa terjadi di tengah giliran, jadi tidak mengubah status.
 		if e.Source != "compact" {
 			s.endTurn(Idle)
@@ -75,6 +98,7 @@ func (s *state) apply(e Event) {
 		}
 	case "UserPromptSubmit":
 		s.endTurn(Working)
+		s.conversation = s.sessionID
 		s.lastMessage, s.err = "", ""
 	case "PermissionRequest":
 		s.pending = append(s.pending, pending{e.Tool, e.Key, e.Detail, e.Agent})

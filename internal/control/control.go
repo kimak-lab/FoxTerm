@@ -3,6 +3,7 @@ package control
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,19 @@ import (
 // ErrNotRunning berarti aplikasi belum berjalan.
 var ErrNotRunning = errors.New("Aplikasi AI CLI Interactive belum berjalan.")
 
+// StorePath mengembalikan lokasi daftar project, terpisah untuk setiap instance.
+func StorePath() (string, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, instance(), "projects.json"), nil
+}
+
+func instance() string {
+	return cmp.Or(os.Getenv("AI_CLI_INTERACTIVE_SOCKET"), "ai-cli-interactive")
+}
+
 // SocketPath mengembalikan lokasi socket, dengan folder yang hanya bisa dibuka pemiliknya.
 func SocketPath() (string, error) {
 	base := os.Getenv("XDG_RUNTIME_DIR")
@@ -30,11 +44,7 @@ func SocketPath() (string, error) {
 		}
 		base = cache
 	}
-	name := os.Getenv("AI_CLI_INTERACTIVE_SOCKET")
-	if name == "" {
-		name = "ai-cli-interactive"
-	}
-	dir := filepath.Join(base, name)
+	dir := filepath.Join(base, instance())
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -113,7 +123,16 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 		})
 	}
 	handle("start", func(ctx context.Context, in request, out *response) (err error) {
-		if _, err = m.Start(in.StartOptions); err != nil {
+		in.Kind = session.Claude // shell hanya untuk UI
+		i, err := m.Start(in.StartOptions)
+		if err != nil {
+			return err
+		}
+		out.Info, err = m.WaitReady(ctx, i.Address())
+		return err
+	})
+	handle("resume", func(ctx context.Context, in request, out *response) (err error) {
+		if _, err = m.Resume(in.Name); err != nil {
 			return err
 		}
 		out.Info, err = m.WaitReady(ctx, in.Name)
@@ -198,6 +217,11 @@ func (c *Client) Start(ctx context.Context, o session.StartOptions) (session.Inf
 }
 
 func named(name string) request { return request{StartOptions: session.StartOptions{Name: name}} }
+
+func (c *Client) Resume(ctx context.Context, name string) (session.Info, error) {
+	r, err := c.call(ctx, "resume", named(name))
+	return r.Info, err
+}
 
 func (c *Client) Send(ctx context.Context, name, text string) (session.Info, error) {
 	in := named(name)

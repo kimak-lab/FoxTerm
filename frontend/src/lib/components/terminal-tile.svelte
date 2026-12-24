@@ -1,0 +1,158 @@
+<script lang="ts">
+	import BotIcon from '@lucide/svelte/icons/bot';
+	import GripIcon from '@lucide/svelte/icons/grip-vertical';
+	import MaximizeIcon from '@lucide/svelte/icons/maximize-2';
+	import MinimizeIcon from '@lucide/svelte/icons/minimize-2';
+	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
+	import XIcon from '@lucide/svelte/icons/x';
+	import { SessionService } from '../../../bindings/ai-cli-interactive';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import type { Side } from '#lib/layout.ts';
+	import { errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
+	import { focusTerminal, showTerminal } from '#lib/terminal.ts';
+	import { cn } from '#lib/utils.js';
+
+	interface Props {
+		terminal: Info;
+		onclose: () => void;
+		/** Mulai menyeret ubin. Tidak ada bila ubin memenuhi layar. */
+		ongrab?: (e: PointerEvent) => void;
+		/** Bertukar tempat dengan ubin sebelum atau sesudahnya. */
+		onstep?: (step: -1 | 1) => void;
+		dragging?: boolean;
+		dropSide?: Side;
+	}
+
+	let { terminal: t, onclose, ongrab, onstep, dragging = false, dropSide }: Props = $props();
+
+	let error = $state('');
+	let opening = $state(false);
+
+	// Dibaca terpisah, supaya perubahan status tidak ikut memasang ulang terminal.
+	const id = $derived(t.id);
+	const kind = $derived(t.kind);
+	const active = $derived(projects.current?.name === t.name);
+	const maximized = $derived(projects.maximized?.name === t.name);
+	const openLabel = $derived(t.resumable ? 'Lanjutkan percakapan' : 'Buka lagi');
+	const dropArea: Record<Side, string> = {
+		left: 'inset-y-0 left-0 w-1/2',
+		right: 'inset-y-0 right-0 w-1/2',
+		top: 'inset-x-0 top-0 h-1/2',
+		bottom: 'inset-x-0 bottom-0 h-1/2'
+	};
+
+	async function open() {
+		opening = true;
+		error = '';
+		try {
+			const next = await SessionService.Open(t.id);
+			projects.select(next);
+			focusTerminal(next.id);
+		} catch (e) {
+			error = errorText(e);
+		} finally {
+			opening = false;
+		}
+	}
+
+	function step(e: KeyboardEvent) {
+		if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') onstep?.(-1);
+		else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') onstep?.(1);
+		else return;
+		e.preventDefault();
+	}
+</script>
+
+<section
+	data-tile={t.name}
+	aria-label="Terminal {t.name}"
+	class={cn(
+		'bg-background relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border',
+		active && 'border-ring',
+		needsYou(t) && 'border-amber-500/70',
+		dragging && 'opacity-40'
+	)}
+	onfocusin={() => projects.select(t)}
+>
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<header
+		class={cn('bg-card flex h-8 shrink-0 items-center gap-1.5 border-b pr-1 pl-1 text-xs select-none', ongrab && 'cursor-grab touch-none')}
+		onpointerdown={(e) => {
+			if ((e.target as Element).closest('[data-action]')) return;
+			ongrab?.(e);
+		}}
+		ondblclick={(e) => {
+			if (!(e.target as Element).closest('[data-action]')) projects.toggleMaximized(t);
+		}}
+	>
+		{#if ongrab}
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				class="text-muted-foreground cursor-grab"
+				aria-label="Pindahkan {t.name}"
+				title="Seret untuk memindahkan, atau tekan tombol panah"
+				data-grip={t.name}
+				onkeydown={step}><GripIcon /></Button
+			>
+		{/if}
+		{#if t.kind === Kind.Shell}<TerminalIcon class="text-muted-foreground size-3.5 shrink-0" />{:else}<BotIcon
+				class="text-muted-foreground size-3.5 shrink-0"
+			/>{/if}
+		<h2 class="truncate font-medium">{t.name}</h2>
+		<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
+		<div data-action class="flex shrink-0">
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label={maximized ? `Kembalikan ${t.name} ke grid` : `Perbesar ${t.name}`}
+				title={maximized ? 'Kembali ke grid' : 'Perbesar'}
+				onclick={() => projects.toggleMaximized(t)}
+			>
+				{#if maximized}<MinimizeIcon />{:else}<MaximizeIcon />{/if}
+			</Button>
+			<Button variant="ghost" size="icon-xs" aria-label="Tutup {t.name}" title="Tutup terminal" onclick={onclose}><XIcon /></Button>
+		</div>
+	</header>
+
+	{#if error || t.error}
+		<p class="text-destructive bg-destructive/10 border-b px-3 py-1.5 text-xs wrap-anywhere" role="alert">{error || t.error}</p>
+	{/if}
+	{#if needsYou(t)}
+		<p class="border-b bg-amber-500/10 px-3 py-1.5 text-xs wrap-anywhere" role="status">
+			{t.status === Status.Permission ? 'Claude menunggu izin Anda' : 'Claude bertanya'}{#if t.status === Status.Permission && t.waiting?.length}:
+				<code class="font-mono">{t.waiting.join(' · ')}</code>{/if}
+		</p>
+	{:else if t.status === Status.Ended}
+		<div class="bg-muted/50 flex items-center gap-3 border-b px-3 py-1 text-xs" role="status">
+			{t.kind === Kind.Shell ? 'Shell berakhir.' : 'Sesi berakhir.'}
+			<Button variant="outline" size="xs" disabled={opening} onclick={open}>{openLabel}</Button>
+		</div>
+	{/if}
+
+	{#if t.status === Status.Saved}
+		<Empty.Root class="min-h-0 gap-3 p-3">
+			<Empty.Header>
+				<Empty.Description>
+					{#if t.kind === Kind.Shell}
+						Shell dibuka dari awal di folder yang sama.
+					{:else if t.resumable}
+						Percakapan terakhirnya bisa dilanjutkan.
+					{:else}
+						Belum ada percakapan, jadi Claude dibuka dari awal.
+					{/if}
+				</Empty.Description>
+			</Empty.Header>
+			<Button size="sm" disabled={opening} onclick={open}>{openLabel}</Button>
+		</Empty.Root>
+	{:else}
+		{#key id}
+			<div class="min-h-0 flex-1 overflow-hidden py-1 pl-2" {@attach (node) => showTerminal(node, id, kind)}></div>
+		{/key}
+	{/if}
+
+	{#if dropSide}
+		<div class={cn('bg-primary/20 border-primary pointer-events-none absolute z-10 rounded-lg border-2', dropArea[dropSide])}></div>
+	{/if}
+</section>
