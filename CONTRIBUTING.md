@@ -56,12 +56,14 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 
 | Location | Contents |
 |---|---|
-| `main.go`, `app.go`, `platform.go`, `service.go`, `settings.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
+| `main.go`, `app.go`, `platform.go`, `service.go`, `settings.go`, `remote.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
 | `internal/session` | Projects, storage, terminal emulator, status, and input guards |
 | `internal/pty` | Running programs in a terminal: a PTY on Linux and macOS, ConPTY on Windows |
 | `internal/settings` | The user's settings: storage, defaults, and checks |
 | `internal/control` | Unix socket between the app, `mcp`, and `hook` |
 | `internal/mcpserver` | MCP tools |
+| `internal/remote` | Remote access: who may connect (`access`), the connection (`wire`, `api`, `connect`), and both sides of it (`host`, `client`) |
+| `internal/fakecli` | The fake Claude and Codex for the tests |
 | `internal/update` | Finding and checking signed releases |
 | `build` | Icons, the release key, and the files that macOS and Windows need in the app |
 | `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
@@ -72,6 +74,8 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 
 - The protocol in `internal/control` must stay compatible with the previous release, because MCP servers that are already running keep using the old version after an update.
 - Agents must not be able to answer permission dialogs, open shells, or change settings over MCP. Add a test when you change these guards.
+- Agents must not reach remote access either: `internal/mcpserver` and `internal/control` must not use `internal/remote` or `internal/settings`. Every operation in `internal/remote/host` needs a right in `internal/remote/access`, and a test that a device without it is refused.
+- `internal/remote/wire` and `internal/remote/api` must stay compatible with the previous release, or raise the version of the protocol, because the two computers are not updated at the same time.
 - Code for one system goes in files such as `lock_windows.go` and `lock_unix.go`, or behind a check of `runtime.GOOS` if it compiles everywhere.
 - Never change `build/release.pub` or its copies in `install.sh`, `install.ps1`, and the README. Installed apps only accept updates signed with that key.
 - If you add, remove, or upgrade a dependency that ends up in the binary, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Its license must allow use in an Apache 2.0 project.

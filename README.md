@@ -21,6 +21,7 @@ FoxTerm is a desktop app for Linux and Windows for running interactive Claude Co
 - **Status at a glance**: the window title tells you how many sessions are waiting for you.
 - **Control over MCP**: an agent can start a session, send a prompt, wait for the answer, and read the screen.
 - **You keep the approvals**: permission and folder trust dialogs can only be answered in the app window.
+- **Your other computers**: use the terminals of one computer from another one, over ssh. This is off until you turn it on.
 - **Signed updates**: every release is signed, and the app checks the signature before it updates itself.
 
 Built with [Go](https://go.dev), [Wails v3](https://wails.io), [SvelteKit](https://svelte.dev), and [xterm.js](https://xtermjs.org).
@@ -108,7 +109,7 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 - Drag a project in the sidebar to change the order, or press Alt+↑ or Alt+↓ on it. Pinned projects always come first: pin one from its right-click menu, or drag it between projects that are pinned already. The `list_projects` tool uses the same order.
 - Changing the folder of a project moves no files. If you have already moved the folder yourself, its terminals are reopened in the new one, with their conversations. Claude Code needs version 2.1.223 or newer for that; an older version starts a new conversation. While the old folder still exists, terminals stay in it.
 - Removing a project closes its terminals without touching its folder.
-- Closing the window while terminals are still running only hides it. Run the app again or use the tray icon to bring it back.
+- Closing the window while terminals are still running, or while remote access is on, only hides it. Run the app again or use the tray icon to bring it back.
 - "Stop all terminals and quit" in the tray menu stops all processes.
 - In a terminal: `Ctrl+Shift+C` copies and `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex.
 
@@ -123,9 +124,17 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
   The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
 - **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way.
 
+- **Remote access**: whether your other computers may connect, which ones, and a log. See below. This is off by default.
+
 Program paths apply to terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`. Windows does not use `SHELL`: the default there is PowerShell 7, or else Windows PowerShell.
 
 Settings cannot be read or changed over MCP.
+
+### Remote access
+
+FoxTerm can show the projects and terminals of another computer of yours, over ssh. Turn on **Settings > Remote access** on that computer, then choose **Add computer** in the sidebar of this one. Both must be in the same local network or VPN. [The guide](docs/remote-access.md) explains how to set it up, and what it does and does not protect.
+
+A computer that you approve can answer permission dialogs and open shells. Remote access has not been tested on Windows yet.
 
 ### Codex
 
@@ -172,6 +181,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be requested with `start`, and neither can `default`. A `start` without `permission_mode` does use them if you chose one in the settings. An agent can also switch a session to it with `Shift+Tab`, without asking you. An `auto` session can be used and resumed over MCP.
 - A mode chosen with `Shift+Tab` is not saved: a session that is reopened starts in the mode it was created with. A Claude Code session created with `default` is different, because Claude Code then restores its mode itself.
 - Shells are not visible over MCP, because typing in a shell would bypass permission dialogs.
+- Sessions on another computer are not visible over MCP. An agent only reaches the ones of the computer it runs on.
 - A project that still has terminals, including shells, cannot be removed over MCP. Remove it in the app window, or close its terminals first.
 - The `!` prefix and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
@@ -184,7 +194,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 | Linux | `$XDG_RUNTIME_DIR/foxterm/`, or `/run/user/<uid>/foxterm/` if the variable is not set | `~/.config/foxterm/` |
 | Windows | `%LOCALAPPDATA%\foxterm\` | `%APPDATA%\foxterm\` |
 
-The project list is `projects.json`, and the settings are `settings.json`.
+The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log.
 
 | Variable | Purpose |
 |---|---|
