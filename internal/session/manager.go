@@ -349,14 +349,35 @@ func (m *Manager) Busy() bool {
 	return m.find(func(s *session) bool { return s.pty != nil && !s.dead }) != nil
 }
 
-// WithPreset fills in the model and permission mode that o leaves empty from the settings.
-func (m *Manager) WithPreset(o StartOptions) StartOptions {
+// withPreset fills in the model and permission mode that o leaves empty from the settings.
+func (m *Manager) withPreset(o StartOptions) StartOptions {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := m.cfg.Presets[cmp.Or(o.Kind, Claude)]
 	o.Model = cmp.Or(o.Model, p.Model)
 	o.PermissionMode = cmp.Or(o.PermissionMode, p.PermissionMode)
 	return o
+}
+
+// checkAgentStart decides what an agent may open. Without a kind, it is Claude Code: clients from
+// before Codex was supported send none.
+func checkAgentStart(o StartOptions) error {
+	if !cmp.Or(o.Kind, Claude).IsAgent() {
+		return errors.New("Only the user may open this type of terminal, in the app window.")
+	}
+	if o.PermissionMode == AutoMode || o.PermissionMode == DefaultMode {
+		return fmt.Errorf("Only the user may choose the %s permission mode, in the app window.", o.PermissionMode)
+	}
+	return nil
+}
+
+// StartAgent is Start for MCP.
+func (m *Manager) StartAgent(o StartOptions) (Info, error) {
+	if err := checkAgentStart(o); err != nil {
+		return Info{}, err
+	}
+	// Applied after the check: the settings may choose auto or default, an agent may not.
+	return m.Start(m.withPreset(o))
 }
 
 // Start opens a new terminal and returns right away without waiting for it to be ready.
