@@ -31,8 +31,6 @@ jobs:
         include:
           - { os: linux, arch: amd64, runner: ubuntu-24.04 }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          - { os: darwin, arch: amd64, runner: macos-15-intel }
-          - { os: darwin, arch: arm64, runner: macos-15 }
           - { os: windows, arch: amd64, runner: windows-2025 }
           - { os: windows, arch: arm64, runner: windows-11-arm }
     steps:
@@ -50,7 +48,6 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-            ~/Library/Caches/go-build
             ~/AppData/Local/go-build
           key: go-${{ matrix.os }}-${{ matrix.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
           restore-keys: |

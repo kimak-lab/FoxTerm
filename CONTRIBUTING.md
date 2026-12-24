@@ -32,7 +32,7 @@ go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}
 wails3 task build    # build bin/foxterm, or bin/foxterm.exe
 wails3 task dev      # run the app with hot reload
 wails3 task test     # vet, Go tests, and the frontend type check and tests
-wails3 task package  # build, and pack a release archive; on macOS also bin/FoxTerm.app
+wails3 task package  # build, and pack a release archive
 ```
 
 Build once before you run the tests: the Go code embeds the built frontend. The tests use a fake Claude and a fake Codex, so they do not use any quota.
@@ -80,7 +80,7 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 
 - Keep each pull request to one change, and explain why it is needed.
 - Add or update tests for changes in behavior, and update the README if users will notice them.
-- Make sure that `wails3 task test` passes. CI runs it on Linux, macOS, and Windows, on amd64 and arm64.
+- Make sure that `wails3 task test` passes. CI runs it on Linux and Windows, on amd64 and arm64.
 - Write commit messages as [Conventional Commits](https://www.conventionalcommits.org), such as `fix: show the app icon in the taskbar`.
 - Write code, comments, documentation, and UI text in English.
 

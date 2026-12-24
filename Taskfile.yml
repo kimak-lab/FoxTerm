@@ -34,30 +34,9 @@ tasks:
   package:
     summary: Build the app and pack it as a release archive in bin
     deps: [build]
-    vars:
-      CONTENT: '{{if eq OS "darwin"}}FoxTerm.app{{else}}foxterm{{exeExt}}{{end}}'
     cmds:
-      - task: app-bundle
-      # The updater only accepts archives with a single file or folder at the top. COPYFILE_DISABLE
-      # keeps macOS from adding more.
-      - COPYFILE_DISABLE=1 tar -czf bin/foxterm-{{OS}}-{{ARCH}}.tar.gz -C bin {{.CONTENT}}
-
-  app-bundle:
-    internal: true
-    platforms: [darwin]
-    vars:
-      APP: bin/FoxTerm.app
-      # Such as 1.2.3 for 1.2.3-rc.1, because macOS only accepts numbers.
-      NUMBER: '{{if eq .VERSION "dev"}}0.0.0{{else}}{{regexReplaceAll "-.*" .VERSION ""}}{{end}}'
-    cmds:
-      - rm -rf {{.APP}}
-      - mkdir -p {{.APP}}/Contents/MacOS {{.APP}}/Contents/Resources
-      - cp {{.BIN}} {{.APP}}/Contents/MacOS/foxterm
-      - cp build/darwin/icons.icns {{.APP}}/Contents/Resources/icons.icns
-      - sed 's/0\.0\.0/{{.NUMBER}}/' build/darwin/Info.plist > {{.APP}}/Contents/Info.plist
-      # Without a certificate. Apple silicon does not run programs that are not signed at all.
-      - codesign --force --sign - {{.APP}}
-      - codesign --verify --deep --strict {{.APP}}
+      # The updater only accepts archives with a single file at the top.
+      - tar -czf bin/foxterm-{{OS}}-{{ARCH}}.tar.gz -C bin foxterm{{exeExt}}
 
   dev:
     summary: Run the app with hot reload

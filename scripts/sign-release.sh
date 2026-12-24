@@ -34,7 +34,7 @@ trap 'rm -rf "$tmp"' EXIT
 printf '%s\n' "$RELEASE_KEY" >"$tmp/key.pem"
 
 cd "$dir"
-for file in foxterm-{linux,darwin,windows}-{amd64,arm64}.tar.gz; do
+for file in foxterm-{linux,windows}-{amd64,arm64}.tar.gz; do
   mv -- "$file" "foxterm-$tag-${file#foxterm-}"
 done
 # Not in the archives: the updater only accepts archives with a single file.
