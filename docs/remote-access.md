@@ -8,7 +8,7 @@ FoxTerm opens no network port. The client runs the `ssh` of its system, which st
 > A client that you approve can do everything that you can do in FoxTerm on the host: type, answer permission dialogs, and open shells. Only approve your own computers.
 
 > [!NOTE]
-> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer, and have only been tested on one computer so far. Nothing here has been tested on Windows yet, neither as the host nor as the client.
+> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. Nothing here has been tested on Windows yet, neither as the host nor as the client.
 
 ## Requirements
 
@@ -137,7 +137,8 @@ Whoever can run `ssh` on the client can already log in to the host, without the 
 Change the choice under **Agents…** on the host. It applies right away: waiting requests end without an answer, a question that is open disappears, and text that was not sent is discarded. A prompt that you have already sent goes on.
 
 - Sessions keep running, unless you tick the box that closes them. It appears if agents lose access to any.
-- If the folder of a chosen project changes, agents lose access to it until you choose it again, or the project is back in the old folder. They then also get back the sessions that they opened there before, including ones that still run in the old folder. Close those first if you do not want that. A project that you remove and add again also has to be chosen again. With **All projects**, neither takes access away, but a prompt that was not sent is still discarded when the folder changes.
+- If the folder of a chosen project changes, agents lose access to it until you choose it again, or the project is back in the old folder. A project that you remove and add again also has to be chosen again. With **All projects**, neither takes access away.
+- Agents lose the sessions that they had opened in a project for good when its folder changes, also with **All projects**, and also if you change the folder back. For them, it is as if these did not exist, and they have to open new ones. For you, they keep running, but text that was not sent is discarded. They still count toward the 4 sessions, so close the ones that you do not need. Another name for a project changes nothing.
 - What agents have already read stays in their conversations on the client.
 - Removing the device takes everything away, not only the access for agents.
 
@@ -169,7 +170,7 @@ If a computer is lost, do both. **Replace…** next to the key of the computer r
 
 The keys and the lists are in the folder `remote` next to `settings.json`, which only your user can open. On Windows, the private keys are also encrypted for your user. Remote access makes this folder when you first turn it on or add a computer.
 
-The log has who connected, from where, and what they opened, changed, or were refused. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, and whether you sent or declined a prompt. It never has what was typed or shown, including prompts. Agents can add events quickly, and the oldest ones are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
+The log has who connected, from where, and what they opened, changed, or were refused. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, and whether you sent or declined a prompt. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
 
 ## If it does not work
 
