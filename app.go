@@ -80,7 +80,7 @@ func runApp() error {
 	if err != nil {
 		return err
 	}
-	remoteFolder := filepath.Join(filepath.Dir(store), "remote")
+	remoteFolder := remoteFolder(store)
 	remote = host.NewSwitch(host.SwitchConfig{
 		Folder: remoteFolder, Socket: remoteSocket, Manager: manager, App: version,
 		Defaults: func() api.Defaults { return remoteDefaults(prefs.get()) },
@@ -185,7 +185,7 @@ func runApp() error {
 		}
 	}
 	go func() {
-		if err := control.Serve(listener, manager, show); !errors.Is(err, net.ErrClosed) {
+		if err := control.Serve(listener, manager, client.NewAgents(computers), show); !errors.Is(err, net.ErrClosed) {
 			log.Print(err)
 		}
 	}()

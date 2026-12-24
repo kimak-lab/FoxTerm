@@ -75,9 +75,14 @@ type waitArgs struct {
 }
 
 // New creates the MCP server. launch opens the app if it is not running. If child is true,
-// the server offers no tools, so that sessions cannot spawn sessions endlessly.
-func New(version string, c *control.Client, launch func(context.Context) error, child bool) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: "foxterm", Version: version}, &mcp.ServerOptions{Instructions: instructions})
+// the server offers no tools, so that sessions cannot spawn sessions endlessly. remote adds the tools
+// for the user's other computers.
+func New(version string, c *control.Client, launch func(context.Context) error, child, remote bool) *mcp.Server {
+	text := instructions
+	if remote && !child {
+		text += remoteInstructions
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: "foxterm", Version: version}, &mcp.ServerOptions{Instructions: text})
 	if child {
 		return server
 	}
@@ -255,6 +260,9 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			}
 			return "Session closed. Continue with: " + i.ResumeCommand(), nil
 		})
+	if remote {
+		addRemote(server, c.Remote(), launch)
+	}
 	return server
 }
 

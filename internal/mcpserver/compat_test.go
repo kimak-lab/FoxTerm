@@ -35,7 +35,8 @@ type exchange struct {
 	Response any    `json:"response"`
 }
 
-// controlOps are all operations of the control socket.
+// controlOps are all operations of the control socket for the sessions of this computer. The ones for
+// other computers are in remote_test.go.
 var controlOps = []string{
 	"create-project", "list-projects", "update-project", "delete-project", "start", "resume", "rename", "type", "submit",
 	"send", "key", "wait", "screen", "list", "stop", "hook", "in-child", "show",
@@ -141,7 +142,7 @@ func compatApp(t *testing.T, hook []string) (h *harness, socket string, env []st
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, func() {})
+	go control.Serve(l, m, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	return &harness{t: t, manager: m, client: control.NewClient(socket)}, socket,
 		append(os.Environ(), "XDG_RUNTIME_DIR="+dir, "FOXTERM_SOCKET=foxterm")

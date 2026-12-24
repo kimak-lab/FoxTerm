@@ -18,6 +18,7 @@ import (
 
 	"foxterm/internal/control"
 	"foxterm/internal/mcpserver"
+	"foxterm/internal/remote/client"
 	"foxterm/internal/remote/connect"
 	"foxterm/internal/session"
 )
@@ -89,17 +90,31 @@ func runMCP() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	client := control.NewClient(socket)
-	launch := func(ctx context.Context) error { return launchApp(ctx, client, filepath.Dir(socket)) }
+	app := control.NewClient(socket)
+	launch := func(ctx context.Context) error { return launchApp(ctx, app, filepath.Dir(socket)) }
 	child := session.InChild()
 	if !child {
 		ask, cancel := context.WithTimeout(ctx, 2*time.Second)
-		child = client.InChild(ask, session.Ancestors())
+		child = app.InChild(ask, session.Ancestors())
 		cancel()
 	}
-	server := mcpserver.New(version, client, launch, child)
+	server := mcpserver.New(version, app, launch, child, !child && hasComputers())
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
+
+// hasComputers reports whether the user has added another computer. This only reads the list, and
+// creates nothing.
+func hasComputers() bool {
+	store, err := control.StorePath()
+	if err != nil {
+		return false
+	}
+	hosts, err := client.OpenHosts(remoteFolder(store))
+	return err == nil && len(hosts.List()) > 0
+}
+
+// remoteFolder has what remote access needs, next to the list of projects.
+func remoteFolder(store string) string { return filepath.Join(filepath.Dir(store), "remote") }
 
 // launchApp opens the app if it is not running yet, detached from this MCP process.
 func launchApp(ctx context.Context, c *control.Client, dir string) error {

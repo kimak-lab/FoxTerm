@@ -80,7 +80,7 @@ func newAppWith(t *testing.T, folder, store string) *app {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	go control.Serve(hooks, a.manager, func() {})
+	go control.Serve(hooks, a.manager, nil, func() {})
 	l, err := Listen(a.socket)
 	if err != nil {
 		t.Fatal(err)

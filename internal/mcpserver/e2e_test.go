@@ -87,7 +87,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, func() {})
+	go control.Serve(l, m, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	c := control.NewClient(socket)
 	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false)}
@@ -95,8 +95,13 @@ func openHarness(t *testing.T, store string) *harness {
 
 func connect(t *testing.T, c *control.Client, child bool) *mcp.ClientSession {
 	t.Helper()
+	return connectTo(t, c, child, false)
+}
+
+func connectTo(t *testing.T, c *control.Client, child, remote bool) *mcp.ClientSession {
+	t.Helper()
 	a, b := mcp.NewInMemoryTransports()
-	server := New("test", c, func(context.Context) error { return nil }, child)
+	server := New("test", c, func(context.Context) error { return nil }, child, remote)
 	if _, err := server.Connect(t.Context(), a, nil); err != nil {
 		t.Fatal(err)
 	}
