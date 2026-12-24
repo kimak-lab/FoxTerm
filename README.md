@@ -21,7 +21,7 @@ FoxTerm is a desktop app for Linux and Windows for running interactive Claude Co
 - **Status at a glance**: the window title tells you how many sessions are waiting for you.
 - **Control over MCP**: an agent can start a session, send a prompt, wait for the answer, and read the screen.
 - **You keep the approvals**: permission and folder trust dialogs can only be answered in the app window.
-- **Your other computers**: use the terminals of one computer from another one, over ssh. This is off until you turn it on.
+- **Your other computers**: use the terminals of one computer from another one, over ssh, and let your agents open sessions there. Both are off until you turn them on.
 - **Signed updates**: every release is signed, and the app checks the signature before it updates itself.
 
 Built with [Go](https://go.dev), [Wails v3](https://wails.io), [SvelteKit](https://svelte.dev), and [xterm.js](https://xtermjs.org).
@@ -122,9 +122,8 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
 - **AI CLIs**: for Claude Code and Codex, the model and permission mode that the New terminal dialog starts with, and the path of the program. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP use them too, unless the agent names its own model or permission mode. This includes `auto` and `default`.
 
   The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
-- **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way.
-
-- **Remote access**: whether your other computers may connect, which ones, and a log. See below. This is off by default.
+- **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way, and agents on your other computers always need your confirmation.
+- **Remote access**: whether your other computers may connect, which ones, which projects their agents may use, and a log. See below. This is off by default.
 
 Program paths apply to terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`. Windows does not use `SHELL`: the default there is PowerShell 7, or else Windows PowerShell.
 
@@ -134,7 +133,7 @@ Settings cannot be read or changed over MCP.
 
 FoxTerm can show the projects and terminals of another computer of yours, over ssh. Turn on **Settings > Remote access** on that computer, then choose **Add computer** in the sidebar of this one. Both must be in the same local network or VPN. [The guide](docs/remote-access.md) explains how to set it up, and what it does and does not protect.
 
-A computer that you approve can answer permission dialogs and open shells. Remote access has not been tested on Windows yet.
+A computer that you approve can answer permission dialogs and open shells. Its AI agents can do nothing until you allow it, for all projects or for the ones you choose. [They can then open sessions there](docs/remote-access.md#let-agents-use-another-computer), but every prompt and every permission dialog waits for you. Only Linux has been tested.
 
 ### Codex
 
@@ -169,6 +168,24 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in the
 
 Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none. Use `create_project` to choose the project name yourself, or to make a subfolder of a project its own project.
 
+### Tools for other computers
+
+An agent gets these if you have added another computer under [Remote access](#remote-access). They only work in projects that you allow on that computer.
+
+| Tool | Purpose |
+|---|---|
+| `remote_list` | Lists your other computers, the projects that agents may use there, and the sessions that agents opened from here |
+| `remote_start` | Opens a session called `name` in a `project` on a `computer`, with an `agent`, a `model`, and a `permission_mode` as for `start`. If `auto` or `default` is chosen in the settings there, the session gets `manual` |
+| `remote_prompt` | Writes a prompt or slash command without typing it into the terminal. More text is added on a new line, or replaces the first with `replace` |
+| `remote_send` | Shows you all of that text in the app window, on either computer. If you choose **Send**, it is typed and submitted. If not, it is discarded |
+| `remote_wait` | Waits until the session finishes or needs something, then returns the last answer |
+| `remote_read` | Reads the screen, up to 200 lines of scrollback, and the text that was not sent yet |
+| `remote_stop` | Closes a session that agents opened from here |
+
+These sessions are called `computer:project/terminal`, for example `desktop:online-shop/api`. The name of the computer is the one in your sidebar, in lowercase letters, digits, and hyphens.
+
+### Status
+
 The status is not derived from the screen text. For Claude Code it comes from hooks installed per session through `--settings`, and the terminal title tells when a dialog was answered. For Codex it comes from the terminal title, which is set to show only the run state, and hooks supply the rest. The statuses are `starting`, `idle`, `working`, `question`, `permission`, `confirm`, `ended`, plus `saved` for sessions that have not been reopened yet. Your own hooks and settings still apply.
 
 ## Limitations
@@ -181,7 +198,8 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be requested with `start`, and neither can `default`. A `start` without `permission_mode` does use them if you chose one in the settings. An agent can also switch a session to it with `Shift+Tab`, without asking you. An `auto` session can be used and resumed over MCP.
 - A mode chosen with `Shift+Tab` is not saved: a session that is reopened starts in the mode it was created with. A Claude Code session created with `default` is different, because Claude Code then restores its mode itself.
 - Shells are not visible over MCP, because typing in a shell would bypass permission dialogs.
-- Sessions on another computer are not visible over MCP. An agent only reaches the ones of the computer it runs on.
+- On another computer, an agent only reaches the sessions that agents opened from the computer it runs on, in projects that you allow there. It cannot press keys, reopen or rename sessions, or change projects there.
+- What a session shows can contain instructions that are meant to mislead the agent that reads it, for example from a file or a web page. Results from another computer are marked as data, but that does not stop this reliably.
 - A project that still has terminals, including shells, cannot be removed over MCP. Remove it in the app window, or close its terminals first.
 - The `!` prefix and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.

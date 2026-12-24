@@ -8,7 +8,7 @@ import (
 )
 
 // Backend has the terminals of one computer, for the app window. Agents never get one: over MCP, they
-// only reach the session.Manager of this computer.
+// reach the session.Manager of this computer, and other computers only through Agents.
 type Backend interface {
 	CreateProject(name, path string) (session.Project, error)
 	RenameProject(id, name string) (session.Project, error)

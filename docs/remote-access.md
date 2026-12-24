@@ -8,7 +8,7 @@ FoxTerm opens no network port. The client runs the `ssh` of its system, which st
 > A client that you approve can do everything that you can do in FoxTerm on the host: type, answer permission dialogs, and open shells. Only approve your own computers.
 
 > [!NOTE]
-> Remote access is new. It was tested between two apps on one Linux computer. It has not been tested on Windows yet, neither as the host nor as the client, and not over a VPN.
+> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer, and have only been tested on one computer so far. Nothing here has been tested on Windows yet, neither as the host nor as the client.
 
 ## Requirements
 
@@ -79,8 +79,69 @@ The projects of the host now appear in the sidebar of the client, below its own.
 - Everything that you do with a terminal of another computer says so, for example "Close terminal api on desktop?".
 - Whoever types in a terminal decides on its size. In the window of the other computer, a button in the title of the terminal fits it to that window again.
 - While there is no connection, nothing of what you type is sent, also not later. The host refuses what has been on its way for more than 5 seconds.
-- Agents on the client cannot see or control the terminals of the host.
+- Agents on the client cannot see or control anything on the host, unless you [allow it there](#let-agents-use-another-computer).
 - While remote access is on, closing the window on the host only hides it. Quitting the app or updating it stops the terminals.
+
+## Let agents use another computer
+
+An AI agent on the client, such as Claude Code, can open Claude Code and Codex sessions on the host, give them prompts, and read their answers. This is off until you allow it on the host, for each device. Both computers need a version of FoxTerm that has this.
+
+### Turn it on
+
+1. On the client, [connect your agent to FoxTerm](../README.md#connect-your-agents). If it was already running when you added your first other computer, let it reconnect to the MCP server, because the tools for other computers are only there if there is one.
+2. On the host, open **Settings > Remote access**, and choose **Agents…** next to the client.
+3. Choose what its agents may use, and save:
+
+| Choice | Agents on the client can open sessions in |
+|---|---|
+| **Off** | Nothing. This is the default, also after you remove a device and approve it again |
+| **Chosen projects** (recommended) | The projects that you tick. The list appears when you choose this |
+| **All projects** | Every project, also ones that are added later, by you or by an agent on the host |
+
+This can only be changed in the window on the host, not from the client and not over MCP.
+
+Run the agent on the client in a normal terminal, or in a shell of FoxTerm. Claude Code and Codex sessions that FoxTerm opened have no tools of FoxTerm, so that sessions cannot open sessions endlessly. Then ask it, for example: "Use foxterm to let Claude Code on desktop fix the failing test in online-shop."
+
+### What agents can do
+
+- They see the names of the projects that you allow, and the sessions that agents on the same device opened there. They do not see your own sessions, shells, sessions of other devices, folders, or whether there are other projects. They can only find out that a name is already taken in a project that you allow.
+- They can open sessions in the folder of such a project, but cannot add, change, or remove projects. At most 4 of their sessions run at the same time for each device.
+- They can choose the permission modes `manual`, `acceptEdits`, and, for Claude only, `plan`. Otherwise the one in the settings of the host is used, or `manual` if that is `auto` or `default`.
+- They can close their own sessions without asking you, also while these are working.
+- Prompts run with the account that is logged in to Claude Code or Codex on the host.
+
+> [!WARNING]
+> The choice of projects is not a sandbox. It decides where agents can open sessions, and what they see. A session can reach files outside of its project, as its permission mode and your answers allow.
+
+### What you answer
+
+- **Every prompt.** Above the terminal, FoxTerm shows all of the text that an agent wants to send, and which computer it is from. Nothing is typed into the terminal before you choose **Send**, and Enter in the terminal does not send it. This does not depend on the setting to confirm before sending. If you choose **Don't send**, the text is discarded.
+- **Every dialog.** Agents cannot answer permission dialogs, questions, or the dialog to trust a folder.
+
+You can do both in the window on the host or on the client. The first answer counts. The title of the window on the client also counts the sessions of agents on other computers that wait for you.
+
+FoxTerm refuses text with characters that do not show, because you could not check it. If something else may be in the input of the terminal, such as text that you typed yourself, it would be sent as well. **Send** then stays off until you tick **The input of the terminal is empty**. FoxTerm cannot check that, so clear the input first. In a very small terminal, scroll the bar to see this.
+
+### Text from the host can mislead an agent
+
+The agent on the client reads what sessions on the host show. A file, a web page, or the output of a command there can contain instructions that are meant for it. FoxTerm tells the agent that such text is data from another computer, removes characters that do not show, and limits its length, but no filter can stop this reliably.
+
+So let the agent on the client ask before it runs commands, and read a prompt before you send it, also if the agent says that it is harmless.
+
+### An agent that can use ssh does not need this
+
+Whoever can run `ssh` on the client can already log in to the host, without the choices, confirmations, and log described here. If they matter to you, do not let the agent run `ssh`, or read `~/.ssh` and the folder `remote` of FoxTerm.
+
+### Take it away
+
+Change the choice under **Agents…** on the host. It applies right away: waiting requests end without an answer, a question that is open disappears, and text that was not sent is discarded. A prompt that you have already sent goes on.
+
+- Sessions keep running, unless you tick the box that closes them. It appears if agents lose access to any.
+- If the folder of a chosen project changes, agents lose access to it until you choose it again, or the project is back in the old folder. They then also get back the sessions that they opened there before, including ones that still run in the old folder. Close those first if you do not want that. A project that you remove and add again also has to be chosen again. With **All projects**, neither takes access away, but a prompt that was not sent is still discarded when the folder changes.
+- What agents have already read stays in their conversations on the client.
+- Removing the device takes everything away, not only the access for agents.
+
+If the host restarts, the sessions of agents are saved like all others. Agents see them, but only you can open them again.
 
 ## Over the internet
 
@@ -102,12 +163,13 @@ If a computer is lost, do both. **Replace…** next to the key of the computer r
 
 - ssh decides who can log in to the host, and proves the host to the client. FoxTerm never turns off the check of the host key.
 - Inside of that connection, the two apps use TLS 1.3, and each proves itself with a key of its own. The host checks for every request whether the device is still approved.
-- An agent cannot turn remote access on or approve a device over MCP. `foxterm connect` also refuses to work inside a session.
+- An agent cannot turn remote access on, approve a device, or allow agents to use a computer over MCP. `foxterm connect` also refuses to work inside a session.
+- For agents on another computer, the host has operations of its own, and checks for each one whether you allow it for that device and project. It has to believe the client about whether you or an agent is asking. So this limits agents that use the tools of FoxTerm, not a program that pretends to be the app.
 - These guards do not stop another program that runs as the same user, on either computer. On the client, such a program can use your ssh key and read the key of FoxTerm. On the host, it can change the files of FoxTerm. This includes an agent that you allow to run commands without asking.
 
 The keys and the lists are in the folder `remote` next to `settings.json`, which only your user can open. On Windows, the private keys are also encrypted for your user. Remote access makes this folder when you first turn it on or add a computer.
 
-The log has who connected, from where, and what they opened, changed, or were refused. It never has what was typed or shown. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
+The log has who connected, from where, and what they opened, changed, or were refused. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, and whether you sent or declined a prompt. It never has what was typed or shown, including prompts. Agents can add events quickly, and the oldest ones are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
 
 ## If it does not work
 
@@ -120,3 +182,16 @@ The log has who connected, from where, and what they opened, changed, or were re
 | FoxTerm was not found on the other computer | FoxTerm is installed in another folder. Enter the full path as the command, such as `/opt/foxterm connect` |
 | The other computer has a different key than before | If you have replaced the key there, remove the computer and add it again. If not, find out why before you connect |
 | This computer is not approved on the other one anymore | It was removed there. Remove the computer here, and add it again |
+
+An agent can report these:
+
+| Message | What to do |
+|---|---|
+| Agents may not use desktop | [Turn it on](#turn-it-on) on the host |
+| There is no such project or session on desktop that you may use | Allow the project on the host. If you have, its folder may have changed since |
+| FoxTerm on desktop is too old for this | Update FoxTerm on the host |
+| Two computers are called "desktop" here | Add one of them again on the client, with another name. Only letters and digits count, so "My PC" and "my-pc" are the same |
+| desktop is not connected | Agents do nothing while there is no connection, also not later. Their sessions keep running |
+| It is not known whether this was done | The connection was lost before the host answered. Look at the session before the agent tries again |
+
+If the agent has no `remote_` tools, add the host on the client first, let the agent reconnect to the MCP server, and check that it does not run in a Claude Code or Codex session of FoxTerm.
