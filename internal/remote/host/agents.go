@@ -193,7 +193,9 @@ func (c *conn) agentDraft(a api.AgentDraftArgs) (any, error) {
 	text, err := d.Write(a.Text, a.Replace)
 	lost := c.agentKeeps(d)
 	i := d.Info()
-	c.logAgent("agent-draft", i, errors.Join(err, lost))
+	if d.First() {
+		c.logAgent("agent-draft", i, errors.Join(err, lost))
+	}
 	if lost != nil {
 		return nil, lost
 	}

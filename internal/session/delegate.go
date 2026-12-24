@@ -42,6 +42,8 @@ func (m *Manager) StartDelegated(from Origin, o StartOptions) (Info, error) {
 type Delegated struct {
 	m *Manager
 	s *session
+	// first is the result of First.
+	first bool
 }
 
 func (s *session) isFrom(device string) bool {

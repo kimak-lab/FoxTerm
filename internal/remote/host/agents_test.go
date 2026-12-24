@@ -616,6 +616,68 @@ func TestMovedWhileWaiting(t *testing.T) {
 	}
 }
 
+// An agent cannot push older events out of the log by changing its text.
+func TestDraftIsLoggedOnce(t *testing.T) {
+	a := newApp(t)
+	p := a.project()
+	d, info := a.approved("Laptop")
+	a.allow(info, access.AgentsAll)
+	d.open("work", "a")
+	at := named("work", "a")
+	count := func(line string) (n int) {
+		for _, l := range a.log() {
+			if l == line {
+				n++
+			}
+		}
+		return n
+	}
+	const secret = "only for the session"
+	change := func() {
+		for n := range 100 {
+			d.must("agent-draft", api.AgentDraftArgs{AgentArgs: at, Text: secret, Replace: n%2 == 1}, nil)
+			if d.call("agent-draft", api.AgentDraftArgs{AgentArgs: at, Text: secret + "\u200b"}, nil) == nil {
+				t.Fatal("hidden text was accepted")
+			}
+		}
+	}
+	answer := func(ok bool) {
+		d.must("agent-submit", at, nil)
+		i := a.info(info.ID, at)
+		if err := a.manager.Answer(i.ID, i.ConfirmID, session.Answer{OK: ok, Shown: true}); err != nil {
+			t.Fatal(err)
+		}
+		d.must("agent-wait", api.AgentWaitArgs{AgentArgs: at, Until: session.ForDone, Seconds: 20}, nil)
+	}
+	for n, end := range []func(){
+		func() { answer(false) },
+		func() { answer(true) },
+		func() { a.allow(info, access.AgentsOff); a.allow(info, access.AgentsChosen, p) },
+		func() {},
+	} {
+		change()
+		for _, result := range []string{"ok", "failed"} {
+			if got := count("agent-draft=" + result + " Laptop work/a"); got != n+1 {
+				t.Errorf("%d drafts are in the log as %s %d times", n+1, result, got)
+			}
+		}
+		end()
+	}
+
+	// What agents may not use is still in the log.
+	a.allow(info, access.AgentsOff)
+	if d.call("agent-draft", api.AgentDraftArgs{AgentArgs: at, Text: secret}, nil) == nil {
+		t.Error("not refused")
+	}
+	body, err := os.ReadFile(filepath.Join(a.folder, "access.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "request agent-draft") || strings.Contains(string(body), secret) {
+		t.Errorf("%s", body)
+	}
+}
+
 func TestAgentsAfterRestart(t *testing.T) {
 	dir := t.TempDir()
 	folder, store := filepath.Join(dir, "remote"), filepath.Join(dir, "projects.json")

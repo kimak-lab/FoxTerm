@@ -63,6 +63,21 @@ func (d *Delegated) Draft() string {
 func (d *Delegated) Write(text string, replace bool) (string, error) {
 	d.m.mu.Lock()
 	defer d.m.mu.Unlock()
+	all, err := d.writeLocked(text, replace)
+	noted := &d.s.written
+	if err != nil {
+		noted = &d.s.refused
+	}
+	d.first, *noted = !*noted, true
+	return all, err
+}
+
+// First reports whether the last Write was the first one with its result, accepted or refused, since the
+// session last had a draft that was sent, declined, or discarded. An agent cannot cause that alone, so
+// this limits how much it can write to a log.
+func (d *Delegated) First() bool { return d.first }
+
+func (d *Delegated) writeLocked(text string, replace bool) (string, error) {
 	s, next := d.s, strings.TrimSpace(text)
 	if s.movedLocked() {
 		return "", ErrMoved
@@ -153,12 +168,16 @@ func (m *Manager) leaveFolderLocked(p *project) {
 	}
 }
 
+// endDraftLocked empties the draft. The next text starts another one.
+func (s *session) endDraftLocked() { s.draft, s.written, s.refused = "", false, false }
+
 func (s *session) discardLocked() {
 	if s.question != nil {
 		s.question, s.submission = nil, noSubmission
 	}
 	if s.draft != "" {
-		s.draft, s.unsent = "", Withdrawn
+		s.endDraftLocked()
+		s.unsent = Withdrawn
 	}
 }
 
@@ -175,7 +194,8 @@ func (m *Manager) deliverLocked(s *session, a Answer, bracketed bool) error {
 	case strings.ContainsAny(text, "\n\t"):
 		return errors.New("The session does not accept text with several lines right now, because each line could be submitted.")
 	}
-	s.draft, s.question = "", nil
+	s.endDraftLocked()
+	s.question = nil
 	s.submission, s.delivering, s.leftover = submitted, true, false
 	s.changedLocked()
 	go m.deliver(s, text)

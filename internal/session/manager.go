@@ -206,6 +206,8 @@ type session struct {
 	draft    string
 	question *SendQuestion
 	unsent   Unsent
+	// written and refused mean that an agent has changed the draft, or tried to, since the last one ended.
+	written, refused bool
 	// leftover means that the input of the CLI may hold text that is not from the draft.
 	leftover bool
 	// entered is when Enter was last pressed, until the CLI takes the prompt. typedAfter means that
@@ -925,7 +927,8 @@ func (m *Manager) Answer(id, confirmID string, a Answer) error {
 	default:
 		s.submission = declined
 		if s.question != nil {
-			s.draft, s.question = "", nil
+			s.endDraftLocked()
+			s.question = nil
 		}
 		s.changedLocked()
 	}
