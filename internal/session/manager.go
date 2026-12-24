@@ -150,6 +150,10 @@ type Info struct {
 	Controller string `json:"controller"`
 	// Origin is the computer whose agent opened the session, or nil if it was not opened from another one.
 	Origin *Origin `json:"origin,omitempty"`
+	// Question is what Confirm is about, if an agent on another computer asks.
+	Question *SendQuestion `json:"question,omitempty"`
+	// Unsent is why the last text of an agent on another computer was not sent, or "".
+	Unsent Unsent `json:"unsent,omitempty"`
 
 	events int
 }
@@ -192,6 +196,21 @@ type session struct {
 	confirmID  string
 	typed      typing
 	changed    chan struct{}
+
+	// draft is the text of an agent on another computer that was not sent yet. It is not in the
+	// terminal. question is set while the user is asked about it.
+	draft    string
+	question *SendQuestion
+	unsent   Unsent
+	// leftover means that the input of the CLI may hold text that is not from the draft.
+	leftover bool
+	// entered is when Enter was last pressed, until the CLI takes the prompt. typedAfter means that
+	// there was more input since then.
+	entered    time.Time
+	typedAfter bool
+	// While a draft is delivered, held collects what the user types.
+	delivering bool
+	held       []byte
 }
 
 type Manager struct {
@@ -248,7 +267,7 @@ func (m *Manager) infoLocked(s *session) Info {
 		ID: s.id, ProjectID: s.project.id, Project: s.project.name, Kind: s.spec.Kind, Name: s.spec.Name, Cwd: s.spec.Cwd,
 		Status: s.state.status(), SessionID: s.state.sessionID, Resumable: s.state.conversation != "",
 		LastMessage: s.state.lastMessage, Error: s.state.err, Waiting: s.state.waiting(), events: s.state.events,
-		Origin: s.spec.Origin,
+		Origin: s.spec.Origin, Unsent: s.unsent,
 	}
 	if s.term != nil {
 		i.Controller = s.term.controlledBy()
@@ -257,6 +276,9 @@ func (m *Manager) infoLocked(s *session) Info {
 		switch s.submission {
 		case asking:
 			i.Status, i.ConfirmID = Confirm, s.confirmID
+			if s.question != nil {
+				i.Question = &SendQuestion{From: s.question.From, Text: s.question.Text, Leftover: s.leftover}
+			}
 		case submitted:
 			i.Status = Working
 		case declined:
@@ -264,7 +286,7 @@ func (m *Manager) infoLocked(s *session) Info {
 		}
 	}
 	if s.dead {
-		i.Status, i.ConfirmID, i.Waiting = Ended, "", []string{}
+		i.Status, i.ConfirmID, i.Question, i.Waiting = Ended, "", nil, []string{}
 	}
 	return i
 }
@@ -650,6 +672,7 @@ func (m *Manager) run(s *session) {
 		lost := failed && s.spec.Conversation != "" && strings.Contains(s.term.text(0), agents[s.spec.Kind].lost)
 		m.update(s, func() {
 			s.dead = true
+			s.discardLocked()
 			if lost {
 				s.state.conversation = ""
 			}
@@ -749,6 +772,9 @@ func (m *Manager) title(s *session, next Status) {
 		})
 	default:
 		m.update(s, func() {
+			if next == Working {
+				s.takenLocked()
+			}
 			s.state.show(next)
 			s.reactedLocked()
 		})
@@ -763,6 +789,9 @@ func (m *Manager) Hook(id string, e Event) error {
 	}
 	if a, ok := agents[s.spec.Kind]; ok {
 		m.update(s, func() {
+			if e.Name == "UserPromptSubmit" {
+				s.takenLocked()
+			}
 			a.apply(&s.state, e)
 			s.reactedLocked()
 		})
@@ -772,7 +801,14 @@ func (m *Manager) Hook(id string, e Event) error {
 
 // reactedLocked ends a submission once the program reacts to it, or moves on without it.
 func (s *session) reactedLocked() {
-	if s.submission == submitted || s.state.status() != Idle {
+	idle := s.state.status() == Idle
+	if s.delivering && idle {
+		return // Enter was not pressed yet, or a moment ago
+	}
+	if s.question != nil && !idle {
+		s.discardLocked()
+	}
+	if s.submission == submitted || !idle {
 		s.submission = noSubmission
 	}
 }
@@ -797,7 +833,10 @@ func (m *Manager) Type(name, text string) (Info, error) {
 	} else if strings.Contains(text, "\n") {
 		return Info{}, errors.New("The session does not accept text with several lines right now, because each line could be submitted.")
 	}
+	m.mu.Lock()
+	s.noteLocked(text)
 	s.input.push([]byte(text))
+	m.mu.Unlock()
 	time.Sleep(pasteDelay)
 	return m.info(s), nil
 }
@@ -835,24 +874,35 @@ func (m *Manager) Submit(ctx context.Context, name string) (Info, error) {
 // errQuestionChanged is for an answer that is late: what Enter does now is not what the user saw.
 var errQuestionChanged = errors.New("The question has changed. Check the terminal and answer again.")
 
-// Confirm answers Submit. It is only available from the UI. confirmID is the one of the question that
-// the user saw.
+// Confirm is Answer from a window that does not show the text of an agent on another computer.
 func (m *Manager) Confirm(id, confirmID string, ok bool) error {
+	return m.Answer(id, confirmID, Answer{OK: ok})
+}
+
+// Answer answers Submit and Delegated.Ask. It is only available from the UI. confirmID is the one of
+// the question that the user saw.
+func (m *Manager) Answer(id, confirmID string, a Answer) error {
 	s, err := m.running(id)
 	if err != nil {
 		return err
 	}
+	bracketed := s.term.mode(2004)
 	m.mu.Lock()
 	switch open := m.infoLocked(s).ConfirmID; {
 	case open == "":
 		err = errors.New("There is nothing to confirm anymore.")
 	case open != confirmID:
 		err = errQuestionChanged
-	case ok:
+	case a.OK && s.question != nil:
+		err = m.deliverLocked(s, a, bracketed)
+	case a.OK:
 		m.submittedLocked(s)
 		s.input.push([]byte("\r"))
 	default:
 		s.submission = declined
+		if s.question != nil {
+			s.draft, s.question = "", nil
+		}
 		s.changedLocked()
 	}
 	m.mu.Unlock()
@@ -866,6 +916,7 @@ func (m *Manager) Confirm(id, confirmID string, ok bool) error {
 // submittedLocked shows the session as working from just before Enter until the program reacts.
 func (m *Manager) submittedLocked(s *session) {
 	s.submission = submitted
+	s.enterLocked("\r")
 	s.changedLocked()
 	events := s.state.events
 	time.AfterFunc(sendTimeout, func() {
@@ -897,7 +948,10 @@ func (m *Manager) Key(name string, names []string) (Info, error) {
 		if k.app != "" && s.term.mode(1) {
 			seq = k.app
 		}
+		m.mu.Lock()
+		s.noteLocked(seq)
 		s.input.push([]byte(seq))
+		m.mu.Unlock()
 		time.Sleep(keyDelay)
 	}
 	return m.info(s), nil
@@ -964,7 +1018,8 @@ func (s *session) text(history int) string {
 //
 // Pressing Enter in the terminal answers the question of Submit too. confirmID is the one of the
 // question that the user saw while typing, or "". If that is not the current one, Enter would do
-// something else than the user meant, so nothing is typed.
+// something else than the user meant, so nothing is typed. The question of Delegated.Ask is not
+// answered this way, because its text is not in the terminal.
 func (m *Manager) Input(id, data, confirmID string) error {
 	s, err := m.running(id)
 	if err != nil {
@@ -972,21 +1027,31 @@ func (m *Manager) Input(id, data, confirmID string) error {
 	}
 	bracketed := s.term.mode(2004)
 	m.mu.Lock()
-	typed, answered := s.typed, false
-	if typed.enter(data, bracketed) {
-		open := m.infoLocked(s).ConfirmID
-		if open != confirmID {
+	if s.delivering {
+		s.held = append(s.held, data...)
+		m.mu.Unlock()
+		return nil
+	}
+	typed, open := s.typed, ""
+	pressed := typed.enter(data, bracketed)
+	if pressed && s.question == nil {
+		if open = m.infoLocked(s).ConfirmID; open != confirmID {
 			m.mu.Unlock()
 			return errQuestionChanged
 		}
-		if answered = open != ""; answered {
-			m.submittedLocked(s)
-		}
+	}
+	changed := s.noteLocked(data)
+	if open != "" {
+		m.submittedLocked(s)
+		changed = true
+	}
+	if pressed {
+		s.enterLocked(data)
 	}
 	s.typed = typed
 	s.input.push([]byte(data))
 	m.mu.Unlock()
-	if answered {
+	if changed {
 		m.changed()
 	}
 	return nil

@@ -61,6 +61,38 @@ func Run() bool {
 	return true
 }
 
+// Pastes is the end of the name of a folder where the fake CLIs tell pasted text apart, like the real
+// ones.
+const Pastes = "pastes"
+
+// prompts reads what is submitted: a line, or several if they are pasted.
+type prompts struct {
+	*bufio.Scanner
+	text string
+}
+
+func newPrompts() *prompts {
+	if cwd, _ := os.Getwd(); strings.HasSuffix(cwd, Pastes) {
+		fmt.Print("\x1b[?2004h")
+	}
+	return &prompts{Scanner: bufio.NewScanner(os.Stdin)}
+}
+
+func (p *prompts) Scan() bool {
+	const start, end = "\x1b[200~", "\x1b[201~"
+	if !p.Scanner.Scan() {
+		return false
+	}
+	p.text = p.Scanner.Text()
+	for strings.LastIndex(p.text, start) > strings.LastIndex(p.text, end) && p.Scanner.Scan() {
+		p.text += "\n" + p.Scanner.Text()
+	}
+	p.text = strings.NewReplacer(start, "", end, "").Replace(p.text)
+	return true
+}
+
+func (p *prompts) Text() string { return p.text }
+
 // flagValue returns the argument after flag, or "" without the flag.
 func flagValue(flag string) string {
 	if i := slices.Index(os.Args, flag); i >= 0 {
@@ -120,13 +152,14 @@ func fakeClaude() {
 	fmt.Printf("FAKE source=%s model=%v ", source, slices.Contains(os.Args, "--model"))
 	fmt.Printf("nested=%q child=%s ", os.Getenv("CLAUDECODE"), os.Getenv(session.ChildMarker))
 	fmt.Printf("mode=%s using=%s\n", flagValue("--permission-mode"), flagValue("--model"))
+	in := newPrompts() // before the session is ready
 	if cwd, _ := os.Getwd(); strings.HasSuffix(cwd, "untrusted") {
 		fmt.Println("Trust this repository?")
 	} else {
 		fire("SessionStart", map[string]any{"source": source})
 	}
 	waiting := false
-	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+	for in.Scan() {
 		line := in.Text()
 		if waiting {
 			waiting = false
@@ -191,12 +224,13 @@ func fakeCodex() {
 	}
 	fmt.Printf("CODEX source=%s model=%v child=%s\n", source, slices.Contains(os.Args, "-m"), os.Getenv(session.ChildMarker))
 	fmt.Printf("using=%s sandbox=%s\n", flagValue("-m"), flagValue("-s"))
+	in := newPrompts()
 	title("Ready")
 	title("⠋ Starting")
 	time.Sleep(700 * time.Millisecond)
 	title("Ready")
 	asking := false
-	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+	for in.Scan() {
 		line := in.Text()
 		if asking {
 			asking = false

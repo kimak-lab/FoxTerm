@@ -3,10 +3,12 @@ package mcpserver
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"foxterm/internal/fakecli"
 	"foxterm/internal/session"
 )
 
@@ -121,4 +123,56 @@ func TestDelegatedMode(t *testing.T) {
 	h.manager.Configure(o)
 	h.delegated("asked", session.StartOptions{PermissionMode: "plan"})
 	h.shows("asked/a", "mode=plan")
+}
+
+// What a CLI gets is what the user was shown, for real terminals.
+func TestDraftArrives(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the console of Windows does not pass on pasted lines to the fake CLI")
+	}
+	for _, kind := range []session.Kind{session.Claude, session.Codex} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			d := h.delegated("shop-"+fakecli.Pastes, session.StartOptions{Kind: kind})
+			answer := func(a session.Answer) {
+				t.Helper()
+				i, err := d.Ask()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := h.manager.Answer(i.ID, i.ConfirmID, a); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write := func(text string) {
+				t.Helper()
+				if _, err := d.Write(text, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			arrives := func(want string) {
+				t.Helper()
+				answer(session.Answer{OK: true, Shown: true})
+				if i := d.Wait(t.Context(), session.ForDone, 10*time.Second); i.LastMessage != "echo: "+want {
+					t.Fatalf("got %.200q, want %.200q", i.LastMessage, want)
+				}
+			}
+			write("one\ntwo")
+			write("three")
+			arrives("one\ntwo\nthree")
+			write("declined")
+			answer(session.Answer{})
+			write("withdrawn")
+			h.manager.Withdraw(func(session.Info) bool { return true })
+			write("new")
+			arrives("new")
+			// A terminal takes lines of up to 4,096 bytes.
+			line := strings.Repeat("x", 1999)
+			long := strings.Repeat(line+"\n", 9) + line
+			write(long)
+			arrives(long)
+		})
+	}
 }

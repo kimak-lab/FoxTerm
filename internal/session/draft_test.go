@@ -1,0 +1,458 @@
+package session
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"foxterm/internal/pty"
+)
+
+// newDelegated returns a session of an agent on another computer whose input goes nowhere, so that a
+// test sees every byte.
+func newDelegated(t *testing.T) (*Manager, *Delegated) {
+	t.Helper()
+	m, err := NewManager(Config{Options: Options{SkipConfirm: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &session{
+		id: "a", project: &project{name: "shop"}, state: *play(Event{Name: "SessionStart"}), pty: &pty.PTY{},
+		spec: spec{Kind: Claude, Name: "a", Origin: &Origin{Device: "id", Name: "laptop"}},
+		term: newTerminal(20, 5), input: newQueue(), changed: make(chan struct{}),
+	}
+	s.term.write([]byte("\x1b[?2004h"))
+	m.sessions = append(m.sessions, s)
+	d, err := m.DelegatedAt("id", "shop/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, d
+}
+
+// typed returns what was typed since the last call.
+func (d *Delegated) typed() string {
+	d.s.input.mu.Lock()
+	defer d.s.input.mu.Unlock()
+	out := string(d.s.input.buf)
+	d.s.input.buf = nil
+	return out
+}
+
+func (d *Delegated) write(t *testing.T, text string) {
+	t.Helper()
+	if _, err := d.Write(text, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (d *Delegated) ask(t *testing.T) Info {
+	t.Helper()
+	i, err := d.Ask()
+	if err != nil || i.Status != Confirm || i.Question == nil {
+		t.Fatal(i, err)
+	}
+	return i
+}
+
+// settle waits until the text is delivered.
+func (d *Delegated) settle(t *testing.T) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		d.m.mu.Lock()
+		done := !d.s.delivering
+		d.m.mu.Unlock()
+		if done {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("not delivered")
+		}
+	}
+}
+
+func pasted(text string) string { return pasteStart + text + pasteEnd + "\r" }
+
+// expect sends the open question and checks that exactly want arrives, and nothing before.
+func (d *Delegated) expect(t *testing.T, a Answer, want string) {
+	t.Helper()
+	i := d.Info()
+	if got := d.typed(); got != "" {
+		t.Fatalf("typed before the user agreed: %q", got)
+	}
+	if i.Question == nil || i.Question.Text != want {
+		t.Fatalf("the user is shown %+v, not %q", i.Question, want)
+	}
+	if err := d.m.Answer("a", i.ConfirmID, a); err != nil {
+		t.Fatal(err)
+	}
+	d.settle(t)
+	if got := d.typed(); got != pasted(want) {
+		t.Fatalf("typed %q, want %q", got, want)
+	}
+	// The CLI takes the prompt, and finishes.
+	for _, name := range []string{"UserPromptSubmit", "Stop"} {
+		if err := d.m.Hook("a", Event{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+var send = Answer{OK: true, Shown: true}
+
+func TestDraftIsShownWhole(t *testing.T) {
+	t.Parallel()
+	_, d := newDelegated(t)
+	d.write(t, " one\ntwo ")
+	d.write(t, "three")
+	if all, err := d.Write("four", false); err != nil || all != "one\ntwo\nthree\nfour" || d.Draft() != all {
+		t.Fatalf("%q %v", all, err)
+	}
+	d.ask(t)
+	d.expect(t, send, "one\ntwo\nthree\nfour")
+	if d.Draft() != "" {
+		t.Error("the draft is still there")
+	}
+	if _, err := d.Ask(); err == nil {
+		t.Error("asked without text")
+	}
+
+	// As long as allowed, and not one character more.
+	long := strings.Repeat("é", MaxDraft-2)
+	d.write(t, long)
+	if _, err := d.Write("ab", false); err == nil || d.Draft() != long {
+		t.Error("a text that is too long was accepted, or changed the draft", err)
+	}
+	d.write(t, "a")
+	d.ask(t)
+	d.expect(t, send, long+"\na")
+
+	d.write(t, "wrong")
+	if all, err := d.Write("right", true); err != nil || all != "right" {
+		t.Fatal(all, err)
+	}
+	d.ask(t)
+	d.expect(t, send, "right")
+}
+
+func TestUnsentTextIsGone(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	all := func(Info) bool { return true }
+	for name, drop := range map[string]func(){
+		"declined": func() {
+			if err := m.Answer("a", d.ask(t).ConfirmID, Answer{}); err != nil || !d.Info().Declined {
+				t.Error("not declined", err)
+			}
+		},
+		"declined in an old window": func() {
+			if err := m.Confirm("a", d.ask(t).ConfirmID, false); err != nil {
+				t.Error(err)
+			}
+		},
+		"withdrawn": func() {
+			id := d.ask(t).ConfirmID
+			m.Withdraw(all)
+			if i := d.Info(); i.Status != Idle || i.Unsent != Withdrawn {
+				t.Errorf("%+v", i)
+			}
+			if m.Answer("a", id, send) == nil {
+				t.Error("a question was answered that is gone")
+			}
+		},
+		"withdrawn before the question": func() { m.Withdraw(all) },
+		"the user went on": func() {
+			d.ask(t)
+			_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+			if i := d.Info(); i.Status != Working || i.Unsent != Withdrawn {
+				t.Errorf("%+v", i)
+			}
+			_ = m.Hook("a", Event{Name: "Stop"})
+		},
+	} {
+		d.write(t, "old")
+		drop()
+		if got := d.typed(); got != "" || d.Draft() != "" {
+			t.Fatalf("%s: typed %q, draft %q", name, got, d.Draft())
+		}
+		d.write(t, "new")
+		if i := d.Info(); i.Unsent != "" || i.Declined {
+			t.Errorf("%s: %+v", name, i)
+		}
+		d.ask(t)
+		d.expect(t, send, "new")
+	}
+
+	d.write(t, "keep")
+	m.Withdraw(func(i Info) bool { return i.Origin.Device == "other" })
+	if d.Draft() != "keep" {
+		t.Error("the draft of another device was withdrawn")
+	}
+}
+
+func TestDraftIsRefused(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	d.write(t, "keep")
+	for _, text := range []string{
+		"", " \n", "/", "!ls", "/permissions", "a\x1b[201~b", "a\u202eb", "a\u200bb", "a\U000e0041b", "a\xffb",
+	} {
+		if _, err := d.Write(text, true); err == nil {
+			t.Errorf("%q was accepted", text)
+		}
+	}
+	if _, err := d.Write(" ", false); err == nil {
+		t.Error("nothing was added")
+	}
+	if d.Draft() != "keep" {
+		t.Errorf("the draft is %q", d.Draft())
+	}
+
+	// The text cannot change while the user reads it.
+	d.ask(t)
+	if _, err := d.Write("more", false); err == nil || d.Info().Question.Text != "keep" {
+		t.Error("the question has changed", err)
+	}
+	if _, err := d.Ask(); err == nil {
+		t.Error("asked twice")
+	}
+	m.Withdraw(func(Info) bool { return true })
+
+	_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+	_ = m.Hook("a", Event{Name: "PermissionRequest", Tool: "Bash", Key: "k"})
+	if _, err := d.Write("yes", false); err == nil {
+		t.Error("wrote during a permission dialog")
+	}
+	if _, err := d.Ask(); err == nil {
+		t.Error("asked during a permission dialog")
+	}
+	if got := d.typed(); got != "" {
+		t.Errorf("typed %q", got)
+	}
+}
+
+func TestOtherTextInTheTerminal(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	for name, typeRest := range map[string]func() error{
+		"the user":                    func() error { return m.Input("a", "rest", "") },
+		"an agent on this computer":   func() error { _, err := m.Type("shop/a", "rest"); return err },
+		"a key of an agent over here": func() error { _, err := m.Key("shop/a", []string{"Up"}); return err },
+	} {
+		if err := typeRest(); err != nil {
+			t.Fatal(name, err)
+		}
+		d.typed()
+		d.write(t, "draft")
+		i := d.ask(t)
+		if !i.Question.Leftover || m.Answer("a", i.ConfirmID, send) == nil || d.typed() != "" {
+			t.Fatalf("%s: sent with other text: %+v", name, i.Question)
+		}
+		// The user clears the input, which changes the question, and says so.
+		if err := m.Input("a", "\x15", i.ConfirmID); err != nil {
+			t.Fatal(err)
+		}
+		d.typed()
+		if m.Answer("a", i.ConfirmID, Answer{OK: true, Shown: true, Empty: true}) == nil {
+			t.Fatalf("%s: an answer from before the last key was accepted", name)
+		}
+		d.expect(t, Answer{OK: true, Shown: true, Empty: true}, "draft")
+		if d.write(t, "x"); d.ask(t).Question.Leftover {
+			t.Errorf("%s: still there after the CLI took the prompt", name)
+		}
+		m.Withdraw(func(Info) bool { return true })
+	}
+}
+
+func TestWhatLeavesText(t *testing.T) {
+	for keys, want := range map[string][2]bool{ // at the prompt, and in a dialog
+		"":                            {false, false},
+		"\r":                          {false, false},
+		"\x1b[I":                      {false, false},
+		"\x1b[O\x1b[I":                {false, false},
+		"\x1b[<64;10;20M\x1b[<0;1;2m": {false, false},
+		"\x1b[M !!":                   {false, false},
+		"\x1b[?1;2c\x1b[>0;276;0c":    {false, false},
+		"\x1b[12;40R":                 {false, false},
+		"\x1b]11;rgb:0/0/0\x1b\\":     {false, false},
+		"y":                           {true, false},
+		"\x1b[B\x1b[B\r":              {true, false},
+		"\x1bOA":                      {true, false},
+		"2\r":                         {true, false},
+		"\x1b":                        {true, true},
+		"\x03":                        {true, true},
+		"\x1b[Ihello":                 {true, true},
+		"no, do it another way":       {true, true},
+		pasteStart + "1" + pasteEnd:   {true, true},
+		pasteStart + "a\r" + pasteEnd: {true, true},
+	} {
+		rest := typedKeys(keys)
+		if got := [2]bool{leavesText(rest, false), leavesText(rest, true)}; got != want {
+			t.Errorf("%q: got %v, want %v", keys, got, want)
+		}
+	}
+}
+
+// Only what the CLI has reported to have taken is gone.
+func TestLeftoverEnds(t *testing.T) {
+	m, d := newDelegated(t)
+	left := func(want bool, what string) {
+		t.Helper()
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if d.s.leftover != want {
+			t.Errorf("%s: got %v", what, d.s.leftover)
+		}
+	}
+	input := func(data string) {
+		t.Helper()
+		if err := m.Input("a", data, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hook := func(name string) { _ = m.Hook("a", Event{Name: name, Tool: "Bash", Key: "k"}) }
+
+	input("\x1b[I")
+	left(false, "focus")
+	input("hello")
+	left(true, "text")
+	hook("UserPromptSubmit") // of a prompt that the CLI starts by itself
+	hook("Stop")
+	left(true, "another prompt")
+	input("\r")
+	left(true, "Enter that was not taken yet")
+	hook("UserPromptSubmit")
+	left(false, "taken")
+	hook("PermissionRequest")
+	input("y\r")
+	left(false, "a dialog")
+	hook("PostToolUse")
+	input("next")
+	left(true, "text while it works")
+	hook("Stop")
+	input("\rmore")
+	hook("UserPromptSubmit")
+	left(true, "text after Enter")
+	hook("Stop")
+	input("\r")
+	hook("UserPromptSubmit")
+	left(false, "taken")
+	input("\x1b")
+	left(true, "Escape can bring the prompt back")
+	hook("Interrupt")
+
+	input("\r")
+	m.mu.Lock()
+	d.s.entered = time.Now().Add(-2 * enterTimeout)
+	m.mu.Unlock()
+	hook("UserPromptSubmit")
+	left(true, "taken much later")
+}
+
+// Enter in the terminal does not send a text that is not in the terminal, and neither does a window
+// that cannot show it.
+func TestOnlyTheWindowSendsADraft(t *testing.T) {
+	m, d := newDelegated(t)
+	d.write(t, "draft")
+	i := d.ask(t)
+	if m.Confirm("a", i.ConfirmID, true) == nil || m.Answer("a", i.ConfirmID, Answer{OK: true, Empty: true}) == nil {
+		t.Error("sent without showing the text")
+	}
+	if err := m.Input("a", "\r", i.ConfirmID); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.typed(); got != "\r" || d.Info().Status != Confirm {
+		t.Errorf("typed %q, status %s", got, d.Info().Status)
+	}
+	d.expect(t, send, "draft")
+
+	// For an agent on this computer, Enter still answers.
+	m.Configure(Options{})
+	go m.Submit(t.Context(), "shop/a")
+	id := ""
+	for deadline := time.Now().Add(5 * time.Second); id == "" && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		id = d.Info().ConfirmID
+	}
+	if err := m.Input("a", "\r", id); err != nil || id == "" || d.Info().Status != Working {
+		t.Error(id, err, d.Info().Status)
+	}
+}
+
+func TestTypingWhileDelivering(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	d.write(t, "draft")
+	if err := m.Answer("a", d.ask(t).ConfirmID, send); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"a", "b"} {
+		if err := m.Input("a", key, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if i := d.Info(); i.Status != Working {
+		t.Error(i.Status)
+	}
+	if _, err := m.Type("shop/a", "x"); err == nil {
+		t.Error("an agent on this computer typed in between")
+	}
+	d.settle(t)
+	if got := d.typed(); got != pasted("draft")+"ab" {
+		t.Errorf("typed %q", got)
+	}
+	_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+	_ = m.Hook("a", Event{Name: "Stop"})
+	if d.write(t, "x"); !d.ask(t).Question.Leftover {
+		t.Error("what the user typed was forgotten")
+	}
+}
+
+func TestSessionChangesWhileDelivering(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	d.write(t, "draft")
+	if err := m.Answer("a", d.ask(t).ConfirmID, send); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(pasteDelay / 3)
+	_ = m.Hook("a", Event{Name: "PermissionRequest", Tool: "Bash", Key: "k"})
+	d.settle(t)
+	if got := d.typed(); got != strings.TrimSuffix(pasted("draft"), "\r") {
+		t.Errorf("typed %q", got)
+	}
+	if i := d.Info(); i.Unsent != Incomplete || i.Status != Permission {
+		t.Errorf("%+v", i)
+	}
+	_ = m.Hook("a", Event{Name: "PostToolUse", Tool: "Bash", Key: "k"})
+	if d.write(t, "x"); !d.ask(t).Question.Leftover {
+		t.Error("the text that is still there was forgotten")
+	}
+}
+
+func TestLinesNeedPaste(t *testing.T) {
+	m, d := newDelegated(t)
+	d.s.term.write([]byte("\x1b[?2004l"))
+	d.write(t, "one\ntwo")
+	if m.Answer("a", d.ask(t).ConfirmID, send) == nil || d.typed() != "" || d.Info().Status != Confirm {
+		t.Error("each line would be submitted")
+	}
+}
+
+// The question of an agent on this computer is not about the draft.
+func TestDraftOutlivesOtherQuestion(t *testing.T) {
+	m, d := newDelegated(t)
+	m.Configure(Options{})
+	d.write(t, "draft")
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	i, err := m.Submit(ctx, "shop/a")
+	if err != nil || i.Status != Confirm || i.Question != nil {
+		t.Fatal(i, err)
+	}
+	if err := m.Confirm("a", i.ConfirmID, false); err != nil || d.Draft() != "draft" {
+		t.Errorf("%v, the draft is %q", err, d.Draft())
+	}
+	d.ask(t)
+	d.expect(t, send, "draft")
+}

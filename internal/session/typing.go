@@ -1,6 +1,9 @@
 package session
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 const (
 	pasteStart = "\x1b[200~"
@@ -36,4 +39,22 @@ func (t *typing) enter(data string, bracketed bool) bool {
 		}
 	}
 	return pressed
+}
+
+var (
+	// reports are what a terminal sends by itself: focus, mouse, and answers to queries.
+	reports = regexp.MustCompile(`\x1b\[[IO]|\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[\d+;\d+;\d+M|(?s:\x1b\[M...)|` +
+		`\x1b\[[?>=][\d;]*(?:c|u|n|R|\$y)|\x1b\[\d+;\d+R|\x1b\[0n|\x1b[\]P][^\x07\x1b]*(?:\x07|\x1b\\)`)
+	// dialogKeys are the keys that answer a dialog.
+	dialogKeys = regexp.MustCompile(`^(?:\x1b[\[O][A-DZ]|[ \t\r0-9yYnN])+$`)
+)
+
+// typedKeys returns the input without what the terminal sends by itself.
+func typedKeys(data string) string { return reports.ReplaceAllString(data, "") }
+
+// leavesText reports whether keys can leave something in the input of a CLI, where it would be
+// submitted with the next prompt. In a dialog, the keys that answer it do not. Escape and Ctrl+C do
+// everywhere, because a CLI can put an interrupted prompt back.
+func leavesText(keys string, dialog bool) bool {
+	return strings.Trim(keys, "\r") != "" && !(dialog && dialogKeys.MatchString(keys))
 }
