@@ -173,6 +173,22 @@ func (h *harness) eventually(what string, ok func() bool) {
 	}
 }
 
+// shows waits for text on the screen. A hook can say that a session is ready before the terminal has
+// passed on everything that the CLI printed until then.
+func (h *harness) shows(name, pattern string) {
+	h.t.Helper()
+	re, last := regexp.MustCompile(pattern), ""
+	h.t.Cleanup(func() {
+		if h.t.Failed() {
+			h.t.Logf("the last screen of %s: %q", name, last)
+		}
+	})
+	h.eventually(name+" shows "+pattern, func() bool {
+		last, _ = h.call("screen", args{"name": name})
+		return re.MatchString(last)
+	})
+}
+
 // leave ends the program of a terminal on Windows, where a folder cannot be moved or deleted while a
 // program runs in it. It returns the status that the terminal has from then on.
 func (h *harness) leave(id string) session.Status {
@@ -558,11 +574,16 @@ func TestStartUsesSettings(t *testing.T) {
 		session.Codex:  {Model: "gpt-x", PermissionMode: "acceptEdits"},
 	}})
 	cwd := folder(t, "shop")
-	h.want(`mode=auto using=opus\b`, "start", args{"name": "a", "cwd": cwd})
-	h.want(`mode=plan using=sonnet\b`, "start", args{"name": "b", "cwd": cwd, "model": "sonnet", "permission_mode": "plan"})
-	h.want(`mode=manual using=opus\b`, "start", args{"name": "c", "cwd": cwd, "permission_mode": "manual"})
-	h.want(`using=gpt-x sandbox=workspace-write`, "start", args{"agent": "codex", "name": "d", "cwd": cwd})
-	h.want(`using=m sandbox=read-only`, "start", args{"agent": "codex", "name": "e", "cwd": cwd, "model": "m", "permission_mode": "manual"})
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": cwd})
+	h.shows("shop/a", `mode=auto using=opus\b`)
+	h.want(`status: idle`, "start", args{"name": "b", "cwd": cwd, "model": "sonnet", "permission_mode": "plan"})
+	h.shows("shop/b", `mode=plan using=sonnet\b`)
+	h.want(`status: idle`, "start", args{"name": "c", "cwd": cwd, "permission_mode": "manual"})
+	h.shows("shop/c", `mode=manual using=opus\b`)
+	h.want(`status: idle`, "start", args{"agent": "codex", "name": "d", "cwd": cwd})
+	h.shows("shop/d", `using=gpt-x sandbox=workspace-write`)
+	h.want(`status: idle`, "start", args{"agent": "codex", "name": "e", "cwd": cwd, "model": "m", "permission_mode": "manual"})
+	h.shows("shop/e", `using=m sandbox=read-only`)
 	// The settings may choose auto, but an agent may still not ask for it.
 	h.deny("start", args{"name": "f", "cwd": cwd, "permission_mode": session.AutoMode})
 }
