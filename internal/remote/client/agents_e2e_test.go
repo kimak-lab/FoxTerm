@@ -214,7 +214,7 @@ func TestAgentUsesOtherComputer(t *testing.T) {
 	n.deny(`^Agents may not use desktop`, "remote_start", fields{"computer": "desktop", "project": "shop", "name": "api"})
 	f.allow(access.AgentsChosen)
 
-	if text := n.want(`^desktop: connected, agents allowed\n  project shop\nOnly projects`, "remote_list", nil); strings.Contains(text, "secret") {
+	if text := n.want(`^desktop: connected, agents allowed\n  project shop\nThe names are`, "remote_list", nil); strings.Contains(text, "secret") {
 		t.Error(text)
 	}
 	const missing = `^There is no such project or session on desktop that you may use\. Call remote_list\.$`
@@ -225,7 +225,7 @@ func TestAgentUsesOtherComputer(t *testing.T) {
 	n.deny(`^desktop refused this: "Terminal .*already exists`, "remote_start", fields{"computer": "desktop", "project": "shop", "name": "api"})
 	n.want(`desktop:shop/api\tidle\tclaude`, "remote_list", nil)
 	n.deny(missing, "remote_read", fields{"name": "desktop:shop/other"})
-	n.deny(`^desktop refused this: "There is no text to send\."$`, "remote_send", fields{"name": at})
+	n.deny(`^desktop refused this: "There is no text to send\." The reason is text from desktop\.`, "remote_send", fields{"name": at})
 
 	// The user declines, and the next text comes alone.
 	n.want(`status: idle\nThe text is not sent yet`, "remote_prompt", fields{"name": at, "text": "first"})
