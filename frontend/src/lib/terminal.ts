@@ -8,12 +8,7 @@ import { SessionService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
 import { sendsAltBackspace } from '#lib/keys.ts';
 import { settings } from '#lib/settings.svelte.ts';
-
-interface Output {
-	id: string;
-	seq: number;
-	data: string;
-}
+import { OutputOrder, type Output } from '#lib/updates.ts';
 
 // The background and foreground must match the ones in internal/session/terminal.go.
 const darkTheme: ITheme = {
@@ -213,20 +208,10 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		return false;
 	});
 
-	// Output that arrives before the initial screen is ready, or out of order, is held back.
-	const held = new Map<number, string>();
-	let next: number | undefined;
-	function flush() {
-		if (next === undefined) return;
-		for (let data = held.get(next); data !== undefined; data = held.get(next)) {
-			held.delete(next++);
-			term.write(decode(data));
-		}
-	}
+	let viewer: string | undefined;
+	const order = new OutputOrder((data) => term.write(decode(data)));
 	const off = Events.On('output', (e: { data: Output }) => {
-		if (e.data.id !== id || (next !== undefined && e.data.seq < next)) return;
-		held.set(e.data.seq, e.data.data);
-		flush();
+		if (e.data.id === id) order.receive(e.data);
 	});
 
 	// Dragging a grid divider changes the size continuously, so the program is only told once
@@ -243,7 +228,8 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 
 	void SessionService.Attach(id).then(
 		(screen) => {
-			if (closed) return;
+			viewer = screen.viewer;
+			if (closed) return void SessionService.Detach(viewer);
 			term.resize(screen.cols, screen.rows);
 			term.write(screen.data, () => {
 				if (closed) return;
@@ -255,9 +241,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 				if (requested === id || lostFocus(id)) term.focus();
 				if (requested === id) requested = undefined;
 			});
-			for (const seq of held.keys()) if (seq <= screen.seq) held.delete(seq);
-			next = screen.seq + 1;
-			flush();
+			order.start(viewer, screen.seq);
 		},
 		() => {} // the session was closed before it could be shown
 	);
@@ -275,7 +259,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 			clearTimeout(resizing);
 			observer.disconnect();
 			term.dispose();
-			void SessionService.Detach(id);
+			if (viewer) void SessionService.Detach(viewer);
 		}
 	};
 }

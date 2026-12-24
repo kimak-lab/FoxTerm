@@ -36,17 +36,16 @@ type terminal struct {
 	modes      map[int]bool
 	cols, rows int
 	scrollback int
-	// out is output not yet sent to the UI. It is only filled while a UI is attached.
-	out      []byte
-	attached bool
-	seq      uint64
+	viewers    []*Viewer
+	// ended is closed when no more output follows.
+	ended chan struct{}
 	// onTitle is called for every new title, without holding mu. It is set before the first write.
 	onTitle func(string)
 	titles  []string
 }
 
 func newTerminal(cols, rows int) *terminal {
-	t := &terminal{emu: cvt.NewEmulator(cols, rows), modes: map[int]bool{}, cols: cols, rows: rows}
+	t := &terminal{emu: cvt.NewEmulator(cols, rows), modes: map[int]bool{}, cols: cols, rows: rows, ended: make(chan struct{})}
 	t.configure(Options{})
 	t.emu.SetCallbacks(cvt.Callbacks{Title: func(title string) { t.titles = append(t.titles, title) }})
 	track := func(on bool) cvt.CsiHandler {
@@ -86,8 +85,8 @@ func (t *terminal) configure(o Options) {
 func (t *terminal) write(p []byte) {
 	t.mu.Lock()
 	_, _ = t.emu.Write(p)
-	if t.attached {
-		t.out = append(t.out, p...)
+	for _, v := range t.viewers {
+		v.outputLocked(p)
 	}
 	titles := t.titles
 	t.titles = nil
@@ -99,17 +98,14 @@ func (t *terminal) write(p []byte) {
 	}
 }
 
-// take returns the pending output and its sequence number.
-func (t *terminal) take() ([]byte, uint64) {
+// end tells the viewers that no more output follows.
+func (t *terminal) end() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if len(t.out) == 0 {
-		return nil, 0
+	close(t.ended)
+	for _, v := range t.viewers {
+		v.signal()
 	}
-	p := t.out
-	t.out = nil
-	t.seq++
-	return p, t.seq
 }
 
 func (t *terminal) mode(m int) bool {
@@ -125,29 +121,22 @@ func (t *terminal) resize(cols, rows int) {
 	t.emu.Resize(cols, rows)
 }
 
-func (t *terminal) detach() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.attached, t.out = false, nil
-}
-
 // Screen is terminal content that can be written to an empty emulator of the same size.
 type Screen struct {
 	Data string `json:"data"`
-	// Seq is the number of the last output already included in Data.
-	Seq  uint64 `json:"seq"`
 	Cols int    `json:"cols"`
 	Rows int    `json:"rows"`
 }
 
-func (t *terminal) attach() Screen {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.attached, t.out = true, nil
-
+// screenLocked returns the screen with history lines above it, or all of them for AllHistory.
+func (t *terminal) screenLocked(history int) Screen {
 	var b strings.Builder
 	sb := t.emu.Scrollback()
-	for i := range sb.Len() {
+	first := 0
+	if history != AllHistory {
+		first = max(0, sb.Len()-history)
+	}
+	for i := first; i < sb.Len(); i++ {
 		b.WriteString(trimLine(sb.Line(i).Render()))
 		b.WriteString("\r\n")
 	}
@@ -173,7 +162,7 @@ func (t *terminal) attach() Screen {
 	if t.emu.CursorHidden() {
 		b.WriteString("\x1b[?25l")
 	}
-	return Screen{Data: b.String(), Seq: t.seq, Cols: t.cols, Rows: t.rows}
+	return Screen{Data: b.String(), Cols: t.cols, Rows: t.rows}
 }
 
 // trimLine drops uncolored spaces at the end of a line. If they were sent, a line as wide as

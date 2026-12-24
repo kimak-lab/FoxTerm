@@ -56,7 +56,7 @@ const (
 	killTimeout = 3 * time.Second
 	// How long Submit waits for the user. MCP clients give up on calls that take much longer.
 	confirmTimeout = 50 * time.Second
-	// Output is collected briefly so that the UI is not flooded with small events.
+	// How long a viewer collects output before passing it on.
 	flushDelay = 8 * time.Millisecond
 	// Codex shows Ready for a moment before it starts its MCP servers.
 	settleDelay = 500 * time.Millisecond
@@ -109,16 +109,8 @@ type Config struct {
 	Store string
 	// StartTimeout limits the wait in WaitReady; it defaults to 15 seconds.
 	StartTimeout time.Duration
-	// OnOutput is called in order per session, only for sessions attached to the UI.
-	OnOutput func(Output)
 	// OnChange is called whenever the list or a session's status changes.
 	OnChange func()
-}
-
-type Output struct {
-	ID   string `json:"id"`
-	Seq  uint64 `json:"seq"`
-	Data []byte `json:"data"`
 }
 
 // StartOptions selects the project by ProjectID, or by Cwd if ProjectID is empty.
@@ -206,9 +198,6 @@ type Manager struct {
 
 // NewManager loads the saved project list without starting its terminals.
 func NewManager(cfg Config) (*Manager, error) {
-	if cfg.OnOutput == nil {
-		cfg.OnOutput = func(Output) {}
-	}
 	if cfg.OnChange == nil {
 		cfg.OnChange = func() {}
 	}
@@ -574,7 +563,6 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 }
 
 func (m *Manager) run(s *session) {
-	notify := make(chan struct{}, 1)
 	drained := make(chan struct{})
 
 	go s.input.drain(s.pty)
@@ -595,29 +583,8 @@ func (m *Manager) run(s *session) {
 			n, err := s.pty.Read(buf)
 			if n > 0 {
 				s.term.write(buf[:n])
-				select {
-				case notify <- struct{}{}:
-				default:
-				}
 			}
 			if err != nil {
-				return
-			}
-		}
-	}()
-	go func() {
-		flush := func() {
-			if p, seq := s.term.take(); p != nil {
-				m.cfg.OnOutput(Output{ID: s.id, Seq: seq, Data: p})
-			}
-		}
-		for {
-			select {
-			case <-notify:
-				time.Sleep(flushDelay)
-				flush()
-			case <-s.exit:
-				flush()
 				return
 			}
 		}
@@ -638,6 +605,7 @@ func (m *Manager) run(s *session) {
 				s.state.conversation = ""
 			}
 		})
+		s.term.end()
 		close(s.exit)
 	}()
 }
@@ -942,21 +910,6 @@ func (m *Manager) Screen(name string, history int) (string, error) {
 		return "", nil
 	}
 	return s.term.text(history), nil
-}
-
-// Attach connects the UI to a session. Later output is sent through OnOutput.
-func (m *Manager) Attach(id string) (Screen, error) {
-	s, err := m.running(id)
-	if err != nil {
-		return Screen{}, err
-	}
-	return s.term.attach(), nil
-}
-
-func (m *Manager) Detach(id string) {
-	if s, err := m.running(id); err == nil {
-		s.term.detach()
-	}
 }
 
 // Input forwards what the user types in the UI. It is not subject to the MCP guards, because

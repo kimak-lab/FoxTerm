@@ -11,6 +11,7 @@ import (
 // SessionService is the API used by the UI.
 type SessionService struct {
 	manager *session.Manager
+	window  *session.Window
 }
 
 func (s *SessionService) Projects() []session.Project { return s.manager.Projects() }
@@ -61,10 +62,11 @@ func (s *SessionService) Open(id string) (session.Info, error) { return s.manage
 
 func (s *SessionService) Remove(id string) error { return s.manager.Remove(id) }
 
-// Attach returns the session's screen contents and starts sending "output" events for it.
-func (s *SessionService) Attach(id string) (session.Screen, error) { return s.manager.Attach(id) }
+// Attach returns the session's screen contents and starts sending "output" events for it. They have
+// the ID of the viewer that is returned, and so does Detach.
+func (s *SessionService) Attach(id string) (session.Attached, error) { return s.window.Attach(id) }
 
-func (s *SessionService) Detach(id string) { s.manager.Detach(id) }
+func (s *SessionService) Detach(viewer string) { s.window.Detach(viewer) }
 
 // Input forwards what the user types to the session's terminal.
 func (s *SessionService) Input(id, data string) error { return s.manager.Input(id, data) }

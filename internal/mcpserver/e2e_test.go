@@ -1384,8 +1384,8 @@ func TestTerminalsSurviveRestart(t *testing.T) {
 		if i.Status != session.Saved || i.Resumable != (i.Name == "old") {
 			t.Errorf("%+v", i)
 		}
-		if _, err := h.manager.Attach(i.ID); err == nil {
-			t.Error("a saved terminal can be attached")
+		if _, err := h.manager.Watch(i.ID, session.WatchOptions{}); err == nil {
+			t.Error("a saved terminal can be watched")
 		}
 	}
 	h.deny("input_prompt", args{"name": "shop/old", "text": "hello"})

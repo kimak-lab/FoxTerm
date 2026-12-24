@@ -1,0 +1,76 @@
+package session
+
+import (
+	"context"
+	"sync"
+)
+
+// Window has the terminals that the app window shows.
+type Window struct {
+	manager *Manager
+	// output is called in order for each viewer.
+	output func(Output)
+
+	mu      sync.Mutex
+	viewers map[string]*Viewer
+}
+
+// Output is output for one viewer in the window.
+type Output struct {
+	ID     string `json:"id"`
+	Viewer string `json:"viewer"`
+	Seq    uint64 `json:"seq"`
+	Data   []byte `json:"data"`
+}
+
+// Attached is what a new viewer in the window starts with.
+type Attached struct {
+	Screen
+	Viewer string `json:"viewer"`
+	// Seq is the number of the last update already included in the screen.
+	Seq uint64 `json:"seq"`
+}
+
+func NewWindow(m *Manager, output func(Output)) *Window {
+	return &Window{manager: m, output: output, viewers: map[string]*Viewer{}}
+}
+
+// Attach returns the contents of a terminal, and passes on its output from then on. Output can
+// already arrive before Attach returns.
+func (w *Window) Attach(id string) (Attached, error) {
+	v, err := w.manager.Watch(id, WatchOptions{History: AllHistory})
+	if err != nil {
+		return Attached{}, err
+	}
+	first, err := v.Next(context.Background())
+	if err != nil {
+		v.Close()
+		return Attached{}, err
+	}
+	w.mu.Lock()
+	w.viewers[v.ID()] = v
+	w.mu.Unlock()
+	go func() {
+		defer w.Detach(v.ID())
+		for {
+			u, err := v.Next(context.Background())
+			if err != nil {
+				return
+			}
+			w.output(Output{ID: id, Viewer: v.ID(), Seq: u.Seq, Data: u.Output})
+		}
+	}()
+	return Attached{Screen: *first.Screen, Viewer: v.ID(), Seq: first.Seq}, nil
+}
+
+// Detach stops the output of one viewer. It takes the ID of the viewer and not of the terminal,
+// because calls from the window can arrive out of order: the terminal may be shown again already.
+func (w *Window) Detach(viewer string) {
+	w.mu.Lock()
+	v := w.viewers[viewer]
+	delete(w.viewers, viewer)
+	w.mu.Unlock()
+	if v != nil {
+		v.Close()
+	}
+}

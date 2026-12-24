@@ -145,6 +145,14 @@ func TestParseHook(t *testing.T) {
 	}
 }
 
+// look returns what a new viewer starts with.
+func look(t *testing.T, term *terminal) Screen {
+	t.Helper()
+	v := term.watch(WatchOptions{History: AllHistory})
+	defer v.Close()
+	return *next(t, v).Screen
+}
+
 // The screen sent to the UI must look the same when written to an empty terminal.
 func TestAttachRestoresScreen(t *testing.T) {
 	for name, input := range map[string]string{
@@ -159,7 +167,7 @@ func TestAttachRestoresScreen(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			src := newTerminal(20, 6)
 			src.write([]byte(input + "\x1b[?2004h\x1b[?1h\x1b[?1l"))
-			s := src.attach()
+			s := look(t, src)
 			dst := newTerminal(s.Cols, s.Rows)
 			dst.write([]byte(s.Data))
 
@@ -176,27 +184,6 @@ func TestAttachRestoresScreen(t *testing.T) {
 				t.Errorf("modes not restored: %v", dst.modes)
 			}
 		})
-	}
-}
-
-func TestOutputSequence(t *testing.T) {
-	term := newTerminal(20, 5)
-	term.write([]byte("before"))
-	if p, _ := term.take(); p != nil {
-		t.Fatal("output was sent although no UI is attached")
-	}
-	first := term.attach()
-	term.write([]byte("a"))
-	term.write([]byte("b"))
-	if p, seq := term.take(); string(p) != "ab" || seq != first.Seq+1 {
-		t.Fatalf("%q %d", p, seq)
-	}
-	term.write([]byte("c"))
-	if again := term.attach(); again.Seq != first.Seq+1 || !strings.Contains(again.Data, "beforeabc") {
-		t.Fatalf("%+v", again)
-	}
-	if p, _ := term.take(); p != nil {
-		t.Fatal("output already on the screen was sent twice")
 	}
 }
 
@@ -231,7 +218,7 @@ func TestAttachTrimsBlankCells(t *testing.T) {
 	term := newTerminal(20, 3)
 	term.write([]byte("one\r\n\x1b[44m  \x1b[m\r\n"))
 	want := "one\x1b[m\r\n\x1b[44m  \x1b[m\x1b[m\r\n\x1b[m\x1b[3;1H"
-	if got := term.attach().Data; got != want {
+	if got := look(t, term).Data; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

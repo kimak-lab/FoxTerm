@@ -60,9 +60,8 @@ func runApp() error {
 		Hook:    []string{exe, "hook"},
 		Socket:  socket,
 		// Captured before Wails can add variables of its own.
-		Env:      os.Environ(),
-		Store:    store,
-		OnOutput: func(o session.Output) { app.Event.Emit("output", o) },
+		Env:   os.Environ(),
+		Store: store,
 		OnChange: func() {
 			select {
 			case changed <- struct{}{}:
@@ -74,13 +73,14 @@ func runApp() error {
 		return err
 	}
 
+	terminals := session.NewWindow(manager, func(o session.Output) { app.Event.Emit("output", o) })
 	updates := &UpdateService{enabled: func() bool { return prefs.get().CheckUpdates }}
 	app = application.New(application.Options{
 		Name:        title,
 		Description: "Control your AI CLIs from one window",
 		Icon:        icon,
 		Services: []application.Service{
-			application.NewService(&SessionService{manager: manager}),
+			application.NewService(&SessionService{manager: manager, window: terminals}),
 			application.NewService(prefs),
 			application.NewService(updates),
 		},
