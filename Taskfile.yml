@@ -1,23 +1,42 @@
 version: '3'
 
 vars:
-  BIN: bin/foxterm
+  BIN: bin/foxterm{{exeExt}}
   # Set by release builds, without the "v". Other builds never update themselves.
   VERSION: '{{.VERSION | default "dev"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
 
+env:
+  # The oldest macOS that Go supports, as in build/darwin/Info.plist.
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
+
 tasks:
   build:
     summary: Build the app for production
-    deps: [frontend]
+    deps: [frontend, syso]
     cmds:
-      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.version={{.VERSION}}" -o {{.BIN}} .
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s {{if eq OS "windows"}}-H windowsgui {{end}}-X main.version={{.VERSION}}" -o {{.BIN}} .
 
   build:dev:
     summary: Build the app for development
-    deps: [frontend]
+    deps: [frontend, syso]
     cmds:
       - go build -buildvcs=false -o {{.BIN}} .
+
+  syso:
+    summary: Make the icon and the manifest that go build puts in the Windows program
+    platforms: [windows]
+    sources: [build/windows/*]
+    generates: ['foxterm_windows_{{ARCH}}.syso']
+    cmds:
+      - wails3 generate syso -arch {{ARCH}} -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out foxterm_windows_{{ARCH}}.syso
+
+  package:
+    summary: Build the app and pack it as a release archive in bin
+    deps: [build]
+    cmds:
+      # The updater only accepts archives with a single file at the top.
+      - tar -czf bin/foxterm-{{OS}}-{{ARCH}}.tar.gz -C bin foxterm{{exeExt}}
 
   dev:
     summary: Run the app with hot reload
@@ -57,7 +76,8 @@ tasks:
   test:go:
     cmds:
       - go vet . ./internal/...
-      - go test -race ./internal/...
+      # Go has no race detector for Windows on ARM.
+      - go test {{if ne (printf "%s/%s" OS ARCH) "windows/arm64"}}-race {{end}}./internal/...
 
   test:frontend:
     deps: [frontend:deps, bindings]

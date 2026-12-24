@@ -8,7 +8,7 @@ Security fixes are only made for the [latest release](https://github.com/kimak-l
 
 Do not open a public issue. [Report it privately on GitHub](https://github.com/kimak-lab/FoxTerm/security/advisories/new) instead, and include:
 
-- the version of FoxTerm, from **Settings > Updates**, and your Linux distribution
+- the version of FoxTerm, from **Settings > Updates**, and your operating system
 - what an attacker could do, and what they need for it
 - the steps to reproduce it
 

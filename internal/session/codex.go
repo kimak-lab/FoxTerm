@@ -3,6 +3,7 @@ package session
 import (
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -26,11 +27,7 @@ func codexCommand(cfg Config, id string, t spec) (string, []string, []string, er
 
 	// The user approves the hooks once, and Codex asks again if the command changes. It must
 	// therefore be the same for every session: the socket and ID are passed in the environment.
-	words := make([]string, len(cfg.Hook))
-	for i, w := range cfg.Hook {
-		words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
-	}
-	command, err := json.Marshal(strings.Join(words, " ")) // also a valid TOML string
+	command, err := json.Marshal(shellLine(runtime.GOOS, cfg.Hook)) // also a valid TOML string
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -53,6 +50,20 @@ func codexCommand(cfg Config, id string, t spec) (string, []string, []string, er
 		args = append(args, "-m", t.Model)
 	}
 	return cfg.Codex, args, []string{HookSocketEnv + "=" + cfg.Socket, HookIDEnv + "=" + id}, nil
+}
+
+// shellLine quotes words for the shell that Codex runs hooks with: cmd.exe on Windows, and the
+// user's shell elsewhere.
+func shellLine(goos string, words []string) string {
+	quoted := make([]string, len(words))
+	for i, w := range words {
+		if goos == "windows" {
+			quoted[i] = `"` + w + `"` // a path cannot contain quotes there
+		} else {
+			quoted[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+		}
+	}
+	return strings.Join(quoted, " ")
 }
 
 // codexTitle reads titles such as "Ready", "⠋ Working", and "[ ! ] Action Required".

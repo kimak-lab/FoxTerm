@@ -48,7 +48,7 @@
 				<Field.Field>
 					<Field.Label for="path">Folder</Field.Label>
 					<div class="flex gap-2">
-						<Input id="path" bind:value={path} required spellcheck="false" placeholder="/home/you/project" />
+						<Input id="path" bind:value={path} required spellcheck="false" placeholder="Full path of the folder" />
 						<Button variant="outline" onclick={pick}>Choose…</Button>
 					</div>
 				</Field.Field>

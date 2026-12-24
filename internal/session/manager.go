@@ -7,17 +7,16 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
-	"github.com/creack/pty"
+	"foxterm/internal/pty"
 )
 
 // NamePattern is the valid form of project and terminal names.
@@ -89,7 +88,7 @@ type Options struct {
 	Claude string
 	// Codex is the path or name of the codex program.
 	Codex string
-	// Shell is the path of the shell; it defaults to $SHELL.
+	// Shell is the path of the shell; it defaults to DefaultShell.
 	Shell string
 	// Scrollback is the number of lines kept above the screen; it defaults to 10,000.
 	Scrollback int
@@ -177,8 +176,7 @@ type session struct {
 	spec    spec
 
 	// All empty for a terminal that has not been reopened yet.
-	cmd   *exec.Cmd
-	pty   *os.File
+	pty   *pty.PTY
 	term  *terminal
 	input *queue
 	exit  chan struct{}
@@ -318,6 +316,14 @@ func (m *Manager) running(id string) (*session, error) {
 		return nil, errors.New("The terminal is not open yet.")
 	}
 	return s, err
+}
+
+// HasAgent reports whether one of the processes is a running AI CLI session. Shells do not count,
+// because an AI CLI that the user runs there is not a child session.
+func (m *Manager) HasAgent(pids []int) bool {
+	return m.find(func(s *session) bool {
+		return s.spec.Kind.IsAgent() && s.pty != nil && !s.dead && slices.Contains(pids, s.pty.Pid())
+	}) != nil
 }
 
 // List returns AI CLI sessions only, for MCP.
@@ -535,33 +541,37 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 		exit: make(chan struct{}), changed: make(chan struct{}),
 	}
 	s.term.configure(m.cfg.Options)
+	var cmd *exec.Cmd
 	if t.Kind == Shell {
-		s.cmd = exec.Command(cmp.Or(m.cfg.Shell, userShell(m.cfg.Env)))
-		s.cmd.Env = ShellEnv(m.cfg.Env)
+		cmd = exec.Command(cmp.Or(m.cfg.Shell, DefaultShell(m.cfg.Env)), shellArgs...)
+		cmd.Env = ShellEnv(m.cfg.Env)
 	} else {
 		a := agents[t.Kind]
 		path, args, env, err := a.command(m.cfg, s.id, t)
 		if err != nil {
 			return nil, err
 		}
-		s.cmd = exec.Command(path, args...)
-		s.cmd.Env = append(ChildEnv(m.cfg.Env), env...)
+		if path, args, err = unwrap(path, args); err != nil {
+			return nil, err
+		}
+		cmd = exec.Command(path, args...)
+		cmd.Env = append(ChildEnv(m.cfg.Env), env...)
 		if a.title != nil {
 			s.term.onTitle = func(title string) { m.title(s, a.title(title)) }
 		}
 	}
-	s.cmd.Dir = t.Cwd
-	s.cmd.Env = append(s.cmd.Env, "PWD="+t.Cwd)
+	cmd.Dir = t.Cwd
+	if runtime.GOOS != "windows" {
+		cmd.Env = append(cmd.Env, "PWD="+t.Cwd)
+	}
 
 	var err error
-	s.pty, err = pty.StartWithSize(s.cmd, &pty.Winsize{Cols: defaultCols, Rows: defaultRows})
+	s.pty, err = pty.Start(cmd, defaultCols, defaultRows)
 	if err != nil {
-		return nil, fmt.Errorf("Cannot run %s: %w", s.cmd.Path, err)
+		return nil, fmt.Errorf("Cannot run %s: %w", cmd.Path, err)
 	}
 	return s, nil
 }
-
-func userShell(env []string) string { return cmp.Or(lookupEnv(env, "SHELL"), "/bin/sh") }
 
 func (m *Manager) run(s *session) {
 	notify := make(chan struct{}, 1)
@@ -613,7 +623,7 @@ func (m *Manager) run(s *session) {
 		}
 	}()
 	go func() {
-		failed := s.cmd.Wait() != nil
+		failed := s.pty.Wait() != nil
 		// A grandchild process can keep the PTY open, so the remaining output is not awaited forever.
 		select {
 		case <-drained:
@@ -642,12 +652,11 @@ func (s *session) terminate() {
 		return
 	default:
 	}
-	pid := s.cmd.Process.Pid
-	_ = syscall.Kill(-pid, syscall.SIGHUP)
+	s.pty.Hangup()
 	select {
 	case <-s.exit:
 	case <-time.After(killTimeout):
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
+		s.pty.Kill()
 		<-s.exit
 	}
 }
@@ -972,5 +981,5 @@ func (m *Manager) Resize(id string, cols, rows int) error {
 	}
 	cols, rows = min(max(cols, 20), 500), min(max(rows, 5), 300)
 	s.term.resize(cols, rows)
-	return pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	return s.pty.Resize(cols, rows)
 }

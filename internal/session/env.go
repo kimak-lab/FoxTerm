@@ -1,11 +1,10 @@
 package session
 
 import (
-	"bytes"
 	"cmp"
-	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -60,64 +59,67 @@ func ShellEnv(env []string) []string {
 }
 
 // systemPath stands in for an empty PATH. With only ~/.local/bin in it, not even ls would be found.
-const systemPath = "/usr/local/bin:/usr/bin:/bin"
+func systemPath(env []string) string {
+	if runtime.GOOS == "windows" {
+		root := cmp.Or(lookupEnv(env, "SystemRoot"), `C:\Windows`)
+		return filepath.Join(root, "System32") + string(filepath.ListSeparator) + root
+	}
+	return "/usr/local/bin:/usr/bin:/bin"
+}
+
+// homeEnv is the variable with the home folder, as in os.UserHomeDir.
+func homeEnv() string {
+	if runtime.GOOS == "windows" {
+		return "USERPROFILE"
+	}
+	return "HOME"
+}
 
 // addLocalBin puts ~/.local/bin first in PATH if it is missing, because the PATH of a desktop app
 // is often shorter than the PATH of a terminal. Hooks and tools in the session need it. It may
 // modify env.
 func addLocalBin(env []string) []string {
-	home := lookupEnv(env, "HOME")
+	home := lookupEnv(env, homeEnv())
 	if !filepath.IsAbs(home) {
 		return env
 	}
 	dir := filepath.Join(home, ".local", "bin")
-	path := cmp.Or(lookupEnv(env, "PATH"), systemPath)
-	if slices.ContainsFunc(filepath.SplitList(path), func(p string) bool { return filepath.Clean(p) == dir }) {
+	path := cmp.Or(lookupEnv(env, "PATH"), systemPath(env))
+	if slices.ContainsFunc(filepath.SplitList(path), func(p string) bool { return samePath(filepath.Clean(p), dir) }) {
 		return env
 	}
-	env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "PATH=") })
+	env = slices.DeleteFunc(env, func(kv string) bool {
+		name, _, _ := strings.Cut(kv, "=")
+		return sameEnv(name, "PATH")
+	})
 	return append(env, "PATH="+dir+string(filepath.ListSeparator)+path)
 }
 
 // lookupEnv returns the value of a variable, or "" if it is not set. The last one counts, as in os/exec.
 func lookupEnv(env []string, name string) (value string) {
 	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+		if n, v, ok := strings.Cut(kv, "="); ok && sameEnv(n, name) {
 			value = v
 		}
 	}
 	return value
 }
 
-// InChild reports whether this process runs inside a session. Codex does not pass ChildMarker on
-// to MCP servers, so the parent processes are checked too, up to the app itself.
-func InChild() bool {
-	if os.Getenv(ChildMarker) != "" {
-		return true
-	}
-	self, _ := os.Readlink("/proc/self/exe")
-	for pid := os.Getppid(); pid > 1; pid = parent(pid) {
-		// In a shell opened by the app, the app is a parent but its own environment does not count.
-		if exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)); err == nil && exe == self {
-			return false
-		}
-		env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
-		for kv := range bytes.SplitSeq(env, []byte{0}) {
-			if v, ok := bytes.CutPrefix(kv, []byte(ChildMarker+"=")); ok && len(v) > 0 {
-				return true
-			}
-		}
-	}
-	return false
+// sameEnv compares names of variables. Windows ignores the case of letters, and calls PATH "Path".
+func sameEnv(a, b string) bool {
+	return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
 }
 
-// parent returns the parent process, or 0 if it is unknown.
-func parent(pid int) (ppid int) {
-	stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	// The process name is in parentheses and may contain spaces.
-	if i := bytes.LastIndexByte(stat, ')'); i >= 0 {
-		var state string
-		_, _ = fmt.Sscan(string(stat[i+1:]), &state, &ppid)
+// InChild reports whether this process runs inside a session, as far as the environment tells. Codex
+// does not pass ChildMarker on to MCP servers, so the app must be asked about the Ancestors too.
+func InChild() bool { return os.Getenv(ChildMarker) != "" || markedAncestor() }
+
+// Ancestors returns the parent process, its parent, and so on, as far as they are known.
+func Ancestors() []int {
+	var pids []int
+	// On Windows, the ID of a parent that has exited can be reused, even by one of its descendants.
+	for pid := os.Getppid(); pid > 1 && !slices.Contains(pids, pid); pid = parent(pid) {
+		pids = append(pids, pid)
 	}
-	return ppid
+	return pids
 }

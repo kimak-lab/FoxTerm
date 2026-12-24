@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleName</key>
+	<string>FoxTerm</string>
+	<key>CFBundleExecutable</key>
+	<string>foxterm</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.kimak-lab.foxterm</string>
+	<!-- The package task fills in the version. -->
+	<key>CFBundleVersion</key>
+	<string>0.0.0</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.0.0</string>
+	<key>CFBundleIconFile</key>
+	<string>icons</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- macOS attributes what a program in a terminal does to the app. Without these, it is refused. -->
+	<key>NSAppleEventsUsageDescription</key>
+	<string>A program in a FoxTerm terminal wants to control another app.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A program in a FoxTerm terminal wants to use the microphone.</string>
+</dict>
+</plist>

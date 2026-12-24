@@ -1,7 +1,10 @@
 package session
 
 import (
+	"encoding/json"
+	"fmt"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -83,7 +86,8 @@ func TestCodexCommand(t *testing.T) {
 	if !slices.Equal(a, b) {
 		t.Errorf("arguments depend on the session: %q %q", a, b)
 	}
-	if !slices.Contains(a, `hooks.Stop=[{hooks=[{type="command",command="'/it'\\''s here/app' 'hook'",timeout=10}]}]`) {
+	line, _ := json.Marshal(shellLine(runtime.GOOS, cfg.Hook))
+	if !slices.Contains(a, fmt.Sprintf(`hooks.Stop=[{hooks=[{type="command",command=%s,timeout=10}]}]`, line)) {
 		t.Errorf("hook: %q", a)
 	}
 	if got := args("1", spec{Conversation: "c", Model: "m", Cwd: "/d"}); !slices.Equal(got[:4], []string{"resume", "c", "-C", "/d"}) || slices.Contains(got, "-m") {
@@ -91,6 +95,21 @@ func TestCodexCommand(t *testing.T) {
 	}
 	if got := args("1", spec{Cwd: "/d"}); slices.Contains(got, "-C") {
 		t.Errorf("start: %q", got)
+	}
+}
+
+func TestShellLine(t *testing.T) {
+	for goos, c := range map[string]struct {
+		words []string
+		want  string
+	}{
+		"linux":   {[]string{"/it's here/app", "hook"}, `'/it'\''s here/app' 'hook'`},
+		"darwin":  {[]string{"/Applications/FoxTerm.app/Contents/MacOS/foxterm", "hook"}, `'/Applications/FoxTerm.app/Contents/MacOS/foxterm' 'hook'`},
+		"windows": {[]string{`C:\Users\A B\foxterm.exe`, "hook"}, `"C:\Users\A B\foxterm.exe" "hook"`},
+	} {
+		if got := shellLine(goos, c.words); got != c.want {
+			t.Errorf("%s: %s", goos, got)
+		}
 	}
 }
 

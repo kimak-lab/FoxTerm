@@ -61,7 +61,8 @@
 <ContextMenu.Root>
 	<!-- By default, the trigger is skipped by Tab and does not get the focus back. -->
 	<ContextMenu.Trigger tabindex={0} {onkeydown} child={trigger} />
-	<ContextMenu.Content class="min-w-44" aria-label="Project {project.name}">
+	<!-- On Windows, releasing the Menu key also sends a contextmenu event, to the menu that it has just opened. -->
+	<ContextMenu.Content class="min-w-44" aria-label="Project {project.name}" oncontextmenu={(e) => e.preventDefault()}>
 		<ContextMenu.Item onSelect={() => actions.newTerminal(project)}><PlusIcon /> New terminal…</ContextMenu.Item>
 		<ContextMenu.Item disabled={!saved} onSelect={() => actions.openAll(project)}><PlayIcon /> Open all ({saved})</ContextMenu.Item>
 		<ContextMenu.Separator />

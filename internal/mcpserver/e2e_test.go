@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +29,22 @@ import (
 // This test binary also acts as the hook and as a fake Claude and Codex, so that no
 // quota is used.
 func TestMain(m *testing.M) {
-	switch {
+	switch name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); {
+	case name == "my-shell": // see program
+		if err := os.WriteFile("used", nil, 0o600); err != nil {
+			panic(err)
+		}
+		time.Sleep(5 * time.Minute)
+	case name == "old-cli":
+		fmt.Fprintln(os.Stderr, "unknown option")
+		os.Exit(1)
+	case len(os.Args) == 3 && os.Args[1] == "linger":
+		if err := os.WriteFile(os.Args[2], []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			panic(err)
+		}
+		time.Sleep(5 * time.Minute)
+	case len(os.Args) == 3 && os.Args[1] == "in-session":
+		fmt.Print(control.NewClient(os.Args[2]).InChild(context.Background(), session.Ancestors()))
 	case len(os.Args) > 1 && os.Args[1] == "hook":
 		target := []string{os.Getenv(session.HookSocketEnv), os.Getenv(session.HookIDEnv)}
 		if len(os.Args) == 4 {
@@ -142,6 +159,11 @@ func fakeClaude() {
 			fmt.Println("Allow rm x?")
 		case "exit":
 			os.Exit(3)
+		case "in session?":
+			exe, _ := os.Executable()
+			socket := settings.Hooks["Stop"][0].Hooks[0].Args[1]
+			out, err := exec.Command(exe, "in-session", socket).CombinedOutput()
+			fire("Stop", map[string]any{"last_assistant_message": fmt.Sprintf("in session: %s %v", out, err)})
 		default:
 			time.Sleep(300 * time.Millisecond)
 			fire("Stop", map[string]any{"last_assistant_message": "echo: " + line})
@@ -160,14 +182,14 @@ func fakeCodex() {
 			in[k] = v
 		}
 		body, _ := json.Marshal(in)
-		re := regexp.MustCompile("^hooks." + event + `=.*command=("(?:[^"\\\\]|\\\\.)*")`)
+		re := regexp.MustCompile("^hooks." + event + `=.*command=("(?:[^"\\]|\\.)*")`)
 		for _, a := range os.Args {
 			if m := re.FindStringSubmatch(a); m != nil && !strings.HasSuffix(cwd, "nohooks") {
 				var command string
 				if err := json.Unmarshal([]byte(m[1]), &command); err != nil {
 					panic(err)
 				}
-				cmd := exec.Command("sh", "-c", command)
+				cmd := hookShell(command)
 				cmd.Stdin = strings.NewReader(string(body))
 				if out, err := cmd.CombinedOutput(); err != nil || len(out) > 0 {
 					fmt.Println(err, string(out))
@@ -237,7 +259,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Unix socket paths are limited to about 108 bytes, so t.TempDir can be too long.
+	// Unix socket paths are limited to about 104 bytes, so t.TempDir can be too long.
 	dir, err := os.MkdirTemp("", "aci")
 	if err != nil {
 		t.Fatal(err)
@@ -342,11 +364,56 @@ func (h *harness) eventually(what string, ok func() bool) {
 	}
 }
 
+// leave ends the program of a terminal on Windows, where a folder cannot be moved or deleted while a
+// program runs in it. It returns the status that the terminal has from then on.
+func (h *harness) leave(id string) session.Status {
+	h.t.Helper()
+	status := func() session.Status {
+		for _, p := range h.manager.Projects() {
+			for _, i := range p.Terminals {
+				if i.ID == id {
+					return i.Status
+				}
+			}
+		}
+		return ""
+	}
+	if runtime.GOOS == "windows" {
+		if err := h.manager.Input(id, "exit\r"); err != nil {
+			h.t.Fatal(err)
+		}
+		h.eventually("program ended", func() bool { return status() == session.Ended })
+	}
+	return status()
+}
+
 // folder creates a project folder with the given name.
 func folder(t *testing.T, name string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
 	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// program copies this test binary to a program with another name, by which TestMain knows what to do.
+// A script would not run on Windows.
+func program(t *testing.T, dir, name string) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, name)
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	if err := os.WriteFile(path, body, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -364,9 +431,9 @@ func TestConversation(t *testing.T) {
 	h.send(`status:`, "shop/a", "hello; world;")
 	h.want(`status: idle.*echo: hello; world;`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 	h.want(`status: idle`, "key", args{"name": "shop/a", "keys": []string{"Shift+Tab"}})
-	// The fake CLI reads the bytes of the key as part of the next line.
+	// The fake CLI reads the bytes of the key as part of the next line. Windows passes on a tab.
 	h.send(`status:`, "shop/a", "again")
-	h.want(`status: idle.*echo: [^\n]*\[Zagain`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.want(`status: idle.*echo: [^\n]*(\[Z|\t)again`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 
 	h.send(`status:`, "shop/a", "need permission")
 	h.want(`status: permission.*Bash rm x.*window`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
@@ -529,28 +596,19 @@ func TestCodexLostConversationStartsOver(t *testing.T) {
 	h.want(`status: idle.*source=startup`, "resume", args{"name": "shop/a"})
 }
 
-// Codex does not pass the marker on to its MCP servers, so it is read from the parent process.
-func TestChildIsFoundThroughParents(t *testing.T) {
+// Codex does not pass the marker on to its MCP servers, so the app is asked about their parents.
+func TestSessionIsFoundThroughParents(t *testing.T) {
 	t.Parallel()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
+	h := newHarness(t)
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	h.send(`status:`, "shop/a", "in session?")
+	h.want(`status: idle.*in session: true <nil>`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	if h.client.InChild(t.Context(), session.Ancestors()) {
+		t.Error("the test does not run in a session")
 	}
-	run := func(marker string) string {
-		// The command after it keeps the outer sh from replacing itself with env.
-		cmd := exec.Command("sh", "-c", `env -u "$1" "$0" in-child; exit $?`, exe, session.ChildMarker)
-		cmd.Env = append(os.Environ(), session.ChildMarker+"="+marker)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatal(err, string(out))
-		}
-		return string(out)
-	}
-	if got := run("1"); got != "true" {
-		t.Errorf("inside a session: %s", got)
-	}
-	if got := run(""); got != "false" {
-		t.Errorf("outside a session: %s", got)
+	h.manager.Shutdown()
+	if h.client.InChild(t.Context(), []int{os.Getpid()}) {
+		t.Error("the app does not run in a session")
 	}
 }
 
@@ -770,11 +828,16 @@ func TestUpdateProject(t *testing.T) {
 	h.deny("update_project", args{"name": "store", "new_name": "blog", "path": shop})
 
 	// Unlike in the UI, sessions keep their folder even if it is gone.
+	b := h.manager.List()[1]
+	if b.Address() != "store/b" {
+		t.Fatal(b.Address())
+	}
+	status := h.leave(b.ID)
 	if err := errors.Join(os.Remove(moved), os.Mkdir(moved+"-2", 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	h.want(`^project: store\n`, "update_project", args{"name": "store", "path": moved + "-2"})
-	h.want(`(^|\n)store/b\tidle\t`+regexp.QuoteMeta(moved)+`\t`, "list", nil)
+	h.want(`(^|\n)store/b\t`+string(status)+`\t`+regexp.QuoteMeta(moved)+`\t`, "list", nil)
 	moved += "-2"
 	h.manager.Shutdown()
 
@@ -846,7 +909,8 @@ func TestChangeProjectFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.eventually("ended", func() bool { return h.manager.Projects()[0].Terminals[3].Status == session.Ended })
-	if _, err := h.manager.Start(session.StartOptions{ProjectID: id, Kind: session.Shell}); err != nil {
+	shell, err := h.manager.Start(session.StartOptions{ProjectID: id, Kind: session.Shell})
+	if err != nil {
 		t.Fatal(err)
 	}
 	// check compares the folders of all terminals.
@@ -879,6 +943,7 @@ func TestChangeProjectFolder(t *testing.T) {
 	check(other, in(shop))
 	change(shop)
 
+	status := h.leave(shell.ID)
 	moved := filepath.Join(t.TempDir(), "moved")
 	if err := errors.Join(os.Rename(shop, moved), os.Remove(filepath.Join(moved, "old"))); err != nil {
 		t.Fatal(err)
@@ -895,7 +960,7 @@ func TestChangeProjectFolder(t *testing.T) {
 
 	change(moved)
 	check(moved, in(moved))
-	if s := h.manager.Projects()[0].Terminals[4].Status; s != session.Running {
+	if s := h.manager.Projects()[0].Terminals[4].Status; s != status {
 		t.Errorf("the shell is %s", s)
 	}
 	h.manager.Shutdown()
@@ -1165,25 +1230,29 @@ func TestShellIsOnlyForTheUser(t *testing.T) {
 
 	// The foreground program stops too when the terminal is closed.
 	pidFile := filepath.Join(p.Path, "pid")
-	if err := h.manager.Input(i.ID, "echo marker=[$"+session.ChildMarker+"] > env; sh -c 'echo $$ > pid; exec sleep 300'\r"); err != nil {
+	exe, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	var pid string
+	if err := h.manager.Input(i.ID, shellInput(exe)); err != nil {
+		t.Fatal(err)
+	}
+	var pid int
 	h.eventually("program running", func() bool {
 		b, _ := os.ReadFile(pidFile)
-		pid = strings.TrimSpace(string(b))
-		return pid != ""
+		pid, _ = strconv.Atoi(string(b))
+		return pid != 0
 	})
+	if h.client.InChild(t.Context(), []int{pid}) || h.manager.HasAgent([]int{pid}) {
+		t.Error("a shell is not a session")
+	}
 	if env, _ := os.ReadFile(filepath.Join(p.Path, "env")); strings.TrimSpace(string(env)) != "marker=[]" {
 		t.Fatalf("shell env: %s", env)
 	}
 	if err := h.manager.Remove(i.ID); err != nil {
 		t.Fatal(err)
 	}
-	h.eventually("program stopped", func() bool {
-		_, err := os.Stat("/proc/" + pid)
-		return os.IsNotExist(err)
-	})
+	h.eventually("program stopped", func() bool { return !running(pid) })
 }
 
 func TestModels(t *testing.T) {
@@ -1202,10 +1271,7 @@ func TestModels(t *testing.T) {
 	}
 
 	// A CLI that is too old says why on stderr. One that is missing must not hang either.
-	old := filepath.Join(t.TempDir(), "old")
-	if err := os.WriteFile(old, []byte("#!/bin/sh\necho 'unknown option' >&2\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	old := program(t, t.TempDir(), "old-cli")
 	h.manager.Configure(session.Options{Claude: old, Codex: old + "x"})
 	if _, err := h.manager.Models(t.Context(), session.Claude); err == nil || !strings.Contains(err.Error(), "unknown option") {
 		t.Error(err)
@@ -1246,7 +1312,7 @@ func TestConfigure(t *testing.T) {
 		return ""
 	}
 	ended := start("ended")
-	if err := h.manager.Input(ended.ID, "printf '\\033[?2031h'; exit\r"); err != nil {
+	if err := h.manager.Input(ended.ID, printAndExit); err != nil {
 		t.Fatal(err)
 	}
 	h.eventually("shell ended", func() bool { return status("ended") == session.Ended })
@@ -1255,10 +1321,7 @@ func TestConfigure(t *testing.T) {
 		t.Fatal(got)
 	}
 
-	shell := filepath.Join(p.Path, "my-shell")
-	if err := os.WriteFile(shell, []byte("#!/bin/sh\necho mine > used\nexec sleep 300\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	shell := program(t, p.Path, "my-shell")
 	done := make(chan struct{})
 	go func() {
 		for i := range 4 {
@@ -1373,7 +1436,12 @@ func TestChildSessionHasNoTools(t *testing.T) {
 
 func TestSingleInstance(t *testing.T) {
 	t.Parallel()
-	path := filepath.Join(t.TempDir(), "s")
+	dir, err := os.MkdirTemp("", "aci") // short, as in openHarness
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "s")
 	l, ok, err := control.Listen(path)
 	if err != nil || !ok {
 		t.Fatal(ok, err)

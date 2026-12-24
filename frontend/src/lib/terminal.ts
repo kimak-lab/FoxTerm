@@ -1,4 +1,4 @@
-import { Browser, Clipboard, Events } from '@wailsio/runtime';
+import { Browser, Clipboard, Events, System } from '@wailsio/runtime';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal, type ITerminalOptions, type ITheme } from '@xterm/xterm';
@@ -6,6 +6,7 @@ import '@xterm/xterm/css/xterm.css';
 import { untrack } from 'svelte';
 import { SessionService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
+import { sendsAltBackspace } from '#lib/keys.ts';
 import { settings } from '#lib/settings.svelte.ts';
 
 interface Output {
@@ -65,7 +66,7 @@ const lightTheme: ITheme = {
 
 /** The CSS font list for a font from the settings. */
 export const fontFamily = (font: string) =>
-	`${font ? `"${font}", ` : ''}"JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace`;
+	`${font ? `"${font}", ` : ''}"JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", Menlo, "Cascadia Mono", Consolas, monospace`;
 
 function look(): ITerminalOptions {
 	const { font, fontSize, scrollback } = settings.current;
@@ -200,14 +201,14 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		const copy = e.ctrlKey && e.shiftKey && e.code === 'KeyC';
 		const paste = e.ctrlKey && e.shiftKey && e.code === 'KeyV';
 		const newline = kind !== Kind.Shell && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey;
-		const deleteWord = e.key === 'Backspace' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+		const deleteWord = sendsAltBackspace(e, kind === Kind.Shell, System.IsWindows());
 		if (!copy && !paste && !newline && !deleteWord) return true;
 		e.preventDefault();
 		if (e.type === 'keydown') {
 			if (copy && term.hasSelection()) void Clipboard.SetText(term.getSelection());
 			if (paste) void Clipboard.Text().then((text) => term.paste(text));
 			if (newline) void send('\x1b\r'); // Alt+Enter: a new line in Claude Code and Codex
-			if (deleteWord) void send('\x1b\x7f'); // Alt+Backspace: xterm.js would delete only one character
+			if (deleteWord) void send('\x1b\x7f'); // Alt+Backspace
 		}
 		return false;
 	});

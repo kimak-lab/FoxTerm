@@ -22,15 +22,17 @@ defaults:
 
 jobs:
   build:
-    name: linux-${{ matrix.arch }}
+    name: ${{ matrix.os }}-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { arch: amd64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: linux, arch: amd64, runner: ubuntu-24.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: windows, arch: amd64, runner: windows-2025 }
+          - { os: windows, arch: arm64, runner: windows-11-arm }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,9 +48,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ matrix.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+            ~/AppData/Local/go-build
+          key: go-${{ matrix.os }}-${{ matrix.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-${{ matrix.arch }}-${{ steps.go.outputs.go-version }}-
+            go-${{ matrix.os }}-${{ matrix.arch }}-${{ steps.go.outputs.go-version }}-
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -57,6 +60,7 @@ jobs:
 
       # Wails 3.1 uses GTK 4 and WebKitGTK 6.0.
       - name: Install system dependencies
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
@@ -69,8 +73,8 @@ jobs:
         id: wails-cache
         uses: actions/cache@v6
         with:
-          path: ~/go/bin/wails3
-          key: wails3-${{ matrix.arch }}-${{ steps.wails.outputs.version }}
+          path: ~/go/bin/wails3*
+          key: wails3-${{ matrix.os }}-${{ matrix.arch }}-${{ steps.wails.outputs.version }}
       - name: Install Wails CLI
         if: steps.wails-cache.outputs.cache-hit != 'true'
         run: go install "github.com/wailsapp/wails/v3/cmd/wails3@${{ steps.wails.outputs.version }}"
@@ -91,16 +95,14 @@ jobs:
 
       # Build first: main.go embeds frontend/dist, so go vet needs it.
       - name: Build
-        run: wails3 task build VERSION=${{ steps.version.outputs.version }}
+        run: wails3 task package VERSION=${{ steps.version.outputs.version }}
       - name: Test
         run: wails3 task test
 
-      - name: Package
-        run: tar -czf "foxterm-linux-${{ matrix.arch }}.tar.gz" -C bin foxterm
       - uses: actions/upload-artifact@v7
         with:
-          name: foxterm-linux-${{ matrix.arch }}
-          path: foxterm-linux-${{ matrix.arch }}.tar.gz
+          name: foxterm-${{ matrix.os }}-${{ matrix.arch }}
+          path: bin/foxterm-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
           retention-days: 14
 

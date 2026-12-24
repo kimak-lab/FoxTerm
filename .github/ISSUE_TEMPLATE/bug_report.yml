@@ -28,7 +28,8 @@ body:
   - type: input
     id: system
     attributes:
-      label: Linux distribution and desktop
+      label: Operating system
+      description: Its version and architecture. On Linux, also the distribution and desktop.
       placeholder: Ubuntu 24.04, GNOME on Wayland, amd64
     validations:
       required: true
@@ -41,5 +42,5 @@ body:
     id: log
     attributes:
       label: Log
-      description: If an agent opened the app, its log is in `$XDG_RUNTIME_DIR/foxterm/app.log`. Otherwise run `foxterm` in a terminal and copy its output.
+      description: If an agent opened the app, its log is `app.log` in `$XDG_RUNTIME_DIR/foxterm` on Linux, or `%LOCALAPPDATA%\foxterm` on Windows. Otherwise, on Linux, run `foxterm` in a terminal and copy its output.
       render: text

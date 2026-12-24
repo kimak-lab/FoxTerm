@@ -1,15 +1,14 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -43,6 +42,7 @@ func runApp() error {
 		return control.NewClient(socket).Show(context.Background())
 	}
 	defer listener.Close()
+	setupEnv()
 	store, err := control.StorePath()
 	if err != nil {
 		return err
@@ -87,7 +87,9 @@ func runApp() error {
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		OnShutdown: manager.Shutdown,
 		Linux:      application.LinuxOptions{ApplicationID: appID},
+		Windows:    application.WindowsOptions{WebviewUserDataPath: filepath.Join(filepath.Dir(store), "webview")},
 	})
+	setMenu(app)
 	if version != devVersion {
 		if err := updates.setup(app); err != nil {
 			return err
@@ -110,9 +112,10 @@ func runApp() error {
 	disableKeyMenu(window)
 	show := func() { window.Show().Focus() }
 
-	// Closing the window does not kill terminals that are still running.
+	// Closing the window does not kill terminals that are still running. On macOS, an app always
+	// keeps running without a window, until the user quits it.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if manager.Busy() {
+		if manager.Busy() || runtime.GOOS == "darwin" {
 			window.Hide()
 			e.Cancel()
 		}
@@ -155,22 +158,6 @@ func windowTitle(list []session.Info) string {
 		return title
 	}
 	return fmt.Sprintf("(%d waiting for you) %s", n, title)
-}
-
-// findProgram looks up an AI CLI, or the program in the env variable if it is set. It also looks
-// in the default install location, because the PATH of a desktop app is often shorter than the
-// PATH of a terminal.
-func findProgram(env, program string) string {
-	name := cmp.Or(os.Getenv(env), program)
-	if path, err := exec.LookPath(name); err == nil {
-		return path
-	}
-	if home, err := os.UserHomeDir(); err == nil && name == program {
-		if path := filepath.Join(home, ".local", "bin", program); exists(path) {
-			return path
-		}
-	}
-	return name
 }
 
 func exists(path string) bool {

@@ -57,9 +57,13 @@ func TestCorruptFileIsKept(t *testing.T) {
 }
 
 func TestSaveAndLoad(t *testing.T) {
+	exe, err := os.Executable() // any program that exists
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := Settings{
 		Theme: System, Font: "Fira Code", FontSize: 16, Scrollback: 50_000, Kind: session.Shell,
-		Claude: Agent{"opus", session.DefaultMode}, Codex: Agent{"", session.AutoMode}, Programs: Programs{Shell: "/bin/sh"},
+		Claude: Agent{"opus", session.DefaultMode}, Codex: Agent{"", session.AutoMode}, Programs: Programs{Shell: exe},
 	}
 	if err := want.Check(Default()); err != nil {
 		t.Fatal(err)

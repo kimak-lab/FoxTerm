@@ -3,7 +3,6 @@ package settings
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strconv"
@@ -15,13 +14,14 @@ var monoRE = regexp.MustCompile(`(?i)mono|code|consol|courier`)
 
 // Fonts lists the installed monospace fonts that have Latin letters.
 func Fonts(ctx context.Context) ([]string, error) {
-	out, err := exec.CommandContext(ctx, "fc-list", "--format", `%{spacing}|%{family[0]}\n`, ":lang=en").Output()
+	list, err := installedFonts(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("Cannot list the installed fonts: %w", err)
 	}
-	return parseFonts(string(out)), nil
+	return parseFonts(list), nil
 }
 
+// parseFonts reads one font per line: its fontconfig spacing, "|", and its name.
 func parseFonts(list string) []string {
 	const dual = 90 // the lowest fontconfig spacing with a fixed width
 	fonts := []string{}
