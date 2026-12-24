@@ -133,11 +133,12 @@ func (s *SettingsService) dark(theme settings.Theme) bool {
 func sessionOptions(state SettingsState) session.Options {
 	p, found := state.Settings.Programs, state.Detected
 	return session.Options{
-		Claude:     cmp.Or(p.Claude, found.Claude),
-		Codex:      cmp.Or(p.Codex, found.Codex),
-		Shell:      cmp.Or(p.Shell, found.Shell),
-		Scrollback: state.Settings.Scrollback,
-		Light:      !state.Dark,
+		Claude:      cmp.Or(p.Claude, found.Claude),
+		Codex:       cmp.Or(p.Codex, found.Codex),
+		Shell:       cmp.Or(p.Shell, found.Shell),
+		Scrollback:  state.Settings.Scrollback,
+		Light:       !state.Dark,
+		SkipConfirm: !state.Settings.ConfirmSend,
 	}
 }
 
