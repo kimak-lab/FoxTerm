@@ -562,7 +562,9 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 		}
 		cmd = exec.Command(path, args...)
 		cmd.Env = append(ChildEnv(m.cfg.Env), env...)
-		if a.title != nil {
+		if t.Kind == Claude {
+			s.term.onTitle = func(title string) { m.claudeTitle(s, title) }
+		} else if a.title != nil {
 			s.term.onTitle = func(title string) { m.title(s, a.title(title)) }
 		}
 	}

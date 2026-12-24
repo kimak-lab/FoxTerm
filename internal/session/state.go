@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-// Status of a session is derived from hook events and, for Codex, from the terminal title. It is
-// not guessed from the screen text.
+// Status of a session is derived from hook events and the terminal title. It is not guessed from
+// the screen text.
 type Status string
 
 const (
@@ -41,13 +41,20 @@ type Event struct {
 
 type pending struct {
 	tool, key, detail, agent string
+	// answered means that the dialog was closed. The tool can still be running.
+	answered bool
 }
 
 type state struct {
 	phase   Status
 	pending []pending
 	// notice is a dialog known only from a Notification, such as sandbox network permission.
-	notice string
+	notice         string
+	noticeAnswered bool
+	// resting and asked are only used for Claude Code: whether its title shows that it waits for the
+	// user, and a number that changes whenever a dialog may have opened.
+	resting bool
+	asked   int
 	// asking and requests are only used for Codex: whether a dialog is open, and the permissions
 	// requested since the last one was closed.
 	asking      bool
@@ -108,9 +115,13 @@ func (s *state) apply(e Event) {
 		s.conversation = s.sessionID
 		s.lastMessage, s.err = "", ""
 	case "PermissionRequest":
-		s.pending = append(s.pending, pending{e.Tool, e.Key, e.Detail, e.Agent})
+		s.pending = append(s.pending, pending{tool: e.Tool, key: e.Key, detail: e.Detail, agent: e.Agent})
+		s.asked++
 	case "PostToolUse", "PostToolUseFailure":
 		i := slices.IndexFunc(s.pending, func(p pending) bool {
+			if p.agent != e.Agent {
+				return false
+			}
 			// The input of these two tools changes once answered, so they are matched by name only.
 			if p.tool == toolQuestion || p.tool == toolPlan {
 				return p.tool == e.Tool
@@ -120,12 +131,18 @@ func (s *state) apply(e Event) {
 		if i >= 0 {
 			s.pending = slices.Delete(s.pending, i, i+1)
 		}
+	case "PostToolBatch":
+		// All tools that this agent called together are done or refused. A refusal with a comment, which
+		// lets the turn go on, has no other event.
+		s.pending = slices.DeleteFunc(s.pending, func(p pending) bool { return p.agent == e.Agent })
 	case "SubagentStop":
 		s.pending = slices.DeleteFunc(s.pending, func(p pending) bool { return p.agent != "" && p.agent == e.Agent })
 	case "Notification":
 		switch e.Notification {
 		case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog":
-			if len(s.pending) == 0 {
+			if len(s.open()) == 0 {
+				s.noticeAnswered = false
+				s.asked++
 				s.notice = e.Message
 				if s.notice == "" {
 					s.notice = e.Notification
@@ -148,13 +165,27 @@ func (s *state) apply(e Event) {
 	}
 }
 
+// open lists the permissions and questions that are not answered yet.
+func (s *state) open() []pending {
+	return slices.DeleteFunc(slices.Clone(s.pending), func(p pending) bool { return p.answered })
+}
+
+// setAnswered records whether all dialogs were closed.
+func (s *state) setAnswered(answered bool) {
+	for i := range s.pending {
+		s.pending[i].answered = answered
+	}
+	s.noticeAnswered = answered
+}
+
 func (s *state) status() Status {
+	open, notice := s.open(), s.notice != "" && !s.noticeAnswered
 	switch {
 	case s.phase == Ended:
 		return Ended
-	case s.asking || s.notice != "" || slices.ContainsFunc(s.pending, func(p pending) bool { return p.tool != toolQuestion }):
+	case s.asking || notice || slices.ContainsFunc(open, func(p pending) bool { return p.tool != toolQuestion }):
 		return Permission
-	case len(s.pending) > 0:
+	case len(open) > 0:
 		return Question
 	}
 	return s.phase
@@ -163,10 +194,10 @@ func (s *state) status() Status {
 // waiting describes what is waiting for the user's answer.
 func (s *state) waiting() []string {
 	out := []string{}
-	for _, p := range s.pending {
+	for _, p := range s.open() {
 		out = append(out, strings.TrimSpace(p.tool+" "+p.detail))
 	}
-	if s.notice != "" {
+	if s.notice != "" && !s.noticeAnswered {
 		out = append(out, s.notice)
 	}
 	if s.asking {

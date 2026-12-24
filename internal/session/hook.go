@@ -10,7 +10,7 @@ import (
 // HookEvents are the Claude Code hooks installed in every session.
 var HookEvents = []string{
 	"SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure",
-	"SubagentStop", "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd",
+	"PostToolBatch", "SubagentStop", "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd",
 }
 
 // ParseHook summarizes the JSON sent to the hook's stdin. Codex uses the same format as Claude Code.

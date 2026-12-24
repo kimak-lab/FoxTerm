@@ -169,13 +169,13 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in the
 
 Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none. Use `create_project` to choose the project name yourself, or to make a subfolder of a project its own project.
 
-The status is not derived from the screen text. For Claude Code it comes from hooks installed per session through `--settings`. For Codex it comes from the terminal title, which is set to show only the run state, and hooks supply the rest. The statuses are `starting`, `idle`, `working`, `question`, `permission`, `confirm`, `ended`, plus `saved` for sessions that have not been reopened yet. Your own hooks and settings still apply.
+The status is not derived from the screen text. For Claude Code it comes from hooks installed per session through `--settings`, and the terminal title tells when a dialog was answered. For Codex it comes from the terminal title, which is set to show only the run state, and hooks supply the rest. The statuses are `starting`, `idle`, `working`, `question`, `permission`, `confirm`, `ended`, plus `saved` for sessions that have not been reopened yet. Your own hooks and settings still apply.
 
 ## Limitations
 
 - Permission, plan approval, and folder trust dialogs can only be answered in the app window. All MCP input is rejected while such a dialog is open.
 - Nothing that an agent types is submitted until you choose **Send** above the terminal, or press Enter in it yourself. If you choose **Don't send**, the text stays typed. You can turn this off in the settings. Agents then cannot open the list of slash commands by typing only `/`, because nobody would check which command they choose. The `key` tool can press Enter only in a multiple-choice question of Claude Code.
-- In Claude Code, the status stays `permission` after a permission is granted until the tool finishes running.
+- Claude Code tells only through its terminal title that a permission was granted. If the title is turned off, or a new version changes it, the status stays `permission` until the tool finishes running. Tested with Claude Code 2.1.358.
 - Codex questions are shown as `permission` too, so only the user can answer them.
 - The Codex status depends on the format of its terminal title. If a new version changes it, sessions stay `starting` and MCP input is rejected. Tested with Codex 0.180.0.
 - The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be requested with `start`, and neither can `default`. A `start` without `permission_mode` does use them if you chose one in the settings. An agent can also switch a session to it with `Shift+Tab`, without asking you. An `auto` session can be used and resumed over MCP.
