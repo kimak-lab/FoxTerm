@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -156,7 +155,7 @@ func (c *conn) agentStart(a delegate.Start) (any, error) {
 	})
 	if err != nil {
 		c.logAgent("agent-start", session.Info{Project: p.Name}, err)
-		if strings.ContainsRune(err.Error(), filepath.Separator) {
+		if hasPath(err) {
 			return nil, errAgentStart // it has the path of the project or of the CLI
 		}
 		return nil, err
@@ -164,6 +163,10 @@ func (c *conn) agentStart(a delegate.Start) (any, error) {
 	c.logAgent("agent-start", i, nil)
 	return agentSession(i), nil
 }
+
+// hasPath reports whether an error can have a path, which agents must not see. On Windows, a path in the
+// settings can have either separator.
+func hasPath(err error) bool { return strings.ContainsAny(err.Error(), `/\`) }
 
 func (c *conn) agentDraft(a api.AgentDraftArgs) (any, error) {
 	c.server.agents.RLock()
@@ -282,8 +285,19 @@ func (c *conn) agentView(d *session.Delegated, i session.Info, history int) (any
 	return v, nil
 }
 
-func (c *conn) agentStop(a api.AgentArgs) (any, error) {
+// agentHangUp only holds the lock until the session begins to stop, because the end can take seconds.
+func (c *conn) agentHangUp(a api.AgentArgs) (*session.Delegated, error) {
+	c.server.agents.RLock()
+	defer c.server.agents.RUnlock()
 	d, err := c.agentSession(a)
+	if err == nil {
+		d.HangUp()
+	}
+	return d, err
+}
+
+func (c *conn) agentStop(a api.AgentArgs) (any, error) {
+	d, err := c.agentHangUp(a)
 	if err != nil {
 		return nil, err
 	}

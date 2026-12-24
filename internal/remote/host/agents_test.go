@@ -3,6 +3,7 @@ package host
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -720,16 +721,18 @@ func TestAgentIsCheckedWithTheLock(t *testing.T) {
 	d.open("work", "a")
 	at := named("work", "a")
 	d.draft(at, "text")
-	answers := make(chan *api.Error, 3)
+	answers := make(chan *api.Error, 4)
 	a.server.agents.Lock() // as while the owner changes it
 	for op, args := range map[string]any{
 		"agent-start": delegate.Start{Project: p.Name, Name: "b"}, "agent-draft": api.AgentDraftArgs{AgentArgs: at, Text: "x"}, "agent-submit": at,
+		"agent-stop": at,
 	} {
 		go func() { answers <- d.call(op, args, nil) }()
 	}
 	select {
 	case err := <-answers:
 		t.Errorf("did not wait: %+v", err)
+		answers <- err
 	case <-time.After(300 * time.Millisecond):
 	}
 	err := a.access.SetAgents(info.ID, access.Agents{Mode: access.AgentsOff})
@@ -737,7 +740,7 @@ func TestAgentIsCheckedWithTheLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range 3 {
+	for range 4 {
 		if err := <-answers; err == nil || err.Code != api.AgentsOff {
 			t.Errorf("%+v", err)
 		}
@@ -926,4 +929,15 @@ func TestSwitchForAgents(t *testing.T) {
 	}
 	(*Switch)(nil).Answered(session.Info{}, true)
 	w.Answered(session.Info{}, true)
+}
+
+func TestPathsInErrors(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Cannot run /home/me/bin/claude: no such file": true, `Cannot run C:\tools\claude.exe: not found`: true, "Cannot run C:/tools/claude.exe: not found": true,
+		`Terminal "api" already exists.`: false,
+	} {
+		if got := hasPath(errors.New(text)); got != want {
+			t.Errorf("%s: %v", text, got)
+		}
+	}
 }
