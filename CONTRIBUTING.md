@@ -6,7 +6,10 @@ Do not open a public issue for a security problem. See [SECURITY.md](SECURITY.md
 
 ## Requirements
 
-- Linux with a C compiler, `pkg-config`, and the development files of GTK 4 and WebKitGTK 6.0
+- One of these systems:
+  - Linux with a C compiler, `pkg-config`, and the development files of GTK 4 and WebKitGTK 6.0
+  - macOS 13 or newer with the Xcode command line tools (`xcode-select --install`)
+  - Windows 10 version 1809 or newer with the WebView2 runtime. The tests also need a C compiler such as MinGW-w64, for the race detector
 - Go 1.27 or newer
 - Node.js 24, the version that CI uses
 - The Wails CLI, in the same version as in `go.mod`
@@ -26,9 +29,10 @@ go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}
 ## Build, run, and test
 
 ```bash
-wails3 task build  # build bin/foxterm
-wails3 task dev    # run the app with hot reload
-wails3 task test   # vet, Go tests, and the frontend type check and tests
+wails3 task build    # build bin/foxterm, or bin/foxterm.exe
+wails3 task dev      # run the app with hot reload
+wails3 task test     # vet, Go tests, and the frontend type check and tests
+wails3 task package  # build, and pack a release archive; on macOS also bin/FoxTerm.app
 ```
 
 Build once before you run the tests: the Go code embeds the built frontend. The tests use a fake Claude and a fake Codex, so they do not use any quota.
@@ -39,16 +43,27 @@ To keep a development build away from the FoxTerm you use every day, give it its
 FOXTERM_SOCKET=foxterm-dev ./bin/foxterm
 ```
 
+In PowerShell, that is `$env:FOXTERM_SOCKET = 'foxterm-dev'; .\bin\foxterm.exe`.
+
+If you cannot run a change on one of the systems, at least check that the code compiles for it:
+
+```bash
+GOOS=windows CGO_ENABLED=0 go vet . ./internal/...
+GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
+```
+
 ## Structure
 
 | Location | Contents |
 |---|---|
-| `main.go`, `app.go`, `service.go`, `settings.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
-| `internal/session` | Projects, storage, PTY, terminal emulator, status, and input guards |
+| `main.go`, `app.go`, `platform.go`, `service.go`, `settings.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
+| `internal/session` | Projects, storage, terminal emulator, status, and input guards |
+| `internal/pty` | Running programs in a terminal: a PTY on Linux and macOS, ConPTY on Windows |
 | `internal/settings` | The user's settings: storage, defaults, and checks |
 | `internal/control` | Unix socket between the app, `mcp`, and `hook` |
 | `internal/mcpserver` | MCP tools |
 | `internal/update` | Finding and checking signed releases |
+| `build` | Icons, the release key, and the files that macOS and Windows need in the app |
 | `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
 
 `frontend/bindings` is generated from the Go services and is not committed.
@@ -57,14 +72,15 @@ FOXTERM_SOCKET=foxterm-dev ./bin/foxterm
 
 - The protocol in `internal/control` must stay compatible with the previous release, because MCP servers that are already running keep using the old version after an update.
 - Agents must not be able to answer permission dialogs, open shells, or change settings over MCP. Add a test when you change these guards.
-- Never change `build/release.pub` or its copy in `install.sh`. Installed apps only accept updates signed with that key.
+- Code for one system goes in files such as `lock_windows.go` and `lock_unix.go`, or behind a check of `runtime.GOOS` if it compiles everywhere.
+- Never change `build/release.pub` or its copies in `install.sh`, `install.ps1`, and the README. Installed apps only accept updates signed with that key.
 - If you add, remove, or upgrade a dependency that ends up in the binary, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Its license must allow use in an Apache 2.0 project.
 
 ## Pull requests
 
 - Keep each pull request to one change, and explain why it is needed.
 - Add or update tests for changes in behavior, and update the README if users will notice them.
-- Make sure that `wails3 task test` passes. CI runs it on amd64 and arm64.
+- Make sure that `wails3 task test` passes. CI runs it on Linux, macOS, and Windows, on amd64 and arm64.
 - Write commit messages as [Conventional Commits](https://www.conventionalcommits.org), such as `fix: show the app icon in the taskbar`.
 - Write code, comments, documentation, and UI text in English.
 

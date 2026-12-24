@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,6 +108,39 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// Every system must find its own archive in a release that has all of them.
+func TestCheckFindsPlatform(t *testing.T) {
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &release{tag: "v1.1.0", files: map[string][]byte{"foxterm-v1.1.0.svg": nil, "SHA256SUMS.sshsig": nil}}
+	var sums strings.Builder
+	systems := []string{"darwin", "linux", "windows"}
+	for _, platform := range systems {
+		for _, arch := range []string{"amd64", "arm64"} {
+			name := fmt.Sprintf("foxterm-v1.1.0-%s-%s.tar.gz", platform, arch)
+			r.files[name] = []byte(platform + arch)
+			fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(r.files[name]), name)
+		}
+	}
+	r.files["SHA256SUMS"] = []byte(sums.String())
+	r.files["SHA256SUMS.sig"] = ed25519.Sign(key, r.files["SHA256SUMS"])
+	p := provider(t, pub, r)
+	for _, platform := range systems {
+		for _, arch := range []string{"amd64", "arm64"} {
+			got, err := p.Check(t.Context(), updater.CheckRequest{CurrentVersion: "1.0.0", Platform: platform, Arch: arch})
+			if err != nil {
+				t.Errorf("%s %s: %v", platform, arch, err)
+				continue
+			}
+			if want := sha256.Sum256([]byte(platform + arch)); !bytes.Equal(got.Verification.Digest, want[:]) {
+				t.Errorf("%s %s: got %s", platform, arch, got.Artifact.Filename)
+			}
+		}
+	}
+}
+
 func provider(t *testing.T, pub ed25519.PublicKey, r *release) *Provider {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -117,9 +152,13 @@ func provider(t *testing.T, pub ed25519.PublicKey, r *release) *Provider {
 			http.NotFound(w, q)
 			return
 		}
+		assets := []map[string]any{}
+		for _, name := range slices.Sorted(maps.Keys(r.files)) {
+			assets = append(assets, map[string]any{"name": name, "url": server.URL + download + name})
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"tag_name": r.tag,
-			"assets":   []map[string]any{{"name": r.asset, "url": server.URL + download + r.asset}},
+			"assets":   assets,
 		})
 	})
 	mux.HandleFunc(download, func(w http.ResponseWriter, q *http.Request) {

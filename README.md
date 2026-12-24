@@ -14,7 +14,7 @@
 
 </div>
 
-FoxTerm is a Linux desktop app for running interactive Claude Code and Codex sessions and shells. It is also an MCP server that lets other agents control its AI sessions, while you watch and answer their permission dialogs yourself.
+FoxTerm is a desktop app for Linux, macOS, and Windows for running interactive Claude Code and Codex sessions and shells. It is also an MCP server that lets other agents control its AI sessions, while you watch and answer their permission dialogs yourself.
 
 - **Projects**: one folder is one project, with as many terminals as you need, side by side in a grid that you can rearrange.
 - **Sessions that continue**: projects and terminals are saved, and Claude Code and Codex pick up their last conversation.
@@ -27,21 +27,47 @@ Built with [Go](https://go.dev), [Wails v3](https://wails.io), [SvelteKit](https
 
 ## Installation
 
-Requires Linux with GTK 4 and WebKitGTK 6.0, and `claude`, `codex`, or both.
+You need `claude`, `codex`, or both, and one of these systems, on amd64 or arm64:
+
+| System | Requirements |
+|---|---|
+| Linux | GTK 4, WebKitGTK 6.0, and OpenSSL 3 for the installer |
+| macOS | macOS 13 or newer |
+| Windows | Windows 10 version 1809 or newer, the [WebView2 runtime](https://developer.microsoft.com/microsoft-edge/webview2/) (part of Windows 11), and the optional feature OpenSSH Client for the installer |
+
+On Linux and macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.sh | bash
 ```
 
-[`install.sh`](install.sh) puts the latest release in `~/.local/bin`, after checking its signature (this needs OpenSSL 3), and adds the app and its icon to the application menu. Nothing is installed if the check fails. Run the same command again to update. You can also download the files from the [latest release](https://github.com/kimak-lab/FoxTerm/releases/latest).
+On Windows, in PowerShell:
 
-To choose a version or another folder:
+```powershell
+irm https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.ps1 | iex
+```
+
+The scripts, [`install.sh`](install.sh) and [`install.ps1`](install.ps1), install the latest release for the current user, after checking its signature. Nothing is installed if the check fails. Run the same command again to update.
+
+| System | Location | Opened from |
+|---|---|---|
+| Linux | `~/.local/bin/foxterm` | The application menu |
+| macOS | `~/Applications/FoxTerm.app` | The Finder or Spotlight |
+| Windows | `%LOCALAPPDATA%\Programs\FoxTerm\foxterm.exe` | The Start menu |
+
+To choose a version or another folder, set `VERSION` and `INSTALL_DIR`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.sh | VERSION=v1.2.3 INSTALL_DIR=~/bin bash
 ```
 
+```powershell
+$env:VERSION = 'v1.2.3'; $env:INSTALL_DIR = 'D:\FoxTerm'; irm https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.ps1 | iex
+```
+
 Choose a folder you can write to, so that the app can update itself.
+
+You can also download the files from the [latest release](https://github.com/kimak-lab/FoxTerm/releases/latest). The macOS and Windows apps are not signed with a certificate from Apple or Microsoft, so these systems warn about files that you download with a browser. [Verify the download](#verify-a-download) before you allow it to run.
 
 ### Connect your agents
 
@@ -57,6 +83,8 @@ For Codex:
 codex mcp add foxterm -- ~/.local/bin/foxterm mcp
 ```
 
+These are the commands for Linux. On macOS, the program is `~/Applications/FoxTerm.app/Contents/MacOS/foxterm`. On Windows, use the full path of `foxterm.exe`. The installer prints the command for Claude Code with the right path.
+
 ### From source
 
 Install the [development requirements](CONTRIBUTING.md#requirements), then:
@@ -68,26 +96,28 @@ wails3 task build
 ./bin/foxterm
 ```
 
+On Windows, the program is `bin\foxterm.exe`.
+
 ## Usage
 
-Open FoxTerm from the application menu, run `foxterm`, or let the `start` or `create_project` tool open it.
+Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or `create_project` tool open it.
 
 - A project is one folder, no matter how many repos are inside it. Each project can hold many terminals: Claude Code, Codex, or shells.
 - Projects and terminals are saved when the app quits. A saved terminal only starts when you click it: Claude Code and Codex continue their last conversation, a shell starts fresh in the same folder.
 - All terminals of a project are shown together in a two-column grid. Drag a terminal by its title to move it: to the left or right side of another terminal to place them side by side, or to its top or bottom edge for a row of its own. Drag the dividers to resize, and double-click a title to maximize. The layout is saved too.
 - Removing a project closes its terminals without touching its folder.
-- Closing the window while terminals are still running only hides it. Run the app again or use the tray icon to bring it back.
+- Closing the window while terminals are still running only hides it. Run the app again or use the tray icon to bring it back. On macOS, closing the window always hides it, and the Dock icon brings it back.
 - "Stop all terminals and quit" in the tray menu stops all processes.
-- In a terminal: `Ctrl+Shift+C` copies, `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex.
+- In a terminal: `Ctrl+Shift+C` copies and `Ctrl+Shift+V` pastes (on macOS also `Cmd+C` and `Cmd+V`), and `Shift+Enter` inserts a new line in Claude Code and Codex.
 
 ### Settings
 
 Open **Settings** at the bottom of the sidebar. Changes are saved and applied right away.
 
 - **Appearance**: a dark or light theme, or the one of your desktop.
-- **Terminal**: the font, chosen from the monospace fonts installed on the computer (this needs `fc-list`), its size, and the number of scrollback lines.
+- **Terminal**: the font, chosen from the monospace fonts installed on the computer (on Linux, this needs `fc-list`), its size, and the number of scrollback lines.
 - **New terminals**: the type, model, and permission mode that the New terminal dialog starts with. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP do not use them.
-- **Programs**: the paths of `claude`, `codex`, and the shell, for terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`.
+- **Programs**: the paths of `claude`, `codex`, and the shell, for terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`. Windows does not use `SHELL`: the default there is PowerShell 7, or else Windows PowerShell.
 - **Updates**: the version, a check for updates, and whether the app checks by itself.
 
 Settings cannot be read or changed over MCP.
@@ -143,7 +173,13 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 
 ## Files and environment variables
 
-The socket and log are in `$XDG_RUNTIME_DIR/foxterm/`. The project list and the settings are in `~/.config/foxterm/`, as `projects.json` and `settings.json`.
+| System | Socket and log | Project list and settings |
+|---|---|---|
+| Linux | `$XDG_RUNTIME_DIR/foxterm/` | `~/.config/foxterm/` |
+| macOS | `~/Library/Caches/foxterm/` | `~/Library/Application Support/foxterm/` |
+| Windows | `%LOCALAPPDATA%\foxterm\` | `%APPDATA%\foxterm\` |
+
+The project list is `projects.json`, and the settings are `settings.json`.
 
 | Variable | Purpose |
 |---|---|
@@ -160,11 +196,27 @@ MCP servers that are already running keep using the old version until the agent 
 
 ### Verify a download
 
-Put `SHA256SUMS`, `SHA256SUMS.sig`, and [`release.pub`](build/release.pub) next to the downloaded file, then run:
+On Linux, put `SHA256SUMS`, `SHA256SUMS.sig`, and [`release.pub`](build/release.pub) next to the downloaded file, then run:
 
 ```bash
 openssl pkeyutl -verify -rawin -pubin -inkey release.pub -in SHA256SUMS -sigfile SHA256SUMS.sig
 sha256sum -c --ignore-missing SHA256SUMS
+```
+
+macOS and Windows have no suitable OpenSSL, so `SHA256SUMS.sshsig` is a signature by the same key for `ssh-keygen`. Put it next to the downloaded file with `SHA256SUMS`. On macOS, run:
+
+```bash
+echo "foxterm ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJOQl04XJBzrnkpMWs7mfV3r4HmTl+NIgRU2JIiy4diE" > signers
+ssh-keygen -Y verify -f signers -I foxterm -n foxterm -s SHA256SUMS.sshsig < SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+On Windows, in the Command Prompt, compare the last output with the line of the file in `SHA256SUMS`:
+
+```bat
+echo foxterm ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJOQl04XJBzrnkpMWs7mfV3r4HmTl+NIgRU2JIiy4diE> signers
+ssh-keygen -Y verify -f signers -I foxterm -n foxterm -s SHA256SUMS.sshsig < SHA256SUMS
+certutil -hashfile foxterm-v1.2.3-windows-amd64.tar.gz SHA256
 ```
 
 ## Contributing

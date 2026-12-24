@@ -104,7 +104,7 @@ func (s *SettingsService) Models(ctx context.Context, kind session.Kind) ([]sess
 func (s *SettingsService) PickProgram(current string) (string, error) {
 	dir := filepath.Dir(current)
 	if !filepath.IsAbs(current) || !exists(dir) {
-		dir = "/usr/bin"
+		dir = programsFolder()
 	}
 	return application.Get().Dialog.OpenFile().
 		CanChooseFiles(true).
@@ -153,6 +153,6 @@ func detectPrograms() settings.Programs {
 	return settings.Programs{
 		Claude: findProgram("CLAUDE_BIN", "claude"),
 		Codex:  findProgram("CODEX_BIN", "codex"),
-		Shell:  cmp.Or(os.Getenv("SHELL"), "/bin/sh"),
+		Shell:  session.DefaultShell(os.Environ()),
 	}
 }

@@ -1,8 +1,6 @@
 package session
 
 import (
-	"bytes"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -57,35 +55,16 @@ func ShellEnv(env []string) []string {
 	return append(out, "TERM=xterm-256color", "COLORTERM=truecolor")
 }
 
-// InChild reports whether this process runs inside a session. Codex does not pass ChildMarker on
-// to MCP servers, so the parent processes are checked too, up to the app itself.
-func InChild() bool {
-	if os.Getenv(ChildMarker) != "" {
-		return true
-	}
-	self, _ := os.Readlink("/proc/self/exe")
-	for pid := os.Getppid(); pid > 1; pid = parent(pid) {
-		// In a shell opened by the app, the app is a parent but its own environment does not count.
-		if exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)); err == nil && exe == self {
-			return false
-		}
-		env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
-		for kv := range bytes.SplitSeq(env, []byte{0}) {
-			if v, ok := bytes.CutPrefix(kv, []byte(ChildMarker+"=")); ok && len(v) > 0 {
-				return true
-			}
-		}
-	}
-	return false
-}
+// InChild reports whether this process runs inside a session, as far as the environment tells. Codex
+// does not pass ChildMarker on to MCP servers, so the app must be asked about the Ancestors too.
+func InChild() bool { return os.Getenv(ChildMarker) != "" || markedAncestor() }
 
-// parent returns the parent process, or 0 if it is unknown.
-func parent(pid int) (ppid int) {
-	stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	// The process name is in parentheses and may contain spaces.
-	if i := bytes.LastIndexByte(stat, ')'); i >= 0 {
-		var state string
-		_, _ = fmt.Sscan(string(stat[i+1:]), &state, &ppid)
+// Ancestors returns the parent process, its parent, and so on, as far as they are known.
+func Ancestors() []int {
+	var pids []int
+	// On Windows, the ID of a parent that has exited can be reused, even by one of its descendants.
+	for pid := os.Getppid(); pid > 1 && !slices.Contains(pids, pid); pid = parent(pid) {
+		pids = append(pids, pid)
 	}
-	return ppid
+	return pids
 }

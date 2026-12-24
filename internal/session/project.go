@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,7 +107,7 @@ func (m *Manager) takenLocked(self *project, name, path string) error {
 	for _, p := range m.projects {
 		switch {
 		case p == self:
-		case p.path == path:
+		case samePath(p.path, path):
 			return fmt.Errorf("This folder is already project %q.", p.name)
 		case p.name == name:
 			return fmt.Errorf("Project %q already exists.", name)
@@ -225,12 +226,24 @@ func (m *Manager) projectAtLocked(path string) *project {
 	path = filepath.Clean(path)
 	var best *project
 	for _, p := range m.projects {
-		inside := path == p.path || strings.HasPrefix(path, strings.TrimSuffix(p.path, "/")+"/")
-		if inside && (best == nil || len(p.path) > len(best.path)) {
+		if inFolder(path, p.path) && (best == nil || len(p.path) > len(best.path)) {
 			best = p
 		}
 	}
 	return best
+}
+
+// samePath compares clean paths. Windows ignores the case of letters. macOS usually does too, but
+// that depends on the disk.
+func samePath(a, b string) bool {
+	return a == b || runtime.GOOS == "windows" && strings.EqualFold(a, b)
+}
+
+// inFolder reports whether path is folder or something in it.
+func inFolder(path, folder string) bool {
+	const separator = string(filepath.Separator)
+	prefix := strings.TrimSuffix(folder, separator) + separator
+	return samePath(path, folder) || len(path) > len(prefix) && samePath(path[:len(prefix)], prefix)
 }
 
 func (m *Manager) projectNameLocked(path string) string {

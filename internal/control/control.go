@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"foxterm/internal/session"
@@ -61,11 +60,8 @@ func Listen(path string) (l net.Listener, ok bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if ok, err := tryLock(lock); !ok {
 		lock.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, false, nil
-		}
 		return nil, false, err
 	}
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -98,6 +94,7 @@ type request struct {
 	Keys    []string      `json:"keys,omitempty"`
 	History int           `json:"history,omitempty"`
 	Timeout time.Duration `json:"timeout,omitempty"`
+	Pids    []int         `json:"pids,omitempty"`
 	Event   session.Event `json:"event"`
 }
 
@@ -107,6 +104,7 @@ type response struct {
 	Projects []session.Project `json:"projects,omitempty"`
 	List     []session.Info    `json:"list,omitempty"`
 	Screen   string            `json:"screen,omitempty"`
+	Child    bool              `json:"child,omitempty"`
 	Error    string            `json:"error,omitempty"`
 }
 
@@ -204,6 +202,10 @@ func Serve(l net.Listener, m *session.Manager, show func()) error {
 	handle("hook", func(_ context.Context, in request, _ *response) error {
 		return m.Hook(in.ID, in.Event)
 	})
+	handle("in-child", func(_ context.Context, in request, out *response) error {
+		out.Child = m.HasAgent(in.Pids)
+		return nil
+	})
 	handle("show", func(context.Context, request, *response) error {
 		show()
 		return nil
@@ -219,7 +221,14 @@ type Client struct {
 func NewClient(path string) *Client {
 	return &Client{http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return new(net.Dialer).DialContext(ctx, "unix", path)
+			conn, err := new(net.Dialer).DialContext(ctx, "unix", path)
+			if err != nil {
+				// Windows does not say that the socket does not exist.
+				if _, missing := os.Lstat(path); errors.Is(missing, os.ErrNotExist) {
+					err = missing
+				}
+			}
+			return conn, err
 		},
 	}}}
 }
@@ -234,7 +243,7 @@ func (c *Client) call(ctx context.Context, op string, in request) (response, err
 		return response{}, err
 	}
 	res, err := c.http.Do(req)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, errRefused) {
 		return response{}, ErrNotRunning
 	} else if err != nil {
 		return response{}, err
@@ -344,6 +353,13 @@ func (c *Client) Stop(ctx context.Context, name string) (session.Info, error) {
 func (c *Client) Hook(ctx context.Context, id string, e session.Event) error {
 	_, err := c.call(ctx, "hook", request{ID: id, Event: e})
 	return err
+}
+
+// InChild reports whether one of the processes is a session of the app. It is false if the app is not
+// running or too old to tell.
+func (c *Client) InChild(ctx context.Context, pids []int) bool {
+	r, err := c.call(ctx, "in-child", request{Pids: pids})
+	return err == nil && r.Child
 }
 
 func (c *Client) Show(ctx context.Context) error {

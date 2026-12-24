@@ -10,8 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
+
+	"foxterm/internal/pty"
 )
 
 // modelsTimeout is generous, because a CLI may have to ask its provider first.
@@ -133,12 +134,14 @@ func (m *Manager) Models(ctx context.Context, kind Kind) ([]Model, error) {
 }
 
 func (q modelQuery) run(ctx context.Context, path string, env []string) ([]Model, error) {
-	cmd := exec.CommandContext(ctx, path, q.args...)
+	path, args, err := unwrap(path, q.args)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = env
 	// Not a project folder, so that no project settings apply.
 	cmd.Dir = os.TempDir()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -150,13 +153,14 @@ func (q modelQuery) run(ctx context.Context, path string, env []string) ([]Model
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	kill, err := pty.StartTree(cmd)
+	if err != nil {
 		return nil, err
 	}
 	models, err := q.exchange(in, out)
 	timedOut := ctx.Err()
 	// The CLI would keep waiting for more input.
-	_ = cmd.Cancel()
+	kill()
 	_ = cmd.Wait()
 	switch {
 	case models != nil || err != nil:

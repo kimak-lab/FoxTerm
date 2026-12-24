@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -77,7 +76,13 @@ func runMCP() error {
 	defer cancel()
 	client := control.NewClient(socket)
 	launch := func(ctx context.Context) error { return launchApp(ctx, client, filepath.Dir(socket)) }
-	server := mcpserver.New(version, client, launch, session.InChild())
+	child := session.InChild()
+	if !child {
+		ask, cancel := context.WithTimeout(ctx, 2*time.Second)
+		child = client.InChild(ask, session.Ancestors())
+		cancel()
+	}
+	server := mcpserver.New(version, client, launch, child)
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 
@@ -96,10 +101,8 @@ func launchApp(ctx context.Context, c *control.Client, dir string) error {
 		return err
 	}
 	defer logFile.Close()
-	cmd := exec.Command(exe)
-	cmd.Stdout, cmd.Stderr = logFile, logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
+	cmd, err := startDetached(exe, logFile)
+	if err != nil {
 		return err
 	}
 	exited := make(chan error, 1)

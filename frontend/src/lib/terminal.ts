@@ -65,7 +65,7 @@ const lightTheme: ITheme = {
 
 /** The CSS font list for a font from the settings. */
 export const fontFamily = (font: string) =>
-	`${font ? `"${font}", ` : ''}"JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", monospace`;
+	`${font ? `"${font}", ` : ''}"JetBrains Mono", "Ubuntu Mono", "DejaVu Sans Mono", Menlo, "Cascadia Mono", Consolas, monospace`;
 
 function look(): ITerminalOptions {
 	const { font, fontSize, scrollback } = settings.current;

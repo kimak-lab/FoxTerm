@@ -1,23 +1,63 @@
 version: '3'
 
 vars:
-  BIN: bin/foxterm
+  BIN: bin/foxterm{{exeExt}}
   # Set by release builds, without the "v". Other builds never update themselves.
   VERSION: '{{.VERSION | default "dev"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
 
+env:
+  # The oldest macOS that Go supports, as in build/darwin/Info.plist.
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
+
 tasks:
   build:
     summary: Build the app for production
-    deps: [frontend]
+    deps: [frontend, syso]
     cmds:
-      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s -X main.version={{.VERSION}}" -o {{.BIN}} .
+      - go build -tags production -trimpath -buildvcs=false -ldflags="-w -s {{if eq OS "windows"}}-H windowsgui {{end}}-X main.version={{.VERSION}}" -o {{.BIN}} .
 
   build:dev:
     summary: Build the app for development
-    deps: [frontend]
+    deps: [frontend, syso]
     cmds:
       - go build -buildvcs=false -o {{.BIN}} .
+
+  syso:
+    summary: Make the icon and the manifest that go build puts in the Windows program
+    platforms: [windows]
+    sources: [build/windows/*]
+    generates: ['foxterm_windows_{{ARCH}}.syso']
+    cmds:
+      - wails3 generate syso -arch {{ARCH}} -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out foxterm_windows_{{ARCH}}.syso
+
+  package:
+    summary: Build the app and pack it as a release archive in bin
+    deps: [build]
+    vars:
+      CONTENT: '{{if eq OS "darwin"}}FoxTerm.app{{else}}foxterm{{exeExt}}{{end}}'
+    cmds:
+      - task: app-bundle
+      # The updater only accepts archives with a single file or folder at the top. COPYFILE_DISABLE
+      # keeps macOS from adding more.
+      - COPYFILE_DISABLE=1 tar -czf bin/foxterm-{{OS}}-{{ARCH}}.tar.gz -C bin {{.CONTENT}}
+
+  app-bundle:
+    internal: true
+    platforms: [darwin]
+    vars:
+      APP: bin/FoxTerm.app
+      # Such as 1.2.3 for 1.2.3-rc.1, because macOS only accepts numbers.
+      NUMBER: '{{if eq .VERSION "dev"}}0.0.0{{else}}{{regexReplaceAll "-.*" .VERSION ""}}{{end}}'
+    cmds:
+      - rm -rf {{.APP}}
+      - mkdir -p {{.APP}}/Contents/MacOS {{.APP}}/Contents/Resources
+      - cp {{.BIN}} {{.APP}}/Contents/MacOS/foxterm
+      - cp build/darwin/icons.icns {{.APP}}/Contents/Resources/icons.icns
+      - sed 's/0\.0\.0/{{.NUMBER}}/' build/darwin/Info.plist > {{.APP}}/Contents/Info.plist
+      # Without a certificate. Apple silicon does not run programs that are not signed at all.
+      - codesign --force --sign - {{.APP}}
+      - codesign --verify --deep --strict {{.APP}}
 
   dev:
     summary: Run the app with hot reload
@@ -57,7 +97,8 @@ tasks:
   test:go:
     cmds:
       - go vet . ./internal/...
-      - go test -race ./internal/...
+      # Go has no race detector for Windows on ARM.
+      - go test {{if ne (printf "%s/%s" OS ARCH) "windows/arm64"}}-race {{end}}./internal/...
 
   test:frontend:
     deps: [frontend:deps, bindings]
