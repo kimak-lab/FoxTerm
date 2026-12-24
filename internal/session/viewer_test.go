@@ -191,3 +191,51 @@ func TestSlowViewerGetsEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Viewers can only draw the output if they know which size each part of it is meant for.
+func TestSizesAreInOrder(t *testing.T) {
+	term := newTerminal(20, 5)
+	a, b := term.watch(WatchOptions{Local: true}), term.watch(WatchOptions{})
+	copies := map[*Viewer]*terminal{}
+	for _, v := range []*Viewer{a, b} {
+		s := next(t, v).Screen
+		copies[v] = newTerminal(s.Cols, s.Rows)
+	}
+	term.write([]byte(strings.Repeat("x", 30)))
+	term.resize("", Size{Cols: 30, Rows: 6, By: a.ID()})
+	term.resize("", Size{Cols: 40, Rows: 8, By: a.ID()}) // only the last of several sizes matters
+	term.write([]byte("\r\n" + strings.Repeat("y", 35)))
+	term.resize("", Size{Cols: 40, Rows: 8, By: a.ID()}) // no change
+	term.resize("", Size{Cols: 25, Rows: 5, By: a.ID()})
+	term.write([]byte("z"))
+
+	want := contents(term) // this is one more update for both
+	for v, copied := range copies {
+		var steps []string
+		for range 5 {
+			switch u := next(t, v); {
+			case u.Size != nil:
+				steps = append(steps, fmt.Sprintf("%dx%d", u.Size.Cols, u.Size.Rows))
+				copied.resize("", *u.Size)
+				if u.Size.By != a.ID() {
+					t.Errorf("set by %q", u.Size.By)
+				}
+			default:
+				steps = append(steps, fmt.Sprint(len(u.Output)))
+				copied.write(u.Output)
+			}
+		}
+		if got := strings.Join(steps, " "); got != "30 40x8 37 25x5 9" {
+			t.Errorf("got %s", got)
+		}
+		nothing(t, v)
+		if got := contents(copied); got != want {
+			t.Errorf("\n got %s\nwant %s", got, want)
+		}
+	}
+
+	// A viewer that starts later has the size from the screen.
+	if s := look(t, term); s.Cols != 25 || s.Rows != 5 {
+		t.Errorf("%dx%d", s.Cols, s.Rows)
+	}
+}

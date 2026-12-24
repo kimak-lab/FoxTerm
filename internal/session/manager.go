@@ -144,6 +144,8 @@ type Info struct {
 	Resumable bool `json:"resumable"`
 	// Declined means the user refused the last request to send.
 	Declined bool `json:"declined"`
+	// Controller is the ID of the viewer that decides on the size, or "" for the app window.
+	Controller string `json:"controller"`
 
 	events int
 }
@@ -174,6 +176,8 @@ type session struct {
 	exit  chan struct{}
 	// sending serializes MCP input, so that two texts do not get mixed up.
 	sending sync.Mutex
+	// resizing keeps the sizes of the emulator and the program the same.
+	resizing sync.Mutex
 
 	// Guarded by Manager.mu.
 	state state
@@ -238,6 +242,9 @@ func (m *Manager) infoLocked(s *session) Info {
 		ID: s.id, ProjectID: s.project.id, Project: s.project.name, Kind: s.spec.Kind, Name: s.spec.Name, Cwd: s.spec.Cwd,
 		Status: s.state.status(), SessionID: s.state.sessionID, Resumable: s.state.conversation != "",
 		LastMessage: s.state.lastMessage, Error: s.state.err, Waiting: s.state.waiting(), events: s.state.events,
+	}
+	if s.term != nil {
+		i.Controller = s.term.controlledBy()
 	}
 	if i.Status == Idle {
 		switch s.submission {
@@ -530,6 +537,7 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 		exit: make(chan struct{}), changed: make(chan struct{}),
 	}
 	s.term.configure(m.cfg.Options)
+	s.term.onControl = m.cfg.OnChange
 	var cmd *exec.Cmd
 	if t.Kind == Shell {
 		cmd = exec.Command(cmp.Or(m.cfg.Shell, DefaultShell(m.cfg.Env)), shellArgs...)
@@ -925,14 +933,4 @@ func (m *Manager) Input(id, data string) error {
 	}
 	s.input.push([]byte(data))
 	return nil
-}
-
-func (m *Manager) Resize(id string, cols, rows int) error {
-	s, err := m.running(id)
-	if err != nil {
-		return err
-	}
-	cols, rows = min(max(cols, 20), 500), min(max(rows, 5), 300)
-	s.term.resize(cols, rows)
-	return s.pty.Resize(cols, rows)
 }

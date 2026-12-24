@@ -36,6 +36,10 @@ type terminal struct {
 	cols, rows int
 	scrollback int
 	viewers    []*Viewer
+	// controller is the ID of the viewer that decides on the size, or "" for the app window.
+	controller string
+	// onControl is called when control goes back to the app window, without holding mu.
+	onControl func()
 	// partial is the start of a sequence or character whose rest has not arrived yet, and sequence
 	// has read just that.
 	partial  []byte
@@ -118,11 +122,28 @@ func (t *terminal) mode(m int) bool {
 	return t.modes[m]
 }
 
-func (t *terminal) resize(cols, rows int) {
+// resize returns false if controller does not have control.
+func (t *terminal) resize(controller string, size Size) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.cols, t.rows = cols, rows
-	t.emu.Resize(cols, rows)
+	if t.controller != controller {
+		return false
+	}
+	if t.cols == size.Cols && t.rows == size.Rows {
+		return true
+	}
+	t.cols, t.rows = size.Cols, size.Rows
+	t.emu.Resize(size.Cols, size.Rows)
+	for _, v := range t.viewers {
+		v.sizeLocked(size)
+	}
+	return true
+}
+
+func (t *terminal) controlledBy() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.controller
 }
 
 // text returns the screen as plain text, preceded by history lines of scrollback.

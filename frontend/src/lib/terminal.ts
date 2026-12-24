@@ -113,10 +113,21 @@ interface View {
 	host: HTMLElement;
 	focus: () => void;
 	restyle: (options: ITerminalOptions) => void;
+	/** Fits the terminal to its tile. */
+	refit: () => void;
 	dispose: () => void;
 }
 
 const views = new Map<string, View>();
+/** The terminals whose size another viewer decides on. */
+const controlled = new Set<string>();
+
+/** Tells whether another viewer decides on the size of a terminal. */
+export function setControlled(id: string, value: boolean) {
+	if (value) controlled.add(id);
+	else if (controlled.delete(id)) views.get(id)?.refit();
+}
+
 /** The terminal that should receive typing as soon as it is ready. */
 let requested: string | undefined;
 /** The terminal that last received typing. */
@@ -209,7 +220,24 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	});
 
 	let viewer: string | undefined;
-	const order = new OutputOrder((data) => term.write(decode(data)));
+	/** The size of the program, which the output is meant for. */
+	let size = { cols: 0, rows: 0 };
+	let following = false;
+	function follow() {
+		following = true;
+		term.resize(size.cols, size.rows);
+		following = false;
+	}
+	const order = new OutputOrder(({ data, size: next }) => {
+		if (!next) return term.write(decode(data));
+		// Output that was written before must still be drawn with the old size.
+		term.write('', () => {
+			size = next;
+			if (closed || next.by === viewer) return;
+			follow();
+			refit(); // unless the other viewer still has control
+		});
+	});
 	const off = Events.On('output', (e: { data: Output }) => {
 		if (e.data.id === id) order.receive(e.data);
 	});
@@ -220,9 +248,18 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	const refit = () => {
 		clearTimeout(resizing);
 		resizing = setTimeout(() => {
-			if (host.clientWidth && host.clientHeight) fit.fit();
+			if (host.clientWidth && host.clientHeight && !controlled.has(id)) fit.fit();
 		}, 60);
 	};
+	async function resize(cols: number, rows: number) {
+		if (following || !viewer) return;
+		try {
+			// Another viewer may have taken control just now.
+			if (!(await SessionService.Resize(id, viewer, cols, rows)) && !closed) follow();
+		} catch {
+			// the session is already closed
+		}
+	}
 	const observer = new ResizeObserver(refit);
 	let ready = false;
 
@@ -230,12 +267,13 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		(screen) => {
 			viewer = screen.viewer;
 			if (closed) return void SessionService.Detach(viewer);
-			term.resize(screen.cols, screen.rows);
+			size = { cols: screen.cols, rows: screen.rows };
+			follow();
 			term.write(screen.data, () => {
 				if (closed) return;
 				term.onData((data) => void send(data));
 				term.onBinary((data) => void send(data));
-				term.onResize(({ cols, rows }) => void SessionService.Resize(id, cols, rows).catch(() => {}));
+				term.onResize(({ cols, rows }) => void resize(cols, rows));
 				observer.observe(host);
 				ready = true;
 				if (requested === id || lostFocus(id)) term.focus();
@@ -252,6 +290,9 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		restyle(options) {
 			term.options = options;
 			if (ready) refit(); // the size of a character may have changed
+		},
+		refit: () => {
+			if (ready) refit();
 		},
 		dispose() {
 			closed = true;

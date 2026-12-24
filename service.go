@@ -74,8 +74,9 @@ func (s *SessionService) Input(id, data string) error { return s.manager.Input(i
 // Confirm answers an agent that asks to press Enter in the session.
 func (s *SessionService) Confirm(id string, ok bool) error { return s.manager.Confirm(id, ok) }
 
-func (s *SessionService) Resize(id string, cols, rows int) error {
-	return s.manager.Resize(id, cols, rows)
+// Resize returns false if another viewer has control of the size.
+func (s *SessionService) Resize(id, viewer string, cols, rows int) (bool, error) {
+	return s.manager.Resize(id, viewer, cols, rows)
 }
 
 // PickFolder opens a folder picker. The result is empty if it is cancelled.

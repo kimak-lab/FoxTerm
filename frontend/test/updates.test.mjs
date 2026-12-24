@@ -6,7 +6,7 @@ const output = (viewer, seq) => ({ id: 't', viewer, seq, data: `${viewer}${seq} 
 
 function order() {
 	let written = '';
-	const o = new OutputOrder((data) => (written += data));
+	const o = new OutputOrder(({ data }) => (written += data));
 	return { o, written: () => written };
 }
 

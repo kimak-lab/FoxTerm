@@ -15,12 +15,13 @@ type Window struct {
 	viewers map[string]*Viewer
 }
 
-// Output is output for one viewer in the window.
+// Output is output or a new size for one viewer in the window.
 type Output struct {
 	ID     string `json:"id"`
 	Viewer string `json:"viewer"`
 	Seq    uint64 `json:"seq"`
 	Data   []byte `json:"data"`
+	Size   *Size  `json:"size"`
 }
 
 // Attached is what a new viewer in the window starts with.
@@ -38,7 +39,7 @@ func NewWindow(m *Manager, output func(Output)) *Window {
 // Attach returns the contents of a terminal, and passes on its output from then on. Output can
 // already arrive before Attach returns.
 func (w *Window) Attach(id string) (Attached, error) {
-	v, err := w.manager.Watch(id, WatchOptions{History: AllHistory, Buffer: NoLimit})
+	v, err := w.manager.Watch(id, WatchOptions{History: AllHistory, Buffer: NoLimit, Local: true})
 	if err != nil {
 		return Attached{}, err
 	}
@@ -57,7 +58,7 @@ func (w *Window) Attach(id string) (Attached, error) {
 			if err != nil {
 				return
 			}
-			w.output(Output{ID: id, Viewer: v.ID(), Seq: u.Seq, Data: u.Output})
+			w.output(Output{ID: id, Viewer: v.ID(), Seq: u.Seq, Data: u.Output, Size: u.Size})
 		}
 	}()
 	return Attached{Screen: *first.Screen, Viewer: v.ID(), Seq: first.Seq}, nil

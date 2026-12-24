@@ -10,7 +10,7 @@
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Side } from '#lib/layout.ts';
 	import { agentLabel, errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
-	import { focusTerminal, showTerminal } from '#lib/terminal.ts';
+	import { focusTerminal, setControlled, showTerminal } from '#lib/terminal.ts';
 	import { cn } from '#lib/utils.js';
 
 	interface Props {
@@ -33,6 +33,7 @@
 	// Read separately, so that a status change does not remount the terminal.
 	const id = $derived(t.id);
 	const kind = $derived(t.kind);
+	$effect(() => setControlled(id, t.controller !== ''));
 	const active = $derived(projects.current?.name === t.name);
 	const maximized = $derived(projects.maximized?.name === t.name);
 	const openLabel = $derived(t.resumable ? 'Continue conversation' : 'Reopen');
