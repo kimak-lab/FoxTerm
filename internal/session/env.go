@@ -2,8 +2,10 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -54,7 +56,37 @@ func ShellEnv(env []string) []string {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(dropEnv, name)
 	})
-	return append(out, "TERM=xterm-256color", "COLORTERM=truecolor")
+	return append(addLocalBin(out), "TERM=xterm-256color", "COLORTERM=truecolor")
+}
+
+// systemPath stands in for an empty PATH. With only ~/.local/bin in it, not even ls would be found.
+const systemPath = "/usr/local/bin:/usr/bin:/bin"
+
+// addLocalBin puts ~/.local/bin first in PATH if it is missing, because the PATH of a desktop app
+// is often shorter than the PATH of a terminal. Hooks and tools in the session need it. It may
+// modify env.
+func addLocalBin(env []string) []string {
+	home := lookupEnv(env, "HOME")
+	if !filepath.IsAbs(home) {
+		return env
+	}
+	dir := filepath.Join(home, ".local", "bin")
+	path := cmp.Or(lookupEnv(env, "PATH"), systemPath)
+	if slices.ContainsFunc(filepath.SplitList(path), func(p string) bool { return filepath.Clean(p) == dir }) {
+		return env
+	}
+	env = slices.DeleteFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "PATH=") })
+	return append(env, "PATH="+dir+string(filepath.ListSeparator)+path)
+}
+
+// lookupEnv returns the value of a variable, or "" if it is not set. The last one counts, as in os/exec.
+func lookupEnv(env []string, name string) (value string) {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			value = v
+		}
+	}
+	return value
 }
 
 // InChild reports whether this process runs inside a session. Codex does not pass ChildMarker on

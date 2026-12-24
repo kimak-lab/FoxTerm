@@ -561,15 +561,7 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 	return s, nil
 }
 
-func userShell(env []string) string {
-	shell := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "SHELL="); ok {
-			shell = v
-		}
-	}
-	return cmp.Or(shell, "/bin/sh")
-}
+func userShell(env []string) string { return cmp.Or(lookupEnv(env, "SHELL"), "/bin/sh") }
 
 func (m *Manager) run(s *session) {
 	notify := make(chan struct{}, 1)
