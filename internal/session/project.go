@@ -149,7 +149,7 @@ func (m *Manager) UpdateProject(name, newName, path string) (Project, error) {
 		return Project{}, err
 	}
 	if path != p.path {
-		m.movedLocked(p)
+		m.leaveFolderLocked(p)
 	}
 	p.name, p.path = newName, path
 	out := m.projectLocked(p)
@@ -204,7 +204,7 @@ func (m *Manager) ChangeProjectFolder(id, path string) (Project, error) {
 		}
 	}
 	if path != p.path {
-		m.movedLocked(p)
+		m.leaveFolderLocked(p)
 	}
 	p.path = path
 	out := m.projectLocked(p)

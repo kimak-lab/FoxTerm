@@ -64,6 +64,9 @@ func (d *Delegated) Write(text string, replace bool) (string, error) {
 	d.m.mu.Lock()
 	defer d.m.mu.Unlock()
 	s, next := d.s, strings.TrimSpace(text)
+	if s.movedLocked() {
+		return "", ErrMoved
+	}
 	if next != "" && !replace && s.draft != "" {
 		next = s.draft + "\n" + next
 	}
@@ -95,6 +98,9 @@ func (d *Delegated) Ask() (Info, error) {
 	defer s.sending.Unlock()
 	m.mu.Lock()
 	err := checkSubmit(m.infoLocked(s).Status)
+	if s.movedLocked() {
+		err = ErrMoved
+	}
 	if err == nil && s.draft == "" {
 		err = errors.New("There is no text to send.")
 	}
@@ -133,10 +139,18 @@ func (m *Manager) withdrawLocked(match func(*session) bool) (withdrawn bool) {
 	return withdrawn
 }
 
-// movedLocked is called when a project gets another folder. What the user has allowed agents on other
-// computers was for the old one.
-func (m *Manager) movedLocked(p *project) {
+// leaveFolderLocked is called when a project gets another folder. What the user has allowed agents on
+// other computers was for the old one, so they lose the sessions that they opened there.
+func (m *Manager) leaveFolderLocked(p *project) {
 	m.withdrawLocked(func(s *session) bool { return s.project == p })
+	for _, s := range m.sessions {
+		if s.project == p && s.spec.Origin != nil && !s.spec.Origin.Moved {
+			from := *s.spec.Origin // the old one is in use without the lock
+			from.Moved = true
+			s.spec.Origin = &from
+			s.changedLocked()
+		}
+	}
 }
 
 func (s *session) discardLocked() {

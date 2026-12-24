@@ -86,12 +86,24 @@ func (c *conn) agentMay(projectID string) error {
 	return nil
 }
 
+// agentMayUse is agentMay for a session.
+func (c *conn) agentMayUse(d *session.Delegated) error {
+	i := d.Info()
+	if err := c.agentMay(i.ProjectID); err != nil {
+		return err
+	}
+	if i.Origin.Moved {
+		return errAgentNotFound
+	}
+	return nil
+}
+
 func (c *conn) agentSession(a api.AgentArgs) (*session.Delegated, error) {
 	d, err := c.server.cfg.Manager.DelegatedAt(c.device, a.Project+"/"+a.Terminal)
 	if err != nil {
 		return nil, errAgentNotFound
 	}
-	return d, c.agentMay(d.Info().ProjectID)
+	return d, c.agentMayUse(d)
 }
 
 func agentSession(i session.Info) delegate.Session {
@@ -106,7 +118,7 @@ func (c *conn) agentList(struct{}) (any, error) {
 		}
 		allowed := delegate.Project{Name: p.Name, Sessions: []delegate.Session{}}
 		for _, i := range p.Terminals {
-			if i.Kind.IsAgent() && i.Origin != nil && i.Origin.Device == c.device {
+			if i.Kind.IsAgent() && i.Origin != nil && i.Origin.Device == c.device && !i.Origin.Moved {
 				allowed.Sessions = append(allowed.Sessions, agentSession(i))
 			}
 		}
@@ -137,7 +149,7 @@ func (c *conn) agentStart(a delegate.Start) (any, error) {
 	}
 	s.starting.Lock()
 	defer s.starting.Unlock()
-	running := 0
+	running := 0 // also in folders that a project had before: they still take the resources of this computer
 	for _, i := range s.cfg.Manager.Delegated(c.device) {
 		if i.Status != session.Ended && i.Status != session.Saved {
 			running++
@@ -155,6 +167,9 @@ func (c *conn) agentStart(a delegate.Start) (any, error) {
 	})
 	if err != nil {
 		c.logAgent("agent-start", session.Info{Project: p.Name}, err)
+		if errors.Is(err, session.ErrMoved) {
+			return nil, errAgentNotFound
+		}
 		if hasPath(err) {
 			return nil, errAgentStart // it has the path of the project or of the CLI
 		}
@@ -176,11 +191,12 @@ func (c *conn) agentDraft(a api.AgentDraftArgs) (any, error) {
 		return nil, err
 	}
 	text, err := d.Write(a.Text, a.Replace)
-	if err == nil {
-		err = c.agentKeeps(d)
-	}
+	lost := c.agentKeeps(d)
 	i := d.Info()
-	c.logAgent("agent-draft", i, err)
+	c.logAgent("agent-draft", i, errors.Join(err, lost))
+	if lost != nil {
+		return nil, lost
+	}
 	if err != nil {
 		return nil, refusal(i, err)
 	}
@@ -195,13 +211,14 @@ func (c *conn) agentSubmit(a api.AgentArgs) (any, error) {
 		return nil, err
 	}
 	i, err := d.Ask()
-	if err == nil {
-		err = c.agentKeeps(d)
-	}
-	if err != nil {
+	lost := c.agentKeeps(d)
+	if err != nil || lost != nil {
 		i = d.Info()
 	}
-	c.logAgent("agent-submit", i, err)
+	c.logAgent("agent-submit", i, errors.Join(err, lost))
+	if lost != nil {
+		return nil, lost
+	}
 	if err != nil {
 		return nil, refusal(i, err)
 	}
@@ -211,10 +228,10 @@ func (c *conn) agentSubmit(a api.AgentArgs) (any, error) {
 // agentKeeps discards the draft again if the project got another folder after it was checked. The lock
 // only keeps the choice of the owner the same.
 func (c *conn) agentKeeps(d *session.Delegated) error {
-	i := d.Info()
-	err := c.agentMay(i.ProjectID)
+	err := c.agentMayUse(d)
 	if err != nil {
-		c.server.cfg.Manager.Withdraw(func(o session.Info) bool { return o.ID == i.ID })
+		id := d.Info().ID
+		c.server.cfg.Manager.Withdraw(func(o session.Info) bool { return o.ID == id })
 	}
 	return err
 }
@@ -234,7 +251,7 @@ func (c *conn) agentWait(a api.AgentWaitArgs) (any, error) {
 	for deadline := time.Now().Add(timeout); ; {
 		// Taken before the check, so that no change is missed.
 		revoked := c.server.revocation()
-		if err := c.agentMay(d.Info().ProjectID); err != nil {
+		if err := c.agentMayUse(d); err != nil {
 			return nil, err
 		}
 		ctx, cancel := context.WithCancel(c.ctx)
@@ -272,7 +289,7 @@ func (c *conn) agentView(d *session.Delegated, i session.Info, history int) (any
 	v.Screen, cut[1] = delegate.End(d.Screen(history), delegate.MaxText)
 	v.Cut = cut[0] || cut[1]
 	// Again, now that everything is read: the owner may have taken the access away meanwhile.
-	if err := c.agentMay(i.ProjectID); err != nil {
+	if err := c.agentMayUse(d); err != nil {
 		return nil, err
 	}
 	c.mu.Lock()
@@ -290,8 +307,8 @@ func (c *conn) agentHangUp(a api.AgentArgs) (*session.Delegated, error) {
 	c.server.agents.RLock()
 	defer c.server.agents.RUnlock()
 	d, err := c.agentSession(a)
-	if err == nil {
-		d.HangUp()
+	if err == nil && d.HangUp() != nil {
+		err = errAgentNotFound
 	}
 	return d, err
 }

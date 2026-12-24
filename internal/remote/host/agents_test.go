@@ -439,7 +439,179 @@ func TestAgentSessionFollowsProject(t *testing.T) {
 	if _, err := a.manager.ChangeProjectFolder(p.ID, t.TempDir()); err != nil {
 		t.Fatal(err)
 	}
-	if i := a.info(info.ID, at); i.Status != session.Idle || i.Question != nil || i.Unsent != session.Withdrawn {
+	if i := a.manager.List()[0]; i.Status != session.Idle || i.Question != nil || i.Unsent != session.Withdrawn {
+		t.Errorf("%+v", i)
+	}
+}
+
+// A session that was opened before its project got another folder goes on for the user. Agents never get
+// it back, whatever is allowed later, and it looks to them as if it did not exist.
+func TestAgentSessionInOldFolder(t *testing.T) {
+	change := func(t *testing.T, a *app, id, path string) {
+		t.Helper()
+		if _, err := a.manager.ChangeProjectFolder(id, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		do     func(t *testing.T, a *app, p session.Project)
+		usable bool
+	}{
+		"another name": {func(t *testing.T, a *app, p session.Project) {
+			for _, name := range []string{"other", p.Name} {
+				if _, err := a.manager.RenameProject(p.ID, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, true},
+		"the same folder again": {func(t *testing.T, a *app, p session.Project) { change(t, a, p.ID, p.Path) }, true},
+		"another folder":        {func(t *testing.T, a *app, p session.Project) { change(t, a, p.ID, t.TempDir()) }, false},
+		"another folder and back": {func(t *testing.T, a *app, p session.Project) {
+			change(t, a, p.ID, t.TempDir())
+			change(t, a, p.ID, p.Path)
+		}, false},
+		"another folder over MCP": {func(t *testing.T, a *app, p session.Project) {
+			if _, err := a.manager.UpdateProject(p.Name, "", t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		// The session is then reopened in the new folder.
+		"a folder that was moved": {func(t *testing.T, a *app, p session.Project) {
+			next := filepath.Join(t.TempDir(), "next")
+			if err := os.Rename(p.Path, next); err != nil {
+				t.Skip(err) // Windows, while a program runs in it
+			}
+			change(t, a, p.ID, next)
+		}, false},
+	} {
+		for _, mode := range []access.AgentMode{access.AgentsChosen, access.AgentsAll} {
+			t.Run(fmt.Sprintf("%s, %s", name, mode), func(t *testing.T) {
+				a := newApp(t)
+				p := a.projectAt("work", t.TempDir())
+				d, info := a.approved("Laptop")
+				allow := func() {
+					if mode == access.AgentsAll {
+						a.allow(info, mode)
+					} else {
+						a.allow(info, mode, a.manager.Projects()[0])
+					}
+				}
+				allow()
+				d.open("work", "a")
+				at := named("work", "a")
+				d.draft(at, "old")
+				c.do(t, a, p)
+				check := func(when string) {
+					t.Helper()
+					var list api.AgentProjects
+					d.must("agent-list", struct{}{}, &list)
+					if len(list.Projects) != 1 || len(list.Projects[0].Sessions) != map[bool]int{true: 1}[c.usable] {
+						t.Errorf("%s: %+v", when, list)
+					}
+					for op, args := range map[string]any{
+						"agent-draft": api.AgentDraftArgs{AgentArgs: at, Text: "x"}, "agent-submit": at, "agent-read": api.AgentReadArgs{AgentArgs: at},
+						"agent-wait": api.AgentWaitArgs{AgentArgs: at, Until: session.ForReady, Seconds: 1}, "agent-stop": at,
+					} {
+						if c.usable && op != "agent-read" {
+							continue
+						}
+						if err := d.call(op, args, nil); (err == nil) != c.usable || err != nil && *err != *errAgentNotFound {
+							t.Errorf("%s: %s: %+v", when, op, err)
+						}
+					}
+				}
+				if mode == access.AgentsAll {
+					check("before it is allowed again")
+				}
+				allow()
+				check("allowed again")
+				if t.Failed() {
+					return // the session may be closed
+				}
+
+				// The user still has it.
+				i := a.manager.List()[0]
+				if i.Name != "a" || i.Status != session.Idle || i.Origin == nil || i.Origin.Name != "Laptop" {
+					t.Errorf("%+v", i)
+				}
+				if c.usable {
+					return
+				}
+				if err := a.manager.Input(i.ID, "exit\r", ""); err != nil {
+					t.Fatal(err)
+				}
+				eventually(t, "the session ends", func() bool { return a.manager.List()[0].Status == session.Ended })
+				if _, err := a.manager.Open(i.ID); err != nil {
+					t.Fatal(err)
+				}
+				check("reopened")
+
+				// Agents can go on with a new one.
+				d.open("work", "b")
+				device, _ := a.access.Device(info.ID)
+				if ps := agentAccess(a.manager, device).Projects; ps[0].Sessions != 1 {
+					t.Errorf("the window counts %d sessions of agents", ps[0].Sessions)
+				}
+				if err := a.server.SetAgents(info.ID, access.Agents{Mode: access.AgentsOff}, true); err != nil {
+					t.Fatal(err)
+				}
+				if list := a.manager.List(); len(list) != 1 || list[0].Name != "a" {
+					t.Errorf("closed with the sessions that agents lost now: %+v", list)
+				}
+			})
+		}
+	}
+}
+
+// Sessions that agents cannot use anymore still run on this computer.
+func TestSessionsInOldFolderCount(t *testing.T) {
+	a := newApp(t)
+	p := a.project()
+	d, info := a.approved("Laptop")
+	a.allow(info, access.AgentsAll)
+	for n := range maxAgentSessions {
+		d.must("agent-start", delegate.Start{Project: "work", Name: fmt.Sprint("a", n)}, nil)
+	}
+	if _, err := a.manager.ChangeProjectFolder(p.ID, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.call("agent-start", delegate.Start{Project: "work", Name: "b"}, nil); err == nil || err.Code != api.TooMany {
+		t.Errorf("%+v", err)
+	}
+}
+
+// Nothing of the screen is sent once the project is somewhere else, also to a request that waits.
+func TestMovedWhileWaiting(t *testing.T) {
+	a := newApp(t)
+	path := filepath.Join(t.TempDir(), "untrusted") // so that nothing else ends the wait
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p := a.projectAt("work", path)
+	d, info := a.approved("Laptop")
+	a.allow(info, access.AgentsAll)
+	d.must("agent-start", delegate.Start{Project: "work", Name: "a"}, nil)
+	var v delegate.View
+	answer := make(chan *api.Error, 1)
+	go func() {
+		answer <- d.call("agent-wait", api.AgentWaitArgs{AgentArgs: named("work", "a"), Until: session.ForReady, Seconds: 5}, &v)
+	}()
+	select {
+	case err := <-answer:
+		t.Fatalf("ended early: %+v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	start := time.Now()
+	if _, err := a.manager.ChangeProjectFolder(p.ID, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-answer; err == nil || *err != *errAgentNotFound || v.Screen != "" {
+		t.Errorf("%+v %+v", err, v)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Error("it took", took)
+	}
+	if i := a.manager.List()[0]; i.Status != session.Starting {
 		t.Errorf("%+v", i)
 	}
 }
@@ -475,6 +647,22 @@ func TestAgentsAfterRestart(t *testing.T) {
 	}
 	d.must("agent-wait", api.AgentWaitArgs{AgentArgs: at, Until: session.ForReady, Seconds: 20}, nil)
 	d.draft(at, "x")
+
+	// A session in an old folder is still not for agents, also if the project comes back.
+	d.open("work", "moved")
+	for _, path := range []string{t.TempDir(), p.Path} {
+		if _, err := a.manager.ChangeProjectFolder(p.ID, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.open("work", "new")
+	stop()
+	a = newAppWith(t, folder, store)
+	list = api.AgentProjects{}
+	a.connect(key).must("agent-list", struct{}{}, &list)
+	if len(list.Projects) != 1 || len(list.Projects[0].Sessions) != 1 || list.Projects[0].Sessions[0].Name != "new" || len(a.manager.List()) != 3 {
+		t.Fatalf("%+v", list)
+	}
 	stop()
 
 	// A version without IDs of projects has written the list.

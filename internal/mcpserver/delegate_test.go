@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -174,5 +175,36 @@ func TestDraftArrives(t *testing.T) {
 			write(long)
 			arrives(long)
 		})
+	}
+}
+
+// Whoever already holds a session loses it at the same moment as the project gets another folder, and
+// none is opened in the old one.
+func TestDelegatedInOldFolder(t *testing.T) {
+	t.Parallel()
+	h := openHarness(t, "")
+	d, m := h.delegated("shop", session.StartOptions{}), h.manager
+	p := m.Projects()[0]
+	if _, err := m.ChangeProjectFolder(p.ID, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	_, missing := m.DelegatedAt(laptop.Device, "shop/none")
+	if _, err := m.DelegatedAt(laptop.Device, "shop/a"); err == nil || err.Error() != strings.Replace(missing.Error(), "none", "a", 1) {
+		t.Error("found it:", err)
+	}
+	if _, err := d.Write("text", false); err == nil || d.Draft() != "" {
+		t.Error("wrote a draft:", err)
+	}
+	if _, err := d.Ask(); !errors.Is(err, session.ErrMoved) {
+		t.Error("asked:", err)
+	}
+	if err := d.HangUp(); !errors.Is(err, session.ErrMoved) {
+		t.Error("closed it:", err)
+	}
+	if _, err := m.StartDelegated(laptop, session.StartOptions{ProjectID: p.ID, Cwd: p.Path, Name: "b"}); !errors.Is(err, session.ErrMoved) {
+		t.Error("opened one in the old folder:", err)
+	}
+	if list := m.List(); len(list) != 1 || list[0].Status != session.Idle {
+		t.Errorf("%+v", list)
 	}
 }

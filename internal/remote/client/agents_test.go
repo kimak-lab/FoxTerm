@@ -191,7 +191,7 @@ func TestErrorsForAgents(t *testing.T) {
 	n.start()
 	for code, want := range map[api.Code]string{
 		api.AgentsOff: "Agents may not use desktop. Only the user can allow it", api.NotFound: "There is no such project or session on desktop",
-		api.TooMany: "Too many sessions from here are already running on desktop. Close one with remote_stop.",
+		api.TooMany: "Too many sessions from here are already running on desktop. Close one with remote_stop. If remote_list shows none, ask the user to close one there.",
 		api.Busy:    "desktop is busy", api.Stale: "desktop is not connected. Nothing was done",
 		api.UnknownDevice: "This computer may not use desktop anymore", api.NoRight: "This computer may not use desktop anymore",
 		api.Failed: `desktop refused this: "Because."`,

@@ -444,6 +444,9 @@ func (m *Manager) createLocked(o StartOptions, from *Origin) (*session, error) {
 		}
 		p = m.projects[i]
 		o.Cwd = cmp.Or(o.Cwd, p.path)
+		if from != nil && o.Cwd != p.path {
+			return nil, ErrMoved // since the caller has checked the folder
+		}
 	} else {
 		p = m.projectAtLocked(o.Cwd)
 	}

@@ -25,7 +25,8 @@ type AgentProject struct {
 	// Changed means that the owner has chosen it while it was in another folder. Agents may not use it
 	// until the owner chooses it again.
 	Changed bool `json:"changed"`
-	// Sessions is how many of its sessions were opened by agents on the device.
+	// Sessions is how many of its sessions were opened by agents on the device, without the ones that they
+	// lost because the project got another folder.
 	Sessions int `json:"sessions"`
 }
 
@@ -42,7 +43,7 @@ func agentAccess(m *session.Manager, d access.Device) AgentAccess {
 			}
 		}
 		for _, t := range p.Terminals {
-			if t.Origin != nil && t.Origin.Device == d.ID {
+			if t.Origin != nil && t.Origin.Device == d.ID && !t.Origin.Moved {
 				a.Sessions++
 			}
 		}
@@ -83,7 +84,7 @@ func (s *Server) SetAgents(id string, a access.Agents, closeSessions bool) error
 	if closeSessions {
 		var closing sync.WaitGroup
 		for _, i := range s.cfg.Manager.Delegated(id) {
-			if !s.mayUse(id, i.ProjectID) {
+			if !i.Origin.Moved && !s.mayUse(id, i.ProjectID) {
 				closing.Go(func() { _ = s.cfg.Manager.Remove(i.ID) }) // it can only be closed already
 			}
 		}

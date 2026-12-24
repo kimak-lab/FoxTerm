@@ -148,7 +148,7 @@ func explain(name string, err error) error {
 	case api.NotFound:
 		return fmt.Errorf("There is no such project or session on %s that you may use. Call remote_list.", name)
 	case api.TooMany:
-		return fmt.Errorf("Too many sessions from here are already running on %s. Close one with remote_stop.", name)
+		return fmt.Errorf("Too many sessions from here are already running on %s. Close one with remote_stop. If remote_list shows none, ask the user to close one there.", name)
 	case api.Busy:
 		return &busy{name}
 	case api.Stale:

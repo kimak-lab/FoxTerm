@@ -745,7 +745,9 @@ func TestOneHangup(t *testing.T) {
 			t.Fatal("not started")
 		}
 	}
-	d.HangUp()
+	if err := d.HangUp(); err != nil {
+		t.Fatal(err)
+	}
 	time.Sleep(100 * time.Millisecond) // two signals at once can arrive as one
 	d.Stop()
 	if got := read(); got != "RH" {
