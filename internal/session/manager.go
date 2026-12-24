@@ -148,6 +148,8 @@ type Info struct {
 	ConfirmID string `json:"confirmId"`
 	// Controller is the ID of the viewer that decides on the size, or "" for the app window.
 	Controller string `json:"controller"`
+	// Origin is the computer whose agent opened the session, or nil if it was not opened from another one.
+	Origin *Origin `json:"origin,omitempty"`
 
 	events int
 }
@@ -246,6 +248,7 @@ func (m *Manager) infoLocked(s *session) Info {
 		ID: s.id, ProjectID: s.project.id, Project: s.project.name, Kind: s.spec.Kind, Name: s.spec.Name, Cwd: s.spec.Cwd,
 		Status: s.state.status(), SessionID: s.state.sessionID, Resumable: s.state.conversation != "",
 		LastMessage: s.state.lastMessage, Error: s.state.err, Waiting: s.state.waiting(), events: s.state.events,
+		Origin: s.spec.Origin,
 	}
 	if s.term != nil {
 		i.Controller = s.term.controlledBy()
@@ -304,7 +307,11 @@ func (m *Manager) byName(address string) (*session, error) {
 	}); s != nil {
 		return s, nil
 	}
-	return nil, fmt.Errorf("Session %q does not exist. Use the full project/terminal name from the list tool.", address)
+	return nil, errNoSession(address)
+}
+
+func errNoSession(address string) error {
+	return fmt.Errorf("Session %q does not exist. Use the full project/terminal name from the list tool.", address)
 }
 
 func (m *Manager) byID(id string) (*session, error) {
@@ -381,9 +388,11 @@ func (m *Manager) StartAgent(o StartOptions) (Info, error) {
 }
 
 // Start opens a new terminal and returns right away without waiting for it to be ready.
-func (m *Manager) Start(o StartOptions) (Info, error) {
+func (m *Manager) Start(o StartOptions) (Info, error) { return m.start(o, nil) }
+
+func (m *Manager) start(o StartOptions, from *Origin) (Info, error) {
 	m.mu.Lock()
-	s, err := m.createLocked(o)
+	s, err := m.createLocked(o, from)
 	if err != nil {
 		m.mu.Unlock()
 		return Info{}, err
@@ -396,7 +405,7 @@ func (m *Manager) Start(o StartOptions) (Info, error) {
 	return info, nil
 }
 
-func (m *Manager) createLocked(o StartOptions) (*session, error) {
+func (m *Manager) createLocked(o StartOptions, from *Origin) (*session, error) {
 	o.Kind = cmp.Or(o.Kind, Claude)
 	var p *project
 	if o.ProjectID != "" {
@@ -420,7 +429,7 @@ func (m *Manager) createLocked(o StartOptions) (*session, error) {
 		return nil, errTerminalExists(o.Name, p)
 	}
 
-	t := spec{Kind: o.Kind, Name: o.Name, Cwd: o.Cwd}
+	t := spec{Kind: o.Kind, Name: o.Name, Cwd: o.Cwd, Origin: from}
 	if a, ok := agents[o.Kind]; ok {
 		t.Model, t.PermissionMode = o.Model, cmp.Or(o.PermissionMode, a.modes[0])
 	}
@@ -820,7 +829,7 @@ func (m *Manager) Submit(ctx context.Context, name string) (Info, error) {
 	}
 	m.update(s, func() { s.submission, s.confirmID = asking, rand.Text() })
 	s.sending.Unlock()
-	return m.until(ctx, s, confirmTimeout, func(i Info) bool { return i.Status != Confirm }), nil
+	return m.until(ctx, s, confirmTimeout, waitUntil[ForAnswer]), nil
 }
 
 // errQuestionChanged is for an answer that is late: what Enter does now is not what the user saw.
@@ -901,7 +910,7 @@ func (m *Manager) Wait(ctx context.Context, name string, timeout time.Duration) 
 	if err != nil {
 		return Info{}, err
 	}
-	return m.until(ctx, s, timeout, func(i Info) bool { return i.Status != Working && i.Status != Starting && i.Status != Confirm }), nil
+	return m.until(ctx, s, timeout, waitUntil[ForDone]), nil
 }
 
 // WaitReady waits until the session is ready to accept a prompt after Start.
@@ -910,7 +919,7 @@ func (m *Manager) WaitReady(ctx context.Context, name string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	return m.until(ctx, s, m.cfg.StartTimeout, func(i Info) bool { return i.Status != Starting }), nil
+	return m.until(ctx, s, m.cfg.StartTimeout, waitUntil[ForReady]), nil
 }
 
 // until returns the latest state once the condition is met, the session ends, or time runs out.
@@ -940,10 +949,14 @@ func (m *Manager) Screen(name string, history int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return s.text(history), nil
+}
+
+func (s *session) text(history int) string {
 	if s.term == nil {
-		return "", nil
+		return ""
 	}
-	return s.term.text(history), nil
+	return s.term.text(history)
 }
 
 // Input forwards what the user types in the UI. It is not subject to the MCP guards, because

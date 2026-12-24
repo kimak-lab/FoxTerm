@@ -21,6 +21,8 @@ type spec struct {
 	PermissionMode string `json:"permissionMode,omitempty"`
 	// Conversation is the ID of the conversation that can be continued.
 	Conversation string `json:"conversation,omitempty"`
+	// Origin is set if an agent on another computer opened it.
+	Origin *Origin `json:"origin,omitempty"`
 }
 
 type savedProject struct {
