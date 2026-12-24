@@ -3,6 +3,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { SessionService } from '../../bindings/foxterm';
 import { Kind, Status, type Info, type Project, type StartOptions } from '../../bindings/foxterm/internal/session';
 import { fit, rename, type Row } from '#lib/layout.ts';
+import { place, type Place } from '#lib/order.ts';
 
 export { Kind, Status, type Info, type Project };
 
@@ -20,6 +21,9 @@ export const statusLabel: Record<Status, string> = {
 };
 
 export const needsYou = (t: Info) => t.status === Status.Permission || t.status === Status.Question || t.status === Status.Confirm;
+
+/** The terminals from an earlier run that have not been reopened yet. */
+export const savedTerminals = (p?: Project) => p?.terminals?.filter((t) => t.status === Status.Saved) ?? [];
 
 export function statusColor(t: Info) {
 	if (needsYou(t)) return 'text-amber-600 dark:text-amber-400';
@@ -65,6 +69,7 @@ class Projects {
 	// Layouts changed in this window. Newer than the ones sent by the app.
 	#layouts = new SvelteMap<string, Row[]>();
 	#saves = new Map<string, ReturnType<typeof setTimeout>>();
+	#moving = false;
 
 	/** The project on display. */
 	project = $derived(this.list.find((p) => p.id === this.#projectId) ?? this.list[0]);
@@ -124,6 +129,23 @@ class Projects {
 	toggleMaximized(t: Info) {
 		this.select(t);
 		this.#maximized = this.#maximized ? undefined : t.name;
+	}
+
+	/** Moves a project in the list, on screen right away. Does nothing while an earlier move is being saved. */
+	async move(id: string, to: Place) {
+		if (this.#moving) return;
+		this.#moving = true;
+		// Until the user picks a project, the first one is on display. It has to stay there.
+		this.#projectId = this.project?.id;
+		this.list = place(this.list, id, to);
+		try {
+			await SessionService.MoveProject(id, to.before, to.pinned);
+		} catch (e) {
+			await SessionService.Projects().then((list) => this.#update(list ?? [])).catch(() => {});
+			throw e;
+		} finally {
+			this.#moving = false;
+		}
 	}
 
 	async start(options: Omit<StartOptions, 'cwd'>) {

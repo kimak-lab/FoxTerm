@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -361,6 +362,29 @@ func (h *harness) eventually(what string, ok func() bool) {
 			h.t.Fatalf("did not happen: %s", what)
 		}
 	}
+}
+
+// leave ends the program of a terminal on Windows, where a folder cannot be moved or deleted while a
+// program runs in it. It returns the status that the terminal has from then on.
+func (h *harness) leave(id string) session.Status {
+	h.t.Helper()
+	status := func() session.Status {
+		for _, p := range h.manager.Projects() {
+			for _, i := range p.Terminals {
+				if i.ID == id {
+					return i.Status
+				}
+			}
+		}
+		return ""
+	}
+	if runtime.GOOS == "windows" {
+		if err := h.manager.Input(id, "exit\r"); err != nil {
+			h.t.Fatal(err)
+		}
+		h.eventually("program ended", func() bool { return status() == session.Ended })
+	}
+	return status()
 }
 
 // folder creates a project folder with the given name.
@@ -802,11 +826,267 @@ func TestUpdateProject(t *testing.T) {
 	h.deny("update_project", args{"name": "store", "new_name": "other", "path": filepath.Join(shop, "missing")})
 	h.deny("update_project", args{"name": "store", "new_name": "other", "path": "relative"})
 	h.deny("update_project", args{"name": "store", "new_name": "blog", "path": shop})
+
+	// Unlike in the UI, sessions keep their folder even if it is gone.
+	b := h.manager.List()[1]
+	if b.Address() != "store/b" {
+		t.Fatal(b.Address())
+	}
+	status := h.leave(b.ID)
+	if err := errors.Join(os.Remove(moved), os.Mkdir(moved+"-2", 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	h.want(`^project: store\n`, "update_project", args{"name": "store", "path": moved + "-2"})
+	h.want(`(^|\n)store/b\t`+string(status)+`\t`+regexp.QuoteMeta(moved)+`\t`, "list", nil)
+	moved += "-2"
 	h.manager.Shutdown()
 
 	h = openHarness(t, store)
 	h.want(`^store\t`+regexp.QuoteMeta(moved)+`\nblog\t`+regexp.QuoteMeta(blog)+`$`, "list_projects", nil)
 	h.want(`^store/a\tsaved\t`, "list", nil)
+}
+
+func TestRenameProject(t *testing.T) {
+	t.Parallel()
+	store := filepath.Join(t.TempDir(), "projects.json")
+	h := openHarness(t, store)
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	h.want(`^project: blog\n`, "create_project", args{"path": folder(t, "blog")})
+	id := h.manager.Projects()[0].ID
+
+	p, err := h.manager.RenameProject(id, "store")
+	if err != nil || p.ID != id || p.Name != "store" || len(p.Terminals) != 1 || p.Terminals[0].Status != session.Idle {
+		t.Fatal(p, err)
+	}
+	h.deny("screen", args{"name": "shop/a"})
+	h.send(`status:`, "store/a", "hello")
+	h.want(`status: idle.*echo: hello`, "wait", args{"name": "store/a", "timeout_seconds": 10})
+	// The current name is not a conflict with the project itself.
+	if _, err := h.manager.RenameProject(id, "store"); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, name := range []string{"", "Bad Name", "blog"} {
+		if _, err := h.manager.RenameProject(id, name); err == nil {
+			t.Errorf("%q was accepted", name)
+		}
+	}
+	if _, err := h.manager.RenameProject("missing", "other"); err == nil {
+		t.Error("an unknown project was renamed")
+	}
+	h.manager.Shutdown()
+
+	h = openHarness(t, store)
+	h.want(`^store/a\tsaved\t`, "list", nil)
+}
+
+func TestChangeProjectFolder(t *testing.T) {
+	t.Parallel()
+	store := filepath.Join(t.TempDir(), "projects.json")
+	h := openHarness(t, store)
+	shop, other, blog := folder(t, "shop"), folder(t, "other"), folder(t, "blog")
+	for _, sub := range []string{"api", "old"} {
+		if err := os.Mkdir(filepath.Join(shop, sub), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": shop})
+	h.send(`status:`, "shop/a", "hello")
+	h.want(`echo: hello`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.want(`status: idle`, "start", args{"name": "api", "cwd": filepath.Join(shop, "api")})
+	h.want(`status: idle`, "start", args{"name": "old", "cwd": filepath.Join(shop, "old")})
+	h.manager.Shutdown()
+
+	h = openHarness(t, store)
+	h.want(`^project: blog\n`, "create_project", args{"path": blog})
+	id := h.manager.Projects()[0].ID
+	ended, err := h.manager.Start(session.StartOptions{ProjectID: id, Name: "ended"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("ready", func() bool { return h.manager.Projects()[0].Terminals[3].Status == session.Idle })
+	if err := h.manager.Input(ended.ID, "exit\r"); err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("ended", func() bool { return h.manager.Projects()[0].Terminals[3].Status == session.Ended })
+	shell, err := h.manager.Start(session.StartOptions{ProjectID: id, Kind: session.Shell})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// check compares the folders of all terminals.
+	check := func(path string, want map[string]string) {
+		t.Helper()
+		p := h.manager.Projects()[0]
+		got := map[string]string{}
+		for _, i := range p.Terminals {
+			got[i.Name] = i.Cwd
+		}
+		if p.ID != id || p.Path != path || !reflect.DeepEqual(got, want) {
+			t.Fatalf("path %s, terminals %v, want %s, %v", p.Path, got, path, want)
+		}
+	}
+	change := func(path string) {
+		t.Helper()
+		if p, err := h.manager.ChangeProjectFolder(id, path); err != nil || p.Path != filepath.Clean(path) {
+			t.Fatal(p, err)
+		}
+	}
+	in := func(root string) map[string]string {
+		return map[string]string{
+			"a": root, "ended": root, "shell": root,
+			"api": filepath.Join(root, "api"), "old": filepath.Join(shop, "old"),
+		}
+	}
+
+	// Terminals stay in a folder that still exists.
+	change(other + "/")
+	check(other, in(shop))
+	change(shop)
+
+	status := h.leave(shell.ID)
+	moved := filepath.Join(t.TempDir(), "moved")
+	if err := errors.Join(os.Rename(shop, moved), os.Remove(filepath.Join(moved, "old"))); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{blog, shop, "relative", ""} {
+		if _, err := h.manager.ChangeProjectFolder(id, path); err == nil {
+			t.Errorf("%q was accepted", path)
+		}
+	}
+	if _, err := h.manager.ChangeProjectFolder("missing", moved); err == nil {
+		t.Error("the folder of an unknown project was changed")
+	}
+	check(shop, in(shop))
+
+	change(moved)
+	check(moved, in(moved))
+	if s := h.manager.Projects()[0].Terminals[4].Status; s != status {
+		t.Errorf("the shell is %s", s)
+	}
+	h.manager.Shutdown()
+
+	h = openHarness(t, store)
+	id = h.manager.Projects()[0].ID
+	check(moved, in(moved))
+	h.want(`status: idle.*source=resume`, "resume", args{"name": "shop/a"})
+	h.want(`status: idle`, "resume", args{"name": "shop/api"})
+	h.deny("resume", args{"name": "shop/old"})
+}
+
+func TestMoveProject(t *testing.T) {
+	t.Parallel()
+	store := filepath.Join(t.TempDir(), "projects.json")
+	h := openHarness(t, store)
+	id := map[string]string{"": "", "missing": "missing"}
+	for _, name := range []string{"a", "b", "c", "d"} {
+		p, err := h.manager.CreateProject(name, folder(t, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id[name] = p.ID
+	}
+	// check compares the order of the projects.
+	check := func(want string) {
+		t.Helper()
+		if got := order(h.manager); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	for _, c := range []struct {
+		name, before string
+		pinned       bool
+		want         string
+	}{
+		{"c", "a", false, "c a b d"},
+		{"c", "d", false, "a b c d"},
+		{"a", "", false, "b c d a"},
+		{"d", "", true, "*d b c a"},
+		{"a", "", true, "*d *a b c"},
+		{"c", "d", true, "*c *d *a b"},
+		{"d", "", true, "*c *a *d b"},
+		{"a", "b", false, "*c *d a b"},
+		// A place that is gone, or in the other group.
+		{"a", "missing", false, "*c *d b a"},
+		{"c", "missing", true, "*d *c b a"},
+		{"a", "d", false, "*d *c b a"},
+		{"b", "a", true, "*d *c *b a"},
+	} {
+		if err := h.manager.MoveProject(id[c.name], id[c.before], c.pinned); err != nil {
+			t.Fatal(err)
+		}
+		check(c.want)
+	}
+	if err := h.manager.MoveProject("missing", id["a"], true); err == nil {
+		t.Error("an unknown project was moved")
+	}
+	check("*d *c *b a")
+
+	if _, err := h.manager.CreateProject("e", folder(t, "e")); err != nil {
+		t.Fatal(err)
+	}
+	check("*d *c *b a e")
+	if p, err := h.manager.RenameProject(id["c"], "x"); err != nil || !p.Pinned {
+		t.Fatal(p, err)
+	}
+	if p, err := h.manager.ChangeProjectFolder(id["c"], folder(t, "x")); err != nil || !p.Pinned {
+		t.Fatal(p, err)
+	}
+	h.want(`^d\t[^\t\n]+\nx\t[^\t\n]+\nb\t[^\t\n]+\na\t[^\t\n]+\ne\t[^\t\n]+$`, "list_projects", nil)
+	h.manager.Shutdown()
+
+	h = openHarness(t, store)
+	check("*d *x *b a e")
+}
+
+// order returns the names of all projects. Pinned projects have an asterisk.
+func order(m *session.Manager) string {
+	var names []string
+	for _, p := range m.Projects() {
+		if p.Pinned {
+			p.Name = "*" + p.Name
+		}
+		names = append(names, p.Name)
+	}
+	return strings.Join(names, " ")
+}
+
+func TestPinnedProjectsComeFirst(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]string{
+		// Written before projects could be pinned.
+		`{"projects":[{"name":"b","path":"/b","terminals":[]},{"name":"a","path":"/a","terminals":[]}]}`:                                                 "b a",
+		`{"projects":[{"name":"a","path":"/a"},{"name":"b","path":"/b","pinned":true},{"name":"c","path":"/c"},{"name":"d","path":"/d","pinned":true}]}`: "*b *d a c",
+	} {
+		store := filepath.Join(t.TempDir(), "projects.json")
+		if err := os.WriteFile(store, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := order(openHarness(t, store).manager); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestProjectFolder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	shop := folder(t, "shop")
+	p, err := h.manager.CreateProject("", shop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path, err := h.manager.ProjectFolder(p.ID); err != nil || path != shop {
+		t.Fatal(path, err)
+	}
+	if err := os.Remove(shop); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.manager.ProjectFolder(p.ID); err == nil || !strings.Contains(err.Error(), shop) {
+		t.Error(err)
+	}
+	if _, err := h.manager.ProjectFolder("missing"); err == nil {
+		t.Error("an unknown project has a folder")
+	}
 }
 
 func TestDeleteProject(t *testing.T) {

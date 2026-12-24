@@ -31,12 +31,7 @@ func DefaultShell(env []string) string {
 		}
 		return cmp.Or(os.Getenv("ComSpec"), "cmd.exe")
 	}
-	shell := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "SHELL="); ok {
-			shell = v
-		}
-	}
+	shell := lookupEnv(env, "SHELL")
 	if runtime.GOOS == "darwin" {
 		return cmp.Or(shell, "/bin/zsh")
 	}

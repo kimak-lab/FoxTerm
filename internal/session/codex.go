@@ -19,7 +19,8 @@ var codexHookEvents = []string{"UserPromptSubmit", "PermissionRequest", "Stop"}
 func codexCommand(cfg Config, id string, t spec) (string, []string, []string, error) {
 	var args []string
 	if t.Conversation != "" {
-		args = append(args, "resume", t.Conversation)
+		// Without the folder, Codex asks which one to use if the conversation started in another.
+		args = append(args, "resume", t.Conversation, "-C", t.Cwd)
 	}
 	// In the shared background server, hooks would not get this session's environment.
 	args = append(args, "--no-daemon", "-c", `tui.terminal_title=["activity","run-state"]`)

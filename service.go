@@ -20,6 +20,30 @@ func (s *SessionService) CreateProject(name, path string) (session.Project, erro
 	return s.manager.CreateProject(name, path)
 }
 
+// RenameProject also changes the full names of the project's terminals in MCP.
+func (s *SessionService) RenameProject(id, name string) (session.Project, error) {
+	return s.manager.RenameProject(id, name)
+}
+
+// ChangeProjectFolder moves no files. Terminals only follow if the old folder is gone.
+func (s *SessionService) ChangeProjectFolder(id, path string) (session.Project, error) {
+	return s.manager.ChangeProjectFolder(id, path)
+}
+
+// MoveProject pins or unpins a project and puts it before another one of that group, or at its end.
+func (s *SessionService) MoveProject(id, before string, pinned bool) error {
+	return s.manager.MoveProject(id, before, pinned)
+}
+
+// OpenProjectFolder shows the folder of a project in the file manager.
+func (s *SessionService) OpenProjectFolder(id string) error {
+	path, err := s.manager.ProjectFolder(id)
+	if err != nil {
+		return err
+	}
+	return application.Get().Env.OpenFileManager(path, false)
+}
+
 // SetLayout saves how the terminals are arranged on screen.
 func (s *SessionService) SetLayout(projectID string, rows []session.Row) error {
 	return s.manager.SetLayout(projectID, rows)
