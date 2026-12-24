@@ -40,6 +40,8 @@ var dropEnv = []string{
 	"CODEX_SESSION_ID",
 	"CODEX_THREAD_ID",
 	"CODEX_TOOL_CALL_ID",
+	// "foxterm connect" takes these for a connection from another computer.
+	"SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY",
 	"TMUX", "TMUX_PANE",
 	"TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "VTE_VERSION",
 	ChildMarker, HookSocketEnv, HookIDEnv,

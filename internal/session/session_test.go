@@ -124,7 +124,7 @@ func TestChildEnv(t *testing.T) {
 
 // A claude that the user runs in a shell is not a child session.
 func TestShellEnvHasNoChildMarker(t *testing.T) {
-	got := ShellEnv([]string{"CLAUDECODE=1", ChildMarker + "=1", "PATH=/bin"})
+	got := ShellEnv([]string{"CLAUDECODE=1", "SSH_CONNECTION=100.64.0.2 1 100.64.0.1 22", "SSH_CLIENT=x", "SSH_TTY=y", ChildMarker + "=1", "PATH=/bin"})
 	if want := []string{"PATH=/bin", "TERM=xterm-256color", "COLORTERM=truecolor"}; !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}

@@ -32,12 +32,32 @@ func StorePath() (string, error) {
 	return filepath.Join(base, instance(), "projects.json"), nil
 }
 
+const socketName = "control.sock"
+
 func instance() string {
 	return cmp.Or(os.Getenv("FOXTERM_SOCKET"), "foxterm")
 }
 
 // SocketPath returns the location of the socket, in a folder only its owner can open.
 func SocketPath() (string, error) {
+	dir, err := socketFolder()
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, socketName), nil
+}
+
+// FindSockets returns the locations of the socket and of the one for other computers, without
+// creating anything. The app only opens the second one while remote access is on.
+func FindSockets() (control, remote string, err error) {
+	dir, err := socketFolder()
+	return filepath.Join(dir, socketName), filepath.Join(dir, "remote.sock"), err
+}
+
+func socketFolder() (string, error) {
 	base := cmp.Or(os.Getenv("XDG_RUNTIME_DIR"), runtimeDir())
 	if base == "" {
 		cache, err := os.UserCacheDir()
@@ -46,11 +66,7 @@ func SocketPath() (string, error) {
 		}
 		base = cache
 	}
-	dir := filepath.Join(base, instance())
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "control.sock"), nil
+	return filepath.Join(base, instance()), nil
 }
 
 // Listen takes the single-instance lock and then opens the socket. ok is false if

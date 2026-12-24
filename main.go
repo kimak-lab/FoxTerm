@@ -18,6 +18,7 @@ import (
 
 	"foxterm/internal/control"
 	"foxterm/internal/mcpserver"
+	"foxterm/internal/remote/connect"
 	"foxterm/internal/session"
 )
 
@@ -45,6 +46,8 @@ func main() {
 		err = runApp()
 	case len(args) == 1 && args[0] == "mcp":
 		err = runMCP()
+	case len(args) == 1 && args[0] == "connect":
+		err = runConnect()
 	case len(args) == 1 && args[0] == "hook":
 		err = runHook(os.Getenv(session.HookSocketEnv), os.Getenv(session.HookIDEnv))
 	case len(args) == 3 && args[0] == "hook":
@@ -65,6 +68,18 @@ func runHook(socket, id string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return control.NewClient(socket).Hook(ctx, id, e)
+}
+
+// runConnect is what another computer with FoxTerm runs over ssh. It never opens the app.
+func runConnect() error {
+	socket, remote, err := control.FindSockets()
+	if err != nil {
+		return err
+	}
+	return connect.Run(os.Stdin, os.Stdout, connect.Options{
+		App: socket, Remote: remote, SSH: os.Getenv("SSH_CONNECTION"),
+		Child: session.InChild(), Pids: session.Ancestors(),
+	})
 }
 
 func runMCP() error {
