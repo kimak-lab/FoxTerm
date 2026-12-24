@@ -32,7 +32,7 @@ tasks:
   frontend:
     deps: [frontend:deps, bindings]
     dir: frontend
-    sources: [src/**/*, bindings/**/*, static/**/*, package.json, vite.config.ts, tsconfig.json]
+    sources: [src/**/*, bindings/**/*, static/**/*, ../build/logo.svg, package.json, vite.config.ts, tsconfig.json]
     generates: [dist/index.html]
     cmds:
       - npm run build

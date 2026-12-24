@@ -11,6 +11,7 @@
 	import { focusTerminal } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
+	import logo from '../../../../build/logo.svg';
 
 	let { onnewproject, onnewterminal, onupdate }: { onnewproject: () => void; onnewterminal: (p: Project) => void; onupdate: () => void } = $props();
 
@@ -24,6 +25,7 @@
 
 <Sidebar.Root>
 	<Sidebar.Header class="h-11 flex-row items-center border-b px-3">
+		<img src={logo} alt="" class="size-5" />
 		<h1 class="text-sm font-medium">Projects</h1>
 	</Sidebar.Header>
 	<Sidebar.Content>

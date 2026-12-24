@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
-	server: { host: '127.0.0.1', strictPort: true, fs: { allow: ['bindings'] } },
+	server: { host: '127.0.0.1', strictPort: true, fs: { allow: ['bindings', '../build/logo.svg'] } },
 	plugins: [
 		tailwindcss(),
 		sveltekit({

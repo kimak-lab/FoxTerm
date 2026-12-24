@@ -12,7 +12,7 @@ Requires Linux with GTK 4 and WebKitGTK 6.0, and `claude`.
 curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | bash
 ```
 
-[`install.sh`](install.sh) puts the latest release in `~/.local/bin`, after checking its signature (this needs OpenSSL 3). Nothing is installed if the check fails. To choose a version or another folder:
+[`install.sh`](install.sh) puts the latest release in `~/.local/bin`, after checking its signature (this needs OpenSSL 3), and adds the app and its icon to the application menu. Nothing is installed if the check fails. To choose a version or another folder:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kimak-lab/ai-cli-interactive/main/install.sh | VERSION=v1.2.3 INSTALL_DIR=~/bin bash
@@ -35,7 +35,7 @@ claude mcp add -s user ai-cli-interactive -- "$PWD/bin/ai-cli-interactive" mcp
 
 ## Usage
 
-Run `ai-cli-interactive`, or let the `start` tool open it.
+Open AI CLI Interactive from the application menu, run `ai-cli-interactive`, or let the `start` tool open it.
 
 - A project is one folder, no matter how many repos are inside it. Each project can hold many terminals: Claude Code or shells.
 - Projects and terminals are saved when the app quits. A saved terminal only starts when you click it: Claude continues its last conversation, a shell starts fresh in the same folder.

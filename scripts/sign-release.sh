@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Adds the version to the archive names, then writes SHA256SUMS and SHA256SUMS.sig.
+# Adds the icon, and the version to the file names, then writes SHA256SUMS and SHA256SUMS.sig.
 # Usage: RELEASE_KEY="$(cat release.pem)" scripts/sign-release.sh v1.2.3 <folder>
 #
 # The version is in the signed file names, so that the files of an old release
@@ -24,7 +24,9 @@ cd "$dir"
 for file in ai-cli-interactive-linux-*.tar.gz; do
   mv -- "$file" "ai-cli-interactive-$tag-${file#ai-cli-interactive-}"
 done
-sha256sum -- *.tar.gz >"$tmp/SHA256SUMS"
+# Not in the archives: the updater only accepts archives with a single file.
+install -m 644 "$root/build/logo.svg" "ai-cli-interactive-$tag.svg"
+sha256sum -- *.tar.gz *.svg >"$tmp/SHA256SUMS"
 openssl pkeyutl -sign -rawin -inkey "$tmp/key.pem" -in "$tmp/SHA256SUMS" -out "$tmp/SHA256SUMS.sig"
 # Fails if RELEASE_KEY does not belong to build/release.pub.
 openssl pkeyutl -verify -rawin -pubin -inkey "$pub" -in "$tmp/SHA256SUMS" -sigfile "$tmp/SHA256SUMS.sig"
