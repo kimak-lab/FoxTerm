@@ -18,7 +18,10 @@ import (
 const (
 	// maxRunning limits the requests of a connection that run side by side.
 	maxRunning = 16
-	maxWatches = 64
+	// maxAgentRunning is the same for agents. They have their own limit, because they wait for a long
+	// time, which must not keep the user from typing or the client from getting its pings answered.
+	maxAgentRunning = 16
+	maxWatches      = 64
 	// history is how many lines above the screen a device gets.
 	history = 2000
 	// window is how much output can be on its way. ssh and the network would take much more, and an
@@ -45,6 +48,7 @@ type conn struct {
 	cancel  context.CancelFunc
 	done    <-chan struct{}
 	running chan struct{}
+	agents  chan struct{} // like running, for agents
 	changed chan struct{}
 	// Answers and events are sent before output.
 	first chan func(*wire.Writer) error
@@ -54,6 +58,7 @@ type conn struct {
 	watches    map[uint32]*watch
 	subscribed bool
 	refused    map[api.Code]bool // what is in the log already
+	read       map[string]bool   // sessions whose reading by an agent is in the log already
 	unread     int               // bytes of output without an ack
 	acked      *sync.Cond
 }
@@ -66,9 +71,9 @@ type watch struct {
 func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
 	c := &conn{
 		server: s, raw: raw, tls: tls, device: access.DeviceID(tls.Peer), address: address, since: time.Now(),
-		running: make(chan struct{}, maxRunning), changed: make(chan struct{}, 1),
+		running: make(chan struct{}, maxRunning), agents: make(chan struct{}, maxAgentRunning), changed: make(chan struct{}, 1),
 		first: make(chan func(*wire.Writer) error, maxRunning), later: make(chan func(*wire.Writer) error),
-		watches: map[uint32]*watch{}, refused: map[api.Code]bool{},
+		watches: map[uint32]*watch{}, refused: map[api.Code]bool{}, read: map[string]bool{},
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.done = c.ctx.Done()
@@ -213,9 +218,20 @@ func (c *conn) handle(req api.Request) {
 		result, err := o.run(c, req)
 		c.answer(req.ID, result, err)
 	}
-	if o.ordered {
+	switch {
+	case o.ordered:
 		run()
-	} else {
+	case o.agent:
+		select {
+		case c.agents <- struct{}{}:
+			c.server.work.Go(func() {
+				defer func() { <-c.agents }()
+				run()
+			})
+		default:
+			c.answer(req.ID, nil, errAgentBusy)
+		}
+	default:
 		c.start(run)
 	}
 }
@@ -229,12 +245,21 @@ func permission(op string) string {
 }
 
 func (c *conn) refuse(req api.Request, err error) {
+	e := refused(err)
+	c.logRefused("request "+access.CleanName(req.Op), e.Code)
+	c.answer(req.ID, nil, e)
+}
+
+// refused returns an error of access.Store.Can for the client.
+func refused(err error) *api.Error {
 	code := api.NoRight
-	if errors.Is(err, access.ErrUnknownDevice) {
+	switch {
+	case errors.Is(err, access.ErrUnknownDevice):
 		code = api.UnknownDevice
+	case errors.Is(err, access.ErrAgentsOff):
+		code = api.AgentsOff
 	}
-	c.logRefused("request "+access.CleanName(req.Op), code)
-	c.answer(req.ID, nil, &api.Error{Code: code, Message: err.Error()})
+	return &api.Error{Code: code, Message: err.Error()}
 }
 
 // logRefused writes each reason only once for a connection. A client that keeps trying must not push

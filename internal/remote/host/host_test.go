@@ -18,6 +18,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"foxterm/internal/control"
+	"foxterm/internal/delegate"
 	"foxterm/internal/fakecli"
 	"foxterm/internal/remote/access"
 	"foxterm/internal/remote/api"
@@ -43,7 +44,10 @@ type app struct {
 
 func newApp(t *testing.T) *app { return newAppIn(t, filepath.Join(t.TempDir(), "remote")) }
 
-func newAppIn(t *testing.T, folder string) *app {
+func newAppIn(t *testing.T, folder string) *app { return newAppWith(t, folder, "") }
+
+// newAppWith keeps the projects in the file store, unless it is empty.
+func newAppWith(t *testing.T, folder, store string) *app {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -63,6 +67,8 @@ func newAppIn(t *testing.T, folder string) *app {
 		Options: session.Options{Claude: exe, Codex: exe}, Hook: []string{exe, "hook"}, Socket: filepath.Join(dir, "s"),
 		Env:      append(os.Environ(), anyShell, fakecli.FastExit, fakecli.Shell),
 		OnChange: func() { a.server.Changed() },
+		OnAnswer: func(i session.Info, ok bool) { a.server.Answered(i, ok) },
+		Store:    store,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -336,6 +342,7 @@ func (a *app) log() (out []string) {
 
 // everything has a request for every operation, with arguments that would work.
 func (a *app) everything(project session.Project, terminal string) map[string]any {
+	agent := api.AgentArgs{Project: project.Name, Terminal: "a"}
 	return map[string]any{
 		"projects": struct{}{}, "watch": api.WatchArgs{Watch: 1, Terminal: terminal}, "unwatch": api.OfWatch{Watch: 1},
 		"input": api.InputArgs{Watch: 1, Data: "x\r"}, "resize": api.SizeArgs{Watch: 1, Cols: 80, Rows: 30},
@@ -347,6 +354,13 @@ func (a *app) everything(project session.Project, terminal string) map[string]an
 		"move-project":   api.MoveArgs{ProjectID: project.ID, Pinned: true},
 		"remove-project": api.ProjectArgs{ProjectID: project.ID},
 		"models":         api.ModelsArgs{Kind: session.Claude}, "defaults": struct{}{}, "list-folder": api.FolderArgs{},
+		"agent-list":   struct{}{},
+		"agent-start":  delegate.Start{Project: project.Name, Name: "a"},
+		"agent-draft":  api.AgentDraftArgs{AgentArgs: agent, Text: "x"},
+		"agent-submit": agent,
+		"agent-wait":   api.AgentWaitArgs{AgentArgs: agent, Until: session.ForDone, Seconds: 1},
+		"agent-read":   api.AgentReadArgs{AgentArgs: agent},
+		"agent-stop":   agent,
 	}
 }
 
@@ -820,7 +834,8 @@ func TestLateRequests(t *testing.T) {
 	a := newApp(t)
 	p := a.project()
 	shell := a.terminal(p, session.Shell)
-	d, _ := a.approved("Laptop")
+	d, info := a.approved("Laptop")
+	a.allow(info, access.AgentsAll)
 	var pong api.Pong
 	d.must(api.Ping, nil, &pong)
 	if off := time.Since(time.UnixMilli(pong.Now)).Abs(); off > time.Second {

@@ -9,18 +9,22 @@ import (
 	"encoding/json"
 	"runtime"
 
+	"foxterm/internal/delegate"
 	"foxterm/internal/remote/wire"
 	"foxterm/internal/session"
 )
 
 // Protocol has the versions of the messages below that this app understands. The host refuses a
-// request with a field that it does not know, so a new field needs a new version. The client ignores
-// new fields in answers.
+// request with a field that it does not know, so a new field needs a new version, or a feature that the
+// host has to have. The client ignores new fields in answers.
 var Protocol = wire.Range{Min: 1, Max: 1}
+
+// FeatureAgents means that the app knows the operations for agents, and the answers to their questions.
+const FeatureAgents = "agents"
 
 // Hello is what this app starts a connection with.
 func Hello(app string) wire.Hello {
-	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{}}
+	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents}}
 }
 
 // Caller is the line that "foxterm connect" sends to the app. It says who runs it.
@@ -91,6 +95,13 @@ const (
 	EnrollClosed  Code = "enroll-closed"
 	EnrollBusy    Code = "enroll-busy"
 	EnrollRefused Code = "enroll-refused"
+	// AgentsOff means that the owner has not allowed agents on this device.
+	AgentsOff Code = "agents-off"
+	// NotFound is the same for what does not exist and for what an agent may not use.
+	NotFound Code = "not-found"
+	// Busy means that too many requests of agents are running, and TooMany that too many sessions are.
+	Busy    Code = "busy"
+	TooMany Code = "too-many-sessions"
 )
 
 type Error struct {
@@ -154,6 +165,10 @@ type (
 		Terminal  string `json:"terminal"`
 		ConfirmID string `json:"confirmId"`
 		OK        bool   `json:"ok"`
+		// Shown and Empty are only sent for a question that has a text, see session.Answer. A host
+		// without FeatureAgents has no such questions.
+		Shown bool `json:"shown,omitempty"`
+		Empty bool `json:"empty,omitempty"`
 	}
 	OfTerminal struct {
 		Terminal string `json:"terminal"`
@@ -164,6 +179,30 @@ type (
 		Name           string       `json:"name"`
 		Model          string       `json:"model"`
 		PermissionMode string       `json:"permissionMode"`
+	}
+	// AgentArgs says which session of an agent is meant, by its names. There is no ID, because an
+	// agent only knows the names.
+	AgentArgs struct {
+		Project  string `json:"project"`
+		Terminal string `json:"terminal"`
+	}
+	AgentDraftArgs struct {
+		AgentArgs
+		Text    string `json:"text"`
+		Replace bool   `json:"replace"`
+	}
+	AgentWaitArgs struct {
+		AgentArgs
+		Until   session.WaitFor `json:"until"`
+		Seconds int             `json:"seconds"`
+	}
+	AgentReadArgs struct {
+		AgentArgs
+		// History is how many lines above the screen are read.
+		History int `json:"history"`
+	}
+	AgentProjects struct {
+		Projects []delegate.Project `json:"projects"`
 	}
 	// ProjectArgs has the arguments of the operations on projects. Each uses some of them.
 	ProjectArgs struct {
