@@ -53,8 +53,8 @@ type conn struct {
 	mu         sync.Mutex
 	watches    map[uint32]*watch
 	subscribed bool
-	refused    map[string]bool // what is in the log already
-	unread     int             // bytes of output without an ack
+	refused    map[api.Code]bool // what is in the log already
+	unread     int               // bytes of output without an ack
 	acked      *sync.Cond
 }
 
@@ -68,7 +68,7 @@ func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
 		server: s, raw: raw, tls: tls, device: access.DeviceID(tls.Peer), address: address, since: time.Now(),
 		running: make(chan struct{}, maxRunning), changed: make(chan struct{}, 1),
 		first: make(chan func(*wire.Writer) error, maxRunning), later: make(chan func(*wire.Writer) error),
-		watches: map[uint32]*watch{}, refused: map[string]bool{},
+		watches: map[uint32]*watch{}, refused: map[api.Code]bool{},
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.done = c.ctx.Done()
@@ -205,6 +205,11 @@ func (c *conn) handle(req api.Request) {
 		return
 	}
 	run := func() {
+		// Again, because it may have waited for others while the device was removed.
+		if err := c.server.cfg.Access.Can(c.device, req.Op); err != nil {
+			c.refuse(req, err)
+			return
+		}
 		result, err := o.run(c, req)
 		c.answer(req.ID, result, err)
 	}
@@ -228,16 +233,20 @@ func (c *conn) refuse(req api.Request, err error) {
 	if errors.Is(err, access.ErrUnknownDevice) {
 		code = api.UnknownDevice
 	}
-	op := access.CleanName(req.Op)
+	c.logRefused("request "+access.CleanName(req.Op), code)
+	c.answer(req.ID, nil, &api.Error{Code: code, Message: err.Error()})
+}
+
+// logRefused writes each reason only once for a connection. A client that keeps trying must not push
+// everything else out of the log.
+func (c *conn) logRefused(event string, code api.Code) {
 	c.mu.Lock()
-	// A client that keeps trying must not push everything else out of the log.
-	logged := c.refused[string(code)]
-	c.refused[string(code)] = true
+	logged := c.refused[code]
+	c.refused[code] = true
 	c.mu.Unlock()
 	if !logged {
-		c.server.cfg.Access.Log.Add(c.event("request "+op, "refused: "+string(code)))
+		c.server.cfg.Access.Log.Add(c.event(event, "refused: "+string(code)))
 	}
-	c.answer(req.ID, nil, &api.Error{Code: code, Message: err.Error()})
 }
 
 func (c *conn) start(fn func()) {

@@ -503,3 +503,26 @@ func TestHosts(t *testing.T) {
 		t.Error("the attempts become more frequent")
 	}
 }
+
+// What another computer sends must not break the window here.
+func TestStrangeMessages(t *testing.T) {
+	s := newScreen()
+	w := &watch{terminal: "t", id: "h1:v", number: 1}
+	c := &Client{cfg: Config{OnOutput: s.add, OnChange: func() {}}, prefix: "h1:", watches: []*watch{w}}
+	for _, size := range []string{`{"watch":1,"cols":2000000000,"rows":-5}`, `{"watch":1}`} {
+		c.event("size", []byte(size))
+		if got := s.size["h1:v"]; got.Cols < 1 || got.Cols > maxCols || got.Rows < 1 || got.Rows > maxRows {
+			t.Errorf("%s: %+v", size, got)
+		}
+	}
+	c.event("projects", []byte(`[{"id":"a","terminals":[{"id":"1","name":"x"},{"id":"2","name":"x"},{"id":"1","name":"y"}]},{"id":"a"},{"id":"b","terminals":[{"id":"3","name":"x"}]}]`))
+	list := c.Projects()
+	if len(list) != 2 || len(list[0].Terminals) != 1 || len(list[1].Terminals) != 1 {
+		t.Errorf("%+v", list)
+	}
+	for _, bad := range []string{"", "{", `{"id":1}`, "null"} {
+		for _, name := range []string{"projects", "screen", "size", "end", "", "new"} {
+			c.event(name, []byte(bad))
+		}
+	}
+}

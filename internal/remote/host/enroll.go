@@ -148,7 +148,7 @@ func (s *Server) enroll(c *conn, name string) error {
 	r := &request{id: rand.Text(), conn: c, name: access.CleanName(name), answer: make(chan error, 1)}
 	s.mu.Lock()
 	e := s.enrolment
-	var err error
+	var err *api.Error
 	switch {
 	case e == nil:
 		err = errEnrollClosed
@@ -159,14 +159,15 @@ func (s *Server) enroll(c *conn, name string) error {
 	}
 	s.mu.Unlock()
 	if err != nil {
-		s.cfg.Access.Log.Add(c.event("enroll", "refused: "+string(err.(*api.Error).Code)))
+		c.logRefused("enroll", err.Code)
 		return err
 	}
 	s.cfg.Access.Log.Add(c.event("enroll", "waiting"))
 	s.cfg.OnChange()
 
 	select {
-	case err = <-r.answer:
+	case err := <-r.answer:
+		return err
 	case <-c.done:
 		s.mu.Lock()
 		if e.request == r {
@@ -174,9 +175,8 @@ func (s *Server) enroll(c *conn, name string) error {
 		}
 		s.mu.Unlock()
 		s.cfg.OnChange()
-		err = errRequestGone
+		return errRequestGone
 	}
-	return err
 }
 
 func (s *Server) enrolling(c *conn) bool {

@@ -146,6 +146,12 @@ func TestSwitchWithBrokenList(t *testing.T) {
 	if _, err := w.State(); err == nil {
 		t.Error("no error")
 	}
+	if w.problem == "" {
+		t.Error("nothing says why it is off")
+	}
+	if err := w.Set(false); err != nil || w.problem != "" {
+		t.Error(w.problem, err)
+	}
 	if _, err := os.Stat(socket); !os.IsNotExist(err) {
 		t.Error("there is a socket", err)
 	}

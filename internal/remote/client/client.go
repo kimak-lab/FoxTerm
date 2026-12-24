@@ -26,6 +26,8 @@ const (
 	maxInput = 128 << 10
 	// hostWindow stands for the app window on the host in Info.Controller.
 	hostWindow = "host"
+	// maxCols and maxRows are more than session.Manager.Resize allows.
+	maxCols, maxRows = 1000, 1000
 )
 
 // retryAfter is the time between attempts to connect again. The last one repeats.
@@ -338,13 +340,15 @@ func (c *Client) event(name string, data []byte) {
 	case api.Projects:
 		var list []session.Project
 		if json.Unmarshal(data, &list) == nil {
-			c.set(func() { c.projects = list })
+			c.set(func() { c.projects = distinct(list) })
 		}
 	case api.Screen, api.Size:
 		var size api.SizeArgs
 		if json.Unmarshal(data, &size) != nil {
 			return
 		}
+		// The window reserves memory for this size, so it does not take any number from elsewhere.
+		size.Cols, size.Rows = min(max(size.Cols, 1), maxCols), min(max(size.Rows, 1), maxRows)
 		c.mu.Lock()
 		w := c.byNumberLocked(size.Watch)
 		if w == nil {
@@ -378,6 +382,24 @@ func (c *Client) event(name string, data []byte) {
 			c.forget(w)
 		}
 	}
+}
+
+// distinct removes projects and terminals that the window could not tell apart. An app never sends
+// such a list, but the window would stop working with one.
+func distinct(list []session.Project) []session.Project {
+	seen := map[string]bool{}
+	repeated := func(key string) bool {
+		again := seen[key]
+		seen[key] = true
+		return again
+	}
+	list = slices.DeleteFunc(list, func(p session.Project) bool { return repeated(p.ID) })
+	for i, p := range list {
+		list[i].Terminals = slices.DeleteFunc(p.Terminals, func(t session.Info) bool {
+			return repeated(p.ID+" "+t.Name) || repeated("terminal "+t.ID)
+		})
+	}
+	return list
 }
 
 func (c *Client) output(number uint32, data []byte) {

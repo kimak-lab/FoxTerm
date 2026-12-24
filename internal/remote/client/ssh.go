@@ -82,6 +82,7 @@ func args(address, command string) []string {
 		"-T",
 		"-o", "BatchMode=yes", // there is nobody to answer a question
 		"-o", "ClearAllForwardings=yes",
+		"-a", "-x", // nor the keys and the screen of this computer, for as long as the app runs
 		"-o", "ConnectTimeout=10",
 		"-o", "ServerAliveInterval=5",
 		"-o", "ServerAliveCountMax=3",

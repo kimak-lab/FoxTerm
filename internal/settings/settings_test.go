@@ -29,6 +29,18 @@ func TestMissingFileGivesDefaults(t *testing.T) {
 	}
 }
 
+// Other computers can only connect after the user has turned that on.
+func TestRemoteAccessIsOffByDefault(t *testing.T) {
+	if Default().RemoteAccess {
+		t.Error("it is on by default")
+	}
+	for _, body := range []string{"", "{", `{}`, `{"theme":"light"}`, `{"remoteAccess":"true"}`, `{"remoteAccess":1}`, `{"remoteAccess":null}`} {
+		if s, _, _ := load(t, body); s.RemoteAccess {
+			t.Errorf("%q turns it on", body)
+		}
+	}
+}
+
 func TestMissingAndInvalidValuesGetDefaults(t *testing.T) {
 	got, _, err := load(t, `{"theme":"light","fontSize":500,"scrollback":2000,"font":"a\", b",
 		"kind":"vim","claude":{"model":"opus"},"codex":{"permissionMode":"plan"},"programs":{"claude":"/gone"}}`)

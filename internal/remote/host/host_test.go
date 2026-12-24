@@ -889,3 +889,50 @@ func TestClosedServer(t *testing.T) {
 		t.Error("devices can still be added")
 	}
 }
+
+// A request that waits its turn must not run once the device was removed.
+func TestRemovedWhileWaiting(t *testing.T) {
+	a := newApp(t)
+	d, info := a.approved("Laptop")
+	models := ops["models"]
+	release, busy := make(chan struct{}), make(chan struct{}, maxRunning)
+	ops["models"] = op{late: true, run: func(*conn, api.Request) (any, error) {
+		busy <- struct{}{}
+		<-release
+		return nil, nil
+	}}
+	defer func() { ops["models"] = models }()
+	for range maxRunning {
+		go d.call("models", nil, nil)
+	}
+	for range maxRunning {
+		<-busy
+	}
+	answer := make(chan *api.Error, 1)
+	go func() { answer <- d.call("create-project", api.ProjectArgs{Name: "late", Path: t.TempDir()}, nil) }()
+	time.Sleep(200 * time.Millisecond) // until it has arrived
+	// Without closing the connection, which would hide this.
+	if err := a.access.Remove(info.ID); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-answer; err == nil || err.Code != api.UnknownDevice {
+		t.Errorf("%+v", err)
+	}
+	if n := len(a.manager.Projects()); n != 0 {
+		t.Error("it was done", n)
+	}
+}
+
+func TestAskingAgainAndAgainIsLoggedOnce(t *testing.T) {
+	a := newApp(t)
+	d := a.connect(newKey(t))
+	for range 20 {
+		if err := d.call(api.Enroll, api.EnrollArgs{Name: "x"}, nil); err == nil || err.Code != api.EnrollClosed {
+			t.Fatalf("%+v", err)
+		}
+	}
+	if log := a.log(); len(log) != 1 {
+		t.Errorf("%q", log)
+	}
+}

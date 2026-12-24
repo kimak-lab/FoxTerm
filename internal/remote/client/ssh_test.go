@@ -133,7 +133,7 @@ func TestSSHErrors(t *testing.T) {
 	}
 
 	for _, args := range calls() {
-		if want := []string{"-T", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10",
+		if want := []string{"-T", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-a", "-x", "-o", "ConnectTimeout=10",
 			"-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "--"}; !slices.Equal(args[:len(args)-2], want) {
 			t.Errorf("%q", args)
 		}

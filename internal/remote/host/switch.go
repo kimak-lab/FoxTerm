@@ -24,6 +24,7 @@ type Switch struct {
 	store    *access.Store
 	server   *Server
 	listener net.Listener
+	problem  string
 }
 
 type SwitchConfig struct {
@@ -44,6 +45,17 @@ func NewSwitch(cfg SwitchConfig) *Switch { return &Switch{cfg: cfg} }
 func (w *Switch) Set(on bool) error {
 	w.setting.Lock()
 	defer w.setting.Unlock()
+	err := w.set(on)
+	w.mu.Lock()
+	w.problem = ""
+	if err != nil {
+		w.problem = err.Error()
+	}
+	w.mu.Unlock()
+	return err
+}
+
+func (w *Switch) set(on bool) error {
 	w.mu.Lock()
 	server, listener := w.server, w.listener
 	w.mu.Unlock()
@@ -54,11 +66,11 @@ func (w *Switch) Set(on bool) error {
 		w.mu.Lock()
 		w.server, w.listener = nil, nil
 		w.mu.Unlock()
-		err := listener.Close()
+		_ = listener.Close() // it can only be closed already
 		server.Close()
 		server.cfg.Access.Log.Add(access.Event{Event: "remote-access", Result: "off"})
 		w.cfg.OnChange()
-		return err
+		return nil
 	}
 	store, err := w.open(true)
 	if err != nil {
@@ -129,7 +141,9 @@ func (w *Switch) Changed() {
 
 // SwitchState is what the settings page shows.
 type SwitchState struct {
-	On      bool         `json:"on"`
+	On bool `json:"on"`
+	// Problem says why it is not on although the settings say so.
+	Problem string       `json:"problem"`
 	Devices []DeviceInfo `json:"devices"`
 	State
 }
@@ -154,6 +168,9 @@ func (w *Switch) State() (SwitchState, error) {
 			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added})
 		}
 	}
+	w.mu.Lock()
+	out.Problem = w.problem
+	w.mu.Unlock()
 	if s, err := w.running(); err == nil {
 		out.On, out.State = true, s.State()
 	}

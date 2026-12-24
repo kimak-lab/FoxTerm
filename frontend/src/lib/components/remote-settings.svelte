@@ -101,7 +101,7 @@
 	}
 </script>
 
-{#if error}<p class="text-destructive bg-destructive/10 rounded-lg px-3 py-2 text-sm wrap-anywhere" role="alert">{error}</p>{/if}
+{#if error || access?.problem}<p class="text-destructive bg-destructive/10 rounded-lg px-3 py-2 text-sm wrap-anywhere" role="alert">{error || access?.problem}</p>{/if}
 
 <Field.Set>
 	<Field.Legend>This computer</Field.Legend>

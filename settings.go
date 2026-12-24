@@ -85,11 +85,15 @@ func (s *SettingsService) Save(next settings.Settings) (SettingsState, error) {
 	if err := next.Check(s.get()); err != nil {
 		return SettingsState{}, err
 	}
-	if err := s.remote(next.RemoteAccess); err != nil {
-		return SettingsState{}, err
+	before := s.get().RemoteAccess
+	if next.RemoteAccess != before {
+		if err := s.remote(next.RemoteAccess); err != nil {
+			return SettingsState{}, err
+		}
 	}
 	if err := next.Save(s.path); err != nil {
-		if !s.get().RemoteAccess {
+		// The other way around, it stays off: that is what the user wants now.
+		if next.RemoteAccess && !before {
 			_ = s.remote(false)
 		}
 		return SettingsState{}, err
