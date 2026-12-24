@@ -250,7 +250,8 @@ func TestConversation(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	cwd := folder(t, "shop")
-	h.want(`session: shop/a\n.*status: idle.*nested="" child=1`, "start", args{"name": "a", "cwd": cwd})
+	h.want(`session: shop/a\n.*status: idle`, "start", args{"name": "a", "cwd": cwd})
+	h.shows("shop/a", `nested="" child=1`)
 	h.deny("start", args{"name": "a", "cwd": cwd})
 
 	h.send(`status:`, "shop/a", "hello; world;")
@@ -521,7 +522,8 @@ func TestExitedProcess(t *testing.T) {
 	h.want(`status: idle`, "start", args{"name": "c", "cwd": folder(t, "shop")})
 	h.send(`status`, "shop/c", "exit")
 	h.want(`status: ended.*FAKE`, "wait", args{"name": "shop/c", "timeout_seconds": 5})
-	h.want(`status: idle.*source=resume`, "resume", args{"name": "shop/c"})
+	h.want(`status: idle`, "resume", args{"name": "shop/c"})
+	h.shows("shop/c", `source=resume`)
 	h.want(`Session closed`, "stop", args{"name": "shop/c"})
 }
 
@@ -557,7 +559,8 @@ func TestAutoModeIsOnlyForUI(t *testing.T) {
 	}
 	h.send(`status: working`, "shop/a", "exit")
 	h.want(`status: ended.*mode=auto`, "wait", args{"name": "shop/a", "timeout_seconds": 5})
-	h.want(`status: idle.*source=resume.*mode=auto`, "resume", args{"name": "shop/a"})
+	h.want(`status: idle`, "resume", args{"name": "shop/a"})
+	h.shows("shop/a", `source=resume.*mode=auto`)
 }
 
 // Without a model or permission mode, a session opened over MCP gets those of the settings, auto
@@ -606,10 +609,12 @@ func TestDefaultModeSendsNoFlag(t *testing.T) {
 		session.Claude: {PermissionMode: session.DefaultMode},
 		session.Codex:  {PermissionMode: session.DefaultMode},
 	}})
-	h.want(`mode= using=`, "start", args{"name": "a", "cwd": cwd})
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": cwd})
+	h.shows("shop/a", `mode= using=`)
 	h.send(`status: working`, "shop/a", "exit")
 	h.want(`status: ended`, "wait", args{"name": "shop/a", "timeout_seconds": 5})
-	h.want(`status: idle.*source=resume.*mode= using=`, "resume", args{"name": "shop/a"})
+	h.want(`status: idle`, "resume", args{"name": "shop/a"})
+	h.shows("shop/a", `source=resume.*mode= using=`)
 	h.want(`using= sandbox=(\s|$)`, "start", args{"agent": "codex", "name": "b", "cwd": cwd})
 }
 
@@ -869,7 +874,8 @@ func TestChangeProjectFolder(t *testing.T) {
 	h = openHarness(t, store)
 	id = h.manager.Projects()[0].ID
 	check(moved, in(moved))
-	h.want(`status: idle.*source=resume`, "resume", args{"name": "shop/a"})
+	h.want(`status: idle`, "resume", args{"name": "shop/a"})
+	h.shows("shop/a", `source=resume`)
 	h.want(`status: idle`, "resume", args{"name": "shop/api"})
 	h.deny("resume", args{"name": "shop/old"})
 }
@@ -1066,7 +1072,8 @@ func TestRename(t *testing.T) {
 
 	h = openHarness(t, store)
 	h.want(`^session: shop/web\nstatus: saved$`, "rename", args{"name": "shop/api", "new_name": "web"})
-	h.want(`^session: shop/web\n.*source=resume`, "resume", args{"name": "shop/web"})
+	h.want(`^session: shop/web\n`, "resume", args{"name": "shop/web"})
+	h.shows("shop/web", `source=resume`)
 	h.want(`Session closed`, "stop", args{"name": "shop/web"})
 }
 
@@ -1250,7 +1257,8 @@ func TestTerminalsSurviveRestart(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "conf", "projects.json")
 	h := openHarness(t, store)
 	cwd := folder(t, "shop")
-	h.want(`source=startup model=true`, "start", args{"name": "old", "cwd": cwd, "model": "sonnet", "permission_mode": "plan"})
+	h.want(`status: idle`, "start", args{"name": "old", "cwd": cwd, "model": "sonnet", "permission_mode": "plan"})
+	h.shows("shop/old", `source=startup model=true`)
 	h.send(`status`, "shop/old", "hello")
 	h.want(`echo: hello`, "wait", args{"name": "shop/old", "timeout_seconds": 10})
 	h.want(`status: idle`, "start", args{"name": "empty", "cwd": cwd})
@@ -1290,9 +1298,11 @@ func TestTerminalsSurviveRestart(t *testing.T) {
 		}
 	}
 	h.deny("input_prompt", args{"name": "shop/old", "text": "hello"})
-	h.want(`status: idle.*source=resume model=false`, "resume", args{"name": "shop/old"})
+	h.want(`status: idle`, "resume", args{"name": "shop/old"})
+	h.shows("shop/old", `source=resume model=false`)
 	h.deny("resume", args{"name": "shop/old"})
-	h.want(`status: idle.*source=startup`, "resume", args{"name": "shop/empty"})
+	h.want(`status: idle`, "resume", args{"name": "shop/empty"})
+	h.shows("shop/empty", `source=startup`)
 	if i, err := h.manager.Open(all[0].Terminals[2].ID); err != nil || i.Status != session.Running {
 		t.Fatal(i, err)
 	}
@@ -1308,7 +1318,8 @@ func TestLostConversationStartsOver(t *testing.T) {
 	}
 	h := openHarness(t, store)
 	h.want(`status: ended.*No conversation found`, "resume", args{"name": "shop/a"})
-	h.want(`status: idle.*source=startup`, "resume", args{"name": "shop/a"})
+	h.want(`status: idle`, "resume", args{"name": "shop/a"})
+	h.shows("shop/a", `source=startup`)
 }
 
 func TestBrokenStoreIsKept(t *testing.T) {

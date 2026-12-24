@@ -37,6 +37,7 @@ func TestLateDetachKeepsNewViewer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	h.shows("shop/a", "FAKE")
 	id := h.manager.List()[0].ID
 	out := &shown{text: map[string]string{}}
 	w := session.NewWindow(h.manager, out.add)
