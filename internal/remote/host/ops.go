@@ -177,8 +177,8 @@ func (c *conn) watch(a api.WatchArgs) (any, error) {
 	}
 	w := &watch{terminal: a.Terminal, viewer: viewer}
 	c.watches[a.Watch] = w
-	go c.logWatch("watch", w)
-	go c.follow(a.Watch, w)
+	c.server.work.Go(func() { c.logWatch("watch", w) })
+	c.server.work.Go(func() { c.follow(a.Watch, w) })
 	return api.WatchResult{Viewer: viewer.ID()}, nil
 }
 

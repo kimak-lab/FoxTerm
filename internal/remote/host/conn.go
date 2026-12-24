@@ -255,10 +255,10 @@ func (c *conn) start(fn func()) {
 	case <-c.done:
 		return
 	}
-	go func() {
+	c.server.work.Go(func() {
 		defer func() { <-c.running }()
 		fn()
-	}()
+	})
 }
 
 func (c *conn) markChanged() {

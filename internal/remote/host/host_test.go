@@ -565,8 +565,17 @@ func TestRemovedDevice(t *testing.T) {
 	}
 }
 
-// A client that does not read must not delay the removal.
+// A client that does not read must not delay the removal, or the end of the server.
 func TestRemovedWhileBlocked(t *testing.T) {
+	endsWhileBlocked(t, func(a *app, id string) error { return a.server.Remove(id) })
+}
+
+func TestClosedWhileBlocked(t *testing.T) {
+	endsWhileBlocked(t, func(a *app, _ string) error { a.server.Close(); return nil })
+}
+
+func endsWhileBlocked(t *testing.T, end func(a *app, id string) error) {
+	t.Helper()
 	a := newApp(t)
 	shell := a.terminal(a.project(), session.Shell)
 	key := newKey(t)
@@ -589,7 +598,7 @@ func TestRemovedWhileBlocked(t *testing.T) {
 	_ = w.JSON(api.Request{ID: 2, Op: "input", At: now, Args: marshal(api.InputArgs{Watch: 1, Data: flood})})
 	time.Sleep(500 * time.Millisecond)
 	start := time.Now()
-	if err := a.server.Remove(info.ID); err != nil {
+	if err := end(a, info.ID); err != nil {
 		t.Fatal(err)
 	}
 	if took := time.Since(start); took > 500*time.Millisecond {
@@ -887,6 +896,77 @@ func TestClosedServer(t *testing.T) {
 	}
 	if a.server.OpenEnrolment() == nil || a.server.State().Enrolment != nil {
 		t.Error("devices can still be added")
+	}
+}
+
+// Once Close has returned, the log is complete, and nothing uses its folder anymore.
+func TestNothingIsLoggedAfterClose(t *testing.T) {
+	// Without waiting, some of these rounds miss the end of a connection.
+	for range 20 {
+		a := newApp(t)
+		for _, name := range []string{"Laptop", "Desktop"} {
+			d, _ := a.approved(name)
+			d.must(api.Ping, nil, nil)
+		}
+		a.server.Close()
+		if log := a.log(); !slices.Contains(log, "disconnect=ok Laptop") || !slices.Contains(log, "disconnect=ok Desktop") {
+			t.Fatalf("the end of a connection is not in the log: %q", log)
+		}
+	}
+
+	// A request that is still running when its connection ends.
+	a := newApp(t)
+	models := ops["models"]
+	defer func() { ops["models"] = models }()
+	busy := make(chan struct{})
+	ops["models"] = op{late: true, run: func(c *conn, _ api.Request) (any, error) {
+		close(busy)
+		<-c.done
+		time.Sleep(50 * time.Millisecond)
+		c.server.cfg.Access.Log.Add(c.event("models", "ok"))
+		return nil, nil
+	}}
+	d, _ := a.approved("Laptop")
+	go d.call("models", nil, nil)
+	<-busy
+	a.server.Close()
+	if log := a.log(); !slices.Contains(log, "models=ok Laptop") {
+		t.Errorf("the end of a request is not in the log: %q", log)
+	}
+}
+
+// A request that never ends, and one that closes the server itself, must not keep the app from quitting.
+func TestCloseDoesNotHang(t *testing.T) {
+	a := newApp(t)
+	models := ops["models"]
+	defer func() { ops["models"] = models }()
+	closing, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	ops["models"] = op{late: true, run: func(c *conn, _ api.Request) (any, error) {
+		close(closing)
+		c.server.Close()
+		<-release
+		return nil, nil
+	}}
+	d, _ := a.approved("Laptop")
+	go d.call("models", nil, nil)
+	<-closing
+	start := time.Now()
+	var both sync.WaitGroup
+	for range 2 {
+		both.Go(a.server.Close)
+	}
+	if !d.hasEnded(time.Second) {
+		t.Error("still connected after a second")
+	}
+	a.server.State()
+	a.server.Changed()
+	if took := time.Since(start); took > closeTimeout/2 {
+		t.Error("Close blocks the server", took)
+	}
+	both.Wait()
+	if took := time.Since(start); took > closeTimeout+time.Second {
+		t.Error("it took", took)
 	}
 }
 

@@ -30,6 +30,9 @@ const (
 	idleTimeout = 30 * time.Second
 	// strangerTimeout is how long a device that is not approved may stay without asking for approval.
 	strangerTimeout = time.Minute
+	// closeTimeout limits how long Close waits. Closing a terminal can take a few seconds, but listing a
+	// folder of a network that is gone could take forever.
+	closeTimeout = 4 * time.Second
 
 	maxConns     = 64
 	maxStrangers = 8
@@ -54,6 +57,10 @@ type Server struct {
 	conns     []*conn
 	enrolment *enrolment
 	closed    bool
+
+	// work counts the connections in conns until remove has returned, and what they still do. Only add
+	// starts from zero, and not anymore once closed is set.
+	work sync.WaitGroup
 }
 
 func New(cfg Config) *Server {
@@ -182,6 +189,7 @@ func (s *Server) add(c *conn) bool {
 		return false
 	}
 	s.conns = append(s.conns, c)
+	s.work.Add(1)
 	s.mu.Unlock()
 	if approved {
 		s.cfg.Access.Log.Add(c.event("connect", "ok"))
@@ -197,6 +205,7 @@ func (s *Server) add(c *conn) bool {
 }
 
 func (s *Server) remove(c *conn) {
+	defer s.work.Done()
 	s.mu.Lock()
 	s.conns = slices.DeleteFunc(s.conns, func(o *conn) bool { return o == c })
 	s.mu.Unlock()
@@ -255,13 +264,21 @@ func (s *Server) ReplaceKey() error {
 	return nil
 }
 
-// Close ends all connections and accepts no new ones. The caller closes the listener.
+// Close ends all connections and accepts no new ones. The caller closes the listener. When it returns,
+// the connections have written the last of the log, unless one was stuck for closeTimeout.
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.closed = true
 	s.mu.Unlock()
 	s.CloseEnrolment()
 	s.drop(func(*conn) bool { return true })
+	done := make(chan struct{})
+	go func() { s.work.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(closeTimeout):
+		log.Print("a remote connection is still busy after it was closed")
+	}
 }
 
 // Connection is a device that is connected now.
