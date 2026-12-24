@@ -477,6 +477,30 @@ func TestSendNeedsConfirmation(t *testing.T) {
 	}
 }
 
+// The user can turn off confirming in the settings, also while sessions are open.
+func TestSendWithoutConfirmation(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.manager.Configure(session.Options{Claude: exe, Codex: exe, SkipConfirm: true})
+	h.want(`not submitted`, "input_prompt", args{"name": "shop/a", "text": "hello"})
+	h.want(`status: working`, "send", args{"name": "shop/a"})
+	h.want(`status: idle.*echo: hello$`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	// Nobody would see which command is chosen from the list.
+	h.deny("input_prompt", args{"name": "shop/a", "text": "/"})
+	h.deny("key", args{"name": "shop/a", "keys": []string{"Enter"}})
+
+	// Permission dialogs are still only for the user.
+	h.want(`not submitted`, "input_prompt", args{"name": "shop/a", "text": "need permission"})
+	h.want(`status: working`, "send", args{"name": "shop/a"})
+	h.want(`status: permission`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	h.deny("send", args{"name": "shop/a"})
+}
+
 func TestCodexConversation(t *testing.T) {
 	t.Parallel()
 	store := filepath.Join(t.TempDir(), "projects.json")

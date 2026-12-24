@@ -47,6 +47,8 @@ type Settings struct {
 	Claude   Agent        `json:"claude"`
 	Codex    Agent        `json:"codex"`
 	Programs Programs     `json:"programs"`
+	// ConfirmSend asks the user before an agent submits text over MCP.
+	ConfirmSend bool `json:"confirmSend"`
 	// CheckUpdates lets the app look for updates by itself.
 	CheckUpdates bool `json:"checkUpdates"`
 }
@@ -68,7 +70,7 @@ func Default() Settings {
 	agent := Agent{PermissionMode: session.PermissionModes[0]}
 	return Settings{
 		Theme: Dark, FontSize: 13, Scrollback: 10_000,
-		Kind: session.Claude, Claude: agent, Codex: agent, CheckUpdates: true,
+		Kind: session.Claude, Claude: agent, Codex: agent, ConfirmSend: true, CheckUpdates: true,
 	}
 }
 

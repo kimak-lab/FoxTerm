@@ -114,11 +114,12 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 
 Open **Settings** at the bottom of the sidebar. Changes are saved and applied right away.
 
-- **Appearance**: a dark or light theme, or the one of your desktop.
-- **Terminal**: the font, chosen from the monospace fonts installed on the computer (on Linux, this needs `fc-list`), its size, and the number of scrollback lines.
-- **New terminals**: the type, model, and permission mode that the New terminal dialog starts with. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP do not use them.
-- **Programs**: the paths of `claude`, `codex`, and the shell, for terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`. Windows does not use `SHELL`: the default there is PowerShell 7, or else Windows PowerShell.
-- **Updates**: the version, a check for updates, and whether the app checks by itself.
+- **General**: a dark or light theme, or the one of your desktop. Also the version, a check for updates, and whether the app checks by itself.
+- **Terminal**: the font, chosen from the monospace fonts installed on the computer (on Linux, this needs `fc-list`), its size, and the number of scrollback lines. Also the type that the New terminal dialog starts with, and the path of the shell.
+- **AI CLIs**: for Claude Code and Codex, the model and permission mode that the New terminal dialog starts with, and the path of the program. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP do not use the model and permission mode.
+- **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way.
+
+Program paths apply to terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`. Windows does not use `SHELL`: the default there is PowerShell 7, or else Windows PowerShell.
 
 Settings cannot be read or changed over MCP.
 
@@ -146,7 +147,7 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in eve
 | `resume` | Reopens a `saved` or `ended` session and continues its conversation |
 | `rename` | Gives a session a `new_name` within its project. It keeps running and keeps its place on screen |
 | `input_prompt` | Types a prompt or slash command without submitting it; only while `idle` |
-| `send` | Asks you to confirm in the app window, then presses Enter; only while `idle` |
+| `send` | Asks you to confirm in the app window, unless you turned that off in the settings, then presses Enter; only while `idle` |
 | `key` | Presses keys, such as `Up`, `Down`, `Escape`, or `Shift+Tab` to switch the permission mode |
 | `wait` | Waits until the session finishes or needs something, then returns the last answer |
 | `screen` | Reads the screen and scrollback |
@@ -159,7 +160,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 ## Limitations
 
 - Permission, plan approval, and folder trust dialogs can only be answered in the app window. All MCP input is rejected while such a dialog is open.
-- Nothing that an agent types is submitted until you choose **Send** above the terminal, or press Enter in it yourself. If you choose **Don't send**, the text stays typed. The `key` tool can press Enter only in a multiple-choice question of Claude Code.
+- Nothing that an agent types is submitted until you choose **Send** above the terminal, or press Enter in it yourself. If you choose **Don't send**, the text stays typed. You can turn this off in the settings. Agents then cannot open the list of slash commands by typing only `/`, because nobody would check which command they choose. The `key` tool can press Enter only in a multiple-choice question of Claude Code.
 - In Claude Code, the status stays `permission` after a permission is granted until the tool finishes running.
 - Codex questions are shown as `permission` too, so only the user can answer them.
 - The Codex status depends on the format of its terminal title. If a new version changes it, sessions stay `starting` and MCP input is rejected. Tested with Codex 0.180.0.

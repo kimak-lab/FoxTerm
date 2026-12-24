@@ -79,6 +79,8 @@ type Options struct {
 	Scrollback int
 	// Light means the UI shows terminals on a light background.
 	Light bool
+	// SkipConfirm lets Submit press Enter without asking the user.
+	SkipConfirm bool
 }
 
 type Config struct {
@@ -745,6 +747,9 @@ func (m *Manager) Type(name, text string) (Info, error) {
 		return Info{}, err
 	}
 	text = strings.TrimSpace(text)
+	if text == "/" && m.skipConfirm() {
+		return Info{}, errors.New("The user turned off confirming, so the list of commands is not available. Type the whole command instead.")
+	}
 	if s.term.mode(2004) {
 		text = "\x1b[200~" + text + "\x1b[201~"
 	} else if strings.Contains(text, "\n") {
@@ -755,8 +760,14 @@ func (m *Manager) Type(name, text string) (Info, error) {
 	return m.info(s), nil
 }
 
+func (m *Manager) skipConfirm() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cfg.SkipConfirm
+}
+
 // Submit asks the user to confirm on behalf of MCP, and Confirm then presses Enter. If the user takes
-// too long, the question stays open.
+// too long, the question stays open. With SkipConfirm it presses Enter right away.
 func (m *Manager) Submit(ctx context.Context, name string) (Info, error) {
 	s, err := m.byName(name)
 	if err != nil {
@@ -767,6 +778,12 @@ func (m *Manager) Submit(ctx context.Context, name string) (Info, error) {
 	if err := checkSubmit(m.info(s).Status); err != nil {
 		s.sending.Unlock()
 		return Info{}, err
+	}
+	if m.skipConfirm() {
+		defer s.sending.Unlock()
+		m.submitted(s)
+		s.input.push([]byte("\r"))
+		return m.info(s), nil
 	}
 	m.update(s, func() { s.submission = asking })
 	s.sending.Unlock()
@@ -796,7 +813,6 @@ func (m *Manager) Confirm(id string, ok bool) error {
 func (m *Manager) answer(s *session, next submission) bool {
 	m.mu.Lock()
 	open := m.infoLocked(s).Status == Confirm
-	events := s.state.events
 	if open {
 		s.submission = next
 	}
@@ -804,17 +820,25 @@ func (m *Manager) answer(s *session, next submission) bool {
 	if !open {
 		return false
 	}
-	m.update(s, func() {})
 	if next == submitted {
-		time.AfterFunc(sendTimeout, func() {
-			m.update(s, func() {
-				if s.submission == submitted && s.state.events == events {
-					s.submission = noSubmission
-				}
-			})
-		})
+		m.submitted(s)
+	} else {
+		m.update(s, func() {})
 	}
 	return true
+}
+
+// submitted shows the session as working from just before Enter until the program reacts.
+func (m *Manager) submitted(s *session) {
+	var events int
+	m.update(s, func() { s.submission, events = submitted, s.state.events })
+	time.AfterFunc(sendTimeout, func() {
+		m.update(s, func() {
+			if s.submission == submitted && s.state.events == events {
+				s.submission = noSubmission
+			}
+		})
+	})
 }
 
 // Key presses keys in order on behalf of MCP.
