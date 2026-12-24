@@ -10,7 +10,7 @@
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Side } from '#lib/layout.ts';
 	import { agentLabel, errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
-	import { focusTerminal, setControlled, showTerminal } from '#lib/terminal.ts';
+	import { focusTerminal, setControlled, setQuestion, showTerminal } from '#lib/terminal.ts';
 	import { cn } from '#lib/utils.js';
 
 	interface Props {
@@ -34,6 +34,7 @@
 	const id = $derived(t.id);
 	const kind = $derived(t.kind);
 	$effect(() => setControlled(id, t.controller !== ''));
+	$effect(() => setQuestion(id, t.confirmId));
 	const active = $derived(projects.current?.name === t.name);
 	const maximized = $derived(projects.maximized?.name === t.name);
 	const openLabel = $derived(t.resumable ? 'Continue conversation' : 'Reopen');
@@ -63,7 +64,7 @@
 		confirming = true;
 		error = '';
 		try {
-			await SessionService.Confirm(t.id, ok);
+			await SessionService.Confirm(t.id, t.confirmId, ok);
 			focusTerminal(t.id);
 		} catch (e) {
 			error = errorText(e);

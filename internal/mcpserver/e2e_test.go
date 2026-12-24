@@ -327,7 +327,7 @@ func (h *harness) answer(name string, ok bool) {
 	h.t.Helper()
 	h.eventually("confirmation of "+name, func() bool {
 		return slices.ContainsFunc(h.manager.List(), func(i session.Info) bool {
-			return i.Address() == name && i.Status == session.Confirm && h.manager.Confirm(i.ID, ok) == nil
+			return i.Address() == name && i.Status == session.Confirm && h.manager.Confirm(i.ID, i.ConfirmID, ok) == nil
 		})
 	})
 }
@@ -379,7 +379,7 @@ func (h *harness) leave(id string) session.Status {
 		return ""
 	}
 	if runtime.GOOS == "windows" {
-		if err := h.manager.Input(id, "exit\r"); err != nil {
+		if err := h.manager.Input(id, "exit\r", ""); err != nil {
 			h.t.Fatal(err)
 		}
 		h.eventually("program ended", func() bool { return status() == session.Ended })
@@ -447,7 +447,7 @@ func TestConversation(t *testing.T) {
 	h.want(`^shop/a\tpermission\t`, "list", nil)
 
 	// The user answers from the UI.
-	if err := h.manager.Input(h.manager.List()[0].ID, "\r"); err != nil {
+	if err := h.manager.Input(h.manager.List()[0].ID, "\r", ""); err != nil {
 		t.Fatal(err)
 	}
 	h.eventually("permission answered", func() bool {
@@ -476,7 +476,7 @@ func TestSendNeedsConfirmation(t *testing.T) {
 		}
 	}
 
-	if h.manager.Confirm(id, true) == nil {
+	if h.manager.Confirm(id, "", true) == nil {
 		t.Fatal("confirmed without a question")
 	}
 	h.want(`status: idle\nThe text is not submitted`, "input_prompt", args{"name": "shop/a", "text": "one"})
@@ -501,12 +501,83 @@ func TestSendNeedsConfirmation(t *testing.T) {
 	// Pressing Enter in the terminal counts as a confirmation and submits only once.
 	h.want(`status: idle`, "input_prompt", args{"name": "shop/a", "text": "three"})
 	ask()
-	if err := h.manager.Input(id, "\r"); err != nil {
+	question := h.manager.List()[0].ConfirmID
+	if err := h.manager.Input(id, "\r", question); err != nil {
 		t.Fatal(err)
 	}
 	h.want(`status: idle.*echo: three$`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
-	if h.manager.Confirm(id, true) == nil {
+	if h.manager.Confirm(id, question, true) == nil {
 		t.Fatal("confirmed twice")
+	}
+}
+
+// An answer that arrives late, for example over a slow network, must not answer the next question.
+func TestLateAnswers(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	id := h.manager.List()[0].ID
+	ask := func(text string) (confirmID string) {
+		t.Helper()
+		h.want(`status: idle`, "input_prompt", args{"name": "shop/a", "text": text})
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		_, _ = h.client.Submit(ctx, "shop/a")
+		i := h.manager.List()[0]
+		if i.Status != session.Confirm || i.ConfirmID == "" {
+			t.Fatalf("%+v", i)
+		}
+		return i.ConfirmID
+	}
+	open := func(confirmID string) {
+		t.Helper()
+		if i := h.manager.List()[0]; i.Status != session.Confirm || i.ConfirmID != confirmID {
+			t.Fatalf("the question is not open anymore: %+v", i)
+		}
+	}
+
+	first := ask("one")
+	if err := h.manager.Confirm(id, first, false); err != nil {
+		t.Fatal(err)
+	}
+	if i := h.manager.List()[0]; i.ConfirmID != "" {
+		t.Errorf("a declined question has the ID %q", i.ConfirmID)
+	}
+	// Enter was meant for the question, not for the text without one.
+	if h.manager.Input(id, "\r", first) == nil {
+		t.Error("Enter was pressed after the question was declined")
+	}
+	second := ask("two")
+	if second == first {
+		t.Fatal("the ID was used again")
+	}
+	for _, old := range []string{first, ""} {
+		if h.manager.Confirm(id, old, true) == nil || h.manager.Confirm(id, old, false) == nil {
+			t.Errorf("the answer for %q was accepted", old)
+		}
+		for _, data := range []string{"\r", "y\r"} {
+			if h.manager.Input(id, data, old) == nil {
+				t.Errorf("%q for %q was accepted", data, old)
+			}
+		}
+	}
+	open(second)
+
+	// Other keys leave the question open.
+	if err := h.manager.Input(id, "x", ""); err != nil {
+		t.Fatal(err)
+	}
+	open(second)
+	// The window sends keys together that are pressed during a call.
+	if err := h.manager.Input(id, "y\r", second); err != nil {
+		t.Fatal(err)
+	}
+	if i := h.manager.List()[0]; i.Status == session.Confirm {
+		t.Fatal("Enter with other keys did not answer the question")
+	}
+	h.want(`status: idle`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
+	if last := h.manager.List()[0].LastMessage; last != "echo: onetwoxy" {
+		t.Errorf("the program got %q", last)
 	}
 }
 
@@ -555,7 +626,7 @@ func TestCodexConversation(t *testing.T) {
 	h.want(`status: permission.*Bash rm x.*window`, "wait", args{"name": "shop/a", "timeout_seconds": 10})
 	h.deny("key", args{"name": "shop/a", "keys": []string{"Enter"}})
 	h.deny("input_prompt", args{"name": "shop/a", "text": "yes"})
-	if err := h.manager.Input(h.manager.List()[0].ID, "\r"); err != nil {
+	if err := h.manager.Input(h.manager.List()[0].ID, "\r", ""); err != nil {
 		t.Fatal(err)
 	}
 	h.eventually("permission answered", func() bool {
@@ -905,7 +976,7 @@ func TestChangeProjectFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.eventually("ready", func() bool { return h.manager.Projects()[0].Terminals[3].Status == session.Idle })
-	if err := h.manager.Input(ended.ID, "exit\r"); err != nil {
+	if err := h.manager.Input(ended.ID, "exit\r", ""); err != nil {
 		t.Fatal(err)
 	}
 	h.eventually("ended", func() bool { return h.manager.Projects()[0].Terminals[3].Status == session.Ended })
@@ -1234,7 +1305,7 @@ func TestShellIsOnlyForTheUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.manager.Input(i.ID, shellInput(exe)); err != nil {
+	if err := h.manager.Input(i.ID, shellInput(exe), ""); err != nil {
 		t.Fatal(err)
 	}
 	var pid int
@@ -1312,7 +1383,7 @@ func TestConfigure(t *testing.T) {
 		return ""
 	}
 	ended := start("ended")
-	if err := h.manager.Input(ended.ID, printAndExit); err != nil {
+	if err := h.manager.Input(ended.ID, printAndExit, ""); err != nil {
 		t.Fatal(err)
 	}
 	h.eventually("shell ended", func() bool { return status("ended") == session.Ended })

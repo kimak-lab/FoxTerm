@@ -50,7 +50,7 @@ func TestLateDetachKeepsNewViewer(t *testing.T) {
 	old := attach()
 	current := attach()
 	w.Detach(old)
-	if err := h.manager.Input(id, "hello\r"); err != nil {
+	if err := h.manager.Input(id, "hello\r", ""); err != nil {
 		t.Fatal(err)
 	}
 	h.eventually("output for the new viewer", func() bool { return out.has(current, "hello") })
@@ -104,7 +104,7 @@ func TestOnlyTheControllerResizes(t *testing.T) {
 		t.Helper()
 		asked++
 		want := fmt.Sprintf("%d=%d %d.", asked, rows, cols)
-		if err := h.manager.Input(i.ID, fmt.Sprintf("echo %d=$(stty size).\r", asked)); err != nil {
+		if err := h.manager.Input(i.ID, fmt.Sprintf("echo %d=$(stty size).\r", asked), ""); err != nil {
 			t.Fatal(err)
 		}
 		h.eventually(want, func() bool {

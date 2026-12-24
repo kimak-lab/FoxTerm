@@ -144,6 +144,8 @@ type Info struct {
 	Resumable bool `json:"resumable"`
 	// Declined means the user refused the last request to send.
 	Declined bool `json:"declined"`
+	// ConfirmID is a new ID for every question of Submit, while Status is Confirm.
+	ConfirmID string `json:"confirmId"`
 	// Controller is the ID of the viewer that decides on the size, or "" for the app window.
 	Controller string `json:"controller"`
 
@@ -185,6 +187,8 @@ type session struct {
 	// shown is the last status read from the terminal title.
 	shown      Status
 	submission submission
+	confirmID  string
+	typed      typing
 	changed    chan struct{}
 }
 
@@ -249,7 +253,7 @@ func (m *Manager) infoLocked(s *session) Info {
 	if i.Status == Idle {
 		switch s.submission {
 		case asking:
-			i.Status = Confirm
+			i.Status, i.ConfirmID = Confirm, s.confirmID
 		case submitted:
 			i.Status = Working
 		case declined:
@@ -257,7 +261,7 @@ func (m *Manager) infoLocked(s *session) Info {
 		}
 	}
 	if s.dead {
-		i.Status, i.Waiting = Ended, []string{}
+		i.Status, i.ConfirmID, i.Waiting = Ended, "", []string{}
 	}
 	return i
 }
@@ -268,12 +272,17 @@ func (m *Manager) info(s *session) Info {
 	return m.infoLocked(s)
 }
 
+// changedLocked notifies everyone waiting on the session.
+func (s *session) changedLocked() {
+	close(s.changed)
+	s.changed = make(chan struct{})
+}
+
 // update changes one session, then notifies everyone waiting on it.
 func (m *Manager) update(s *session, fn func()) {
 	m.mu.Lock()
 	fn()
-	close(s.changed)
-	s.changed = make(chan struct{})
+	s.changedLocked()
 	m.mu.Unlock()
 	m.changed()
 }
@@ -782,57 +791,51 @@ func (m *Manager) Submit(ctx context.Context, name string) (Info, error) {
 	}
 	if m.skipConfirm() {
 		defer s.sending.Unlock()
-		m.submitted(s)
+		m.update(s, func() { m.submittedLocked(s) })
 		s.input.push([]byte("\r"))
 		return m.info(s), nil
 	}
-	m.update(s, func() { s.submission = asking })
+	m.update(s, func() { s.submission, s.confirmID = asking, rand.Text() })
 	s.sending.Unlock()
 	return m.until(ctx, s, confirmTimeout, func(i Info) bool { return i.Status != Confirm }), nil
 }
 
-// Confirm answers Submit. It is only available from the UI.
-func (m *Manager) Confirm(id string, ok bool) error {
+// errQuestionChanged is for an answer that is late: what Enter does now is not what the user saw.
+var errQuestionChanged = errors.New("The question has changed. Check the terminal and answer again.")
+
+// Confirm answers Submit. It is only available from the UI. confirmID is the one of the question that
+// the user saw.
+func (m *Manager) Confirm(id, confirmID string, ok bool) error {
 	s, err := m.running(id)
 	if err != nil {
 		return err
 	}
-	next := declined
-	if ok {
-		next = submitted
-	}
-	if !m.answer(s, next) {
-		return errors.New("There is nothing to confirm anymore.")
-	}
-	if ok {
+	m.mu.Lock()
+	switch open := m.infoLocked(s).ConfirmID; {
+	case open == "":
+		err = errors.New("There is nothing to confirm anymore.")
+	case open != confirmID:
+		err = errQuestionChanged
+	case ok:
+		m.submittedLocked(s)
 		s.input.push([]byte("\r"))
+	default:
+		s.submission = declined
+		s.changedLocked()
 	}
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	m.changed()
 	return nil
 }
 
-// answer closes the question of Submit. It returns false if none is open.
-func (m *Manager) answer(s *session, next submission) bool {
-	m.mu.Lock()
-	open := m.infoLocked(s).Status == Confirm
-	if open {
-		s.submission = next
-	}
-	m.mu.Unlock()
-	if !open {
-		return false
-	}
-	if next == submitted {
-		m.submitted(s)
-	} else {
-		m.update(s, func() {})
-	}
-	return true
-}
-
-// submitted shows the session as working from just before Enter until the program reacts.
-func (m *Manager) submitted(s *session) {
-	var events int
-	m.update(s, func() { s.submission, events = submitted, s.state.events })
+// submittedLocked shows the session as working from just before Enter until the program reacts.
+func (m *Manager) submittedLocked(s *session) {
+	s.submission = submitted
+	s.changedLocked()
+	events := s.state.events
 	time.AfterFunc(sendTimeout, func() {
 		m.update(s, func() {
 			if s.submission == submitted && s.state.events == events {
@@ -922,15 +925,33 @@ func (m *Manager) Screen(name string, history int) (string, error) {
 
 // Input forwards what the user types in the UI. It is not subject to the MCP guards, because
 // this is where the user answers permission dialogs.
-func (m *Manager) Input(id, data string) error {
+//
+// Pressing Enter in the terminal answers the question of Submit too. confirmID is the one of the
+// question that the user saw while typing, or "". If that is not the current one, Enter would do
+// something else than the user meant, so nothing is typed.
+func (m *Manager) Input(id, data, confirmID string) error {
 	s, err := m.running(id)
 	if err != nil {
 		return err
 	}
-	// Pressing Enter in the terminal answers the question of Submit too.
-	if data == "\r" {
-		m.answer(s, submitted)
+	bracketed := s.term.mode(2004)
+	m.mu.Lock()
+	typed, answered := s.typed, false
+	if typed.enter(data, bracketed) {
+		open := m.infoLocked(s).ConfirmID
+		if open != confirmID {
+			m.mu.Unlock()
+			return errQuestionChanged
+		}
+		if answered = open != ""; answered {
+			m.submittedLocked(s)
+		}
 	}
+	s.typed = typed
 	s.input.push([]byte(data))
+	m.mu.Unlock()
+	if answered {
+		m.changed()
+	}
 	return nil
 }

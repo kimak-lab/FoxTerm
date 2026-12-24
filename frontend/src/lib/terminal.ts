@@ -8,6 +8,7 @@ import { SessionService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
 import { sendsAltBackspace } from '#lib/keys.ts';
 import { settings } from '#lib/settings.svelte.ts';
+import { TypingQueue } from '#lib/typing.ts';
 import { OutputOrder, type Output } from '#lib/updates.ts';
 
 // The background and foreground must match the ones in internal/session/terminal.go.
@@ -128,6 +129,15 @@ export function setControlled(id: string, value: boolean) {
 	else if (controlled.delete(id)) views.get(id)?.refit();
 }
 
+/** The IDs of the questions of agents that are shown with the terminals. */
+const questions = new Map<string, string>();
+
+/** Tells which question is shown with a terminal, "" for none. Enter in the terminal answers it. */
+export function setQuestion(id: string, confirmId: string) {
+	if (confirmId) questions.set(id, confirmId);
+	else questions.delete(id);
+}
+
 /** The terminal that should receive typing as soon as it is ready. */
 let requested: string | undefined;
 /** The terminal that last received typing. */
@@ -183,25 +193,8 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 
 	let closed = false;
 
-	// Calls to Go run in parallel, so typing is sent one batch at a time to keep it in order.
-	let typed = '';
-	let sending = false;
-	async function send(data: string) {
-		typed += data;
-		if (sending) return;
-		sending = true;
-		try {
-			while (typed) {
-				const batch = typed;
-				typed = '';
-				await SessionService.Input(id, batch);
-			}
-		} catch {
-			typed = ''; // the session is already closed
-		} finally {
-			sending = false;
-		}
-	}
+	const queue = new TypingQueue((data, confirmId) => SessionService.Input(id, data, confirmId));
+	const send = (data: string) => queue.type(data, questions.get(id) ?? '');
 
 	term.attachCustomKeyEventHandler((e) => {
 		const copy = e.ctrlKey && e.shiftKey && e.code === 'KeyC';

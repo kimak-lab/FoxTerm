@@ -68,11 +68,16 @@ func (s *SessionService) Attach(id string) (session.Attached, error) { return s.
 
 func (s *SessionService) Detach(viewer string) { s.window.Detach(viewer) }
 
-// Input forwards what the user types to the session's terminal.
-func (s *SessionService) Input(id, data string) error { return s.manager.Input(id, data) }
+// Input forwards what the user types to the session's terminal. confirmID is the one of the question
+// that was shown meanwhile, if any.
+func (s *SessionService) Input(id, data, confirmID string) error {
+	return s.manager.Input(id, data, confirmID)
+}
 
 // Confirm answers an agent that asks to press Enter in the session.
-func (s *SessionService) Confirm(id string, ok bool) error { return s.manager.Confirm(id, ok) }
+func (s *SessionService) Confirm(id, confirmID string, ok bool) error {
+	return s.manager.Confirm(id, confirmID, ok)
+}
 
 // Resize returns false if another viewer has control of the size.
 func (s *SessionService) Resize(id, viewer string, cols, rows int) (bool, error) {
