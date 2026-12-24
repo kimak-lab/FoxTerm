@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"foxterm/internal/control"
 	"foxterm/internal/fakecli"
 	"foxterm/internal/remote/access"
@@ -59,7 +61,7 @@ func newAppIn(t *testing.T, folder string) *app {
 	}
 	a.manager, err = session.NewManager(session.Config{
 		Options: session.Options{Claude: exe, Codex: exe}, Hook: []string{exe, "hook"}, Socket: filepath.Join(dir, "s"),
-		Env:      append(os.Environ(), anyShell, fakecli.FastExit),
+		Env:      append(os.Environ(), anyShell, fakecli.FastExit, fakecli.Shell),
 		OnChange: func() { a.server.Changed() },
 	})
 	if err != nil {
@@ -80,6 +82,16 @@ func newAppIn(t *testing.T, folder string) *app {
 	go a.server.Serve(l)
 	t.Cleanup(func() { l.Close(); a.server.Close(); a.manager.Shutdown(); hooks.Close() })
 	return a
+}
+
+// useFakeShell makes new shells the one of package fakecli, whose speed does not depend on the system.
+func (a *app) useFakeShell() {
+	a.t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	a.manager.Configure(session.Options{Claude: exe, Codex: exe, Shell: exe})
 }
 
 var caller = api.Caller{From: "100.64.77.2", To: "100.64.77.1"}
@@ -120,6 +132,8 @@ type device struct {
 	events  []api.Message
 	output  map[uint32]string
 	ended   chan struct{}
+	// began is when the device connected, and first when there was text in the output.
+	began, first time.Time
 }
 
 func (a *app) connect(key ed25519.PrivateKey) *device {
@@ -136,7 +150,7 @@ func (a *app) connect(key ed25519.PrivateKey) *device {
 		a.t.Fatal(err)
 	}
 	d := &device{t: a.t, raw: raw, tls: tls, w: wire.NewWriter(tls, wire.MaxToHost), answers: map[uint64]chan api.Message{},
-		output: map[uint32]string{}, ended: make(chan struct{})}
+		output: map[uint32]string{}, ended: make(chan struct{}), began: time.Now()}
 	go d.read()
 	return d
 }
@@ -153,6 +167,9 @@ func (d *device) read() {
 		if kind == wire.Output {
 			watch, data, _ := wire.ParseOutput(body)
 			d.output[watch] += string(data)
+			if d.first.IsZero() && strings.TrimSpace(ansi.Strip(string(data))) != "" {
+				d.first = time.Now()
+			}
 			d.mu.Unlock()
 			_ = d.w.JSON(api.Request{Op: api.Ack, Args: marshal(api.AckArgs{Bytes: len(data)})})
 			continue
@@ -214,6 +231,29 @@ func (d *device) shows(watch uint32, text string) bool {
 	return strings.Contains(d.output[watch], text)
 }
 
+func (d *device) received(watch uint32) int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.output[watch])
+}
+
+// logOutput says how much output arrived, and when, if the test fails.
+func (d *device) logOutput(watch uint32) {
+	d.t.Cleanup(func() {
+		if !d.t.Failed() {
+			return
+		}
+		n := d.received(watch)
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if d.first.IsZero() {
+			d.t.Logf("%d bytes of output, without any text", n)
+		} else {
+			d.t.Logf("%d bytes of output, with the first text after %v", n, d.first.Sub(d.began))
+		}
+	})
+}
+
 func (d *device) hasEnded(within time.Duration) bool {
 	select {
 	case <-d.ended:
@@ -228,6 +268,25 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	for deadline := time.Now().Add(15 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("did not happen: %s", what)
+		}
+	}
+}
+
+// arrives waits for more than want bytes of output. How fast a terminal passes output on differs a lot
+// between computers, so this only fails once hardly anything arrives anymore.
+func arrives(t *testing.T, want int, received func() int) {
+	t.Helper()
+	const least, within = 64 << 10, 15 * time.Second
+	start := time.Now()
+	for n, since := 0, start; ; time.Sleep(10 * time.Millisecond) {
+		now := received()
+		if now > want {
+			return
+		}
+		if now >= n+least {
+			n, since = now, time.Now()
+		} else if time.Since(since) > within {
+			t.Fatalf("the output stopped after %d of %d bytes in %v", now, want, time.Since(start))
 		}
 	}
 }
@@ -577,6 +636,7 @@ func TestClosedWhileBlocked(t *testing.T) {
 func endsWhileBlocked(t *testing.T, end func(a *app, id string) error) {
 	t.Helper()
 	a := newApp(t)
+	a.useFakeShell()
 	shell := a.terminal(a.project(), session.Shell)
 	key := newKey(t)
 	info, err := a.access.Add(key.Public().(ed25519.PublicKey), "Laptop")
@@ -595,7 +655,7 @@ func endsWhileBlocked(t *testing.T, end func(a *app, id string) error) {
 	now := time.Now().UnixMilli()
 	_ = w.JSON(api.Request{ID: 1, Op: "watch", Args: marshal(api.WatchArgs{Watch: 1, Terminal: shell.ID})})
 	_ = w.JSON(api.Request{Op: api.Ack, Args: marshal(api.AckArgs{Bytes: 1 << 30})})
-	_ = w.JSON(api.Request{ID: 2, Op: "input", At: now, Args: marshal(api.InputArgs{Watch: 1, Data: flood})})
+	_ = w.JSON(api.Request{ID: 2, Op: "input", At: now, Args: marshal(api.InputArgs{Watch: 1, Data: fakecli.Flood})})
 	time.Sleep(500 * time.Millisecond)
 	start := time.Now()
 	if err := end(a, info.ID); err != nil {
@@ -784,11 +844,14 @@ func TestLateRequests(t *testing.T) {
 // Output that a device does not read must not keep an answer from arriving.
 func TestAnswersComeBeforeOutput(t *testing.T) {
 	a := newApp(t)
+	a.useFakeShell()
 	shell := a.terminal(a.project(), session.Shell)
 	d, _ := a.approved("Laptop")
+	d.logOutput(1)
 	d.must("watch", api.WatchArgs{Watch: 1, Terminal: shell.ID}, nil)
-	d.must("input", api.InputArgs{Watch: 1, Data: flood}, nil)
-	eventually(t, "there is output", func() bool { d.mu.Lock(); defer d.mu.Unlock(); return len(d.output[1]) > 4*window })
+	eventually(t, "the shell is ready", func() bool { return d.shows(1, fakecli.Prompt) })
+	d.must("input", api.InputArgs{Watch: 1, Data: fakecli.Flood}, nil)
+	arrives(t, 4*window, func() int { return d.received(1) })
 	var slowest time.Duration
 	for range 100 {
 		start := time.Now()
@@ -799,7 +862,7 @@ func TestAnswersComeBeforeOutput(t *testing.T) {
 		t.Error("an answer took", slowest)
 	}
 	d.must("input", api.InputArgs{Watch: 1, Data: "\x03"}, nil)
-	d.must("input", api.InputArgs{Watch: 1, Data: sayDone}, nil)
+	d.must("input", api.InputArgs{Watch: 1, Data: "echo do''ne\r"}, nil)
 	eventually(t, "the shell goes on", func() bool { return d.shows(1, "done") })
 }
 

@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"foxterm/internal/control"
 	"foxterm/internal/fakecli"
 	"foxterm/internal/remote/access"
@@ -52,7 +54,7 @@ func startApp(t *testing.T, folder, store string) *app {
 	}
 	a.manager, err = session.NewManager(session.Config{
 		Options: session.Options{Claude: exe, Codex: exe, Shell: testShell}, Hook: []string{exe, "hook"}, Socket: filepath.Join(dir, "s"),
-		Env: append(os.Environ(), fakecli.FastExit), Store: store, OnChange: func() { a.server.Changed() },
+		Env: append(os.Environ(), fakecli.FastExit, fakecli.Shell), Store: store, OnChange: func() { a.server.Changed() },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +82,16 @@ func newApp(t *testing.T) *app {
 	return startApp(t, filepath.Join(t.TempDir(), "remote"), "")
 }
 
+// useFakeShell makes new shells the one of package fakecli, whose speed does not depend on the system.
+func (a *app) useFakeShell() {
+	a.t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	a.manager.Configure(session.Options{Claude: exe, Codex: exe, Shell: exe})
+}
+
 // open connects like "foxterm connect" does.
 func (a *app) open(context.Context, string, string) (net.Conn, string, error) {
 	conn, err := net.Dial("unix", a.socket)
@@ -103,10 +115,12 @@ type screen struct {
 	bad   []string
 	size  map[string]session.Size
 	total int // bytes of output
+	// began is when the client was started, and first when there was text in the output.
+	began, first time.Time
 }
 
 func newScreen() *screen {
-	return &screen{out: map[string]string{}, seq: map[string]uint64{}, size: map[string]session.Size{}}
+	return &screen{out: map[string]string{}, seq: map[string]uint64{}, size: map[string]session.Size{}, began: time.Now()}
 }
 
 func (s *screen) add(o session.Output) {
@@ -122,7 +136,26 @@ func (s *screen) add(o session.Output) {
 		s.size[o.Viewer] = *o.Size
 	}
 	s.total += len(o.Data)
+	if s.first.IsZero() && strings.TrimSpace(ansi.Strip(string(o.Data))) != "" {
+		s.first = time.Now()
+	}
 	s.out[o.Viewer] += string(o.Data)
+}
+
+func (s *screen) received() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.total
+}
+
+// arrived says how much output there was, and when, for a test that fails.
+func (s *screen) arrived() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.first.IsZero() {
+		return fmt.Sprintf("%d bytes of output, without any text", s.total)
+	}
+	return fmt.Sprintf("%d bytes of output, with the first text after %v", s.total, s.first.Sub(s.began))
 }
 
 func (s *screen) has(viewer, text string) bool { return strings.Contains(s.text(viewer), text) }

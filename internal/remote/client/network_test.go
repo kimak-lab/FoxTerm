@@ -16,6 +16,7 @@ import (
 
 	"charm.land/cvt"
 
+	"foxterm/internal/fakecli"
 	"foxterm/internal/session"
 )
 
@@ -136,6 +137,7 @@ func TestNothingIsTypedLate(t *testing.T) {
 	clients, length := outages(t)
 	apps := []*app{newApp(t), newApp(t)} // a host takes fewer connections than that
 	for _, a := range apps {
+		a.useFakeShell()
 		if _, err := a.manager.CreateProject("work", t.TempDir()); err != nil {
 			t.Fatal(err)
 		}
@@ -154,7 +156,7 @@ func TestNothingIsTypedLate(t *testing.T) {
 			wait := func(what string, ok func() bool) bool {
 				for deadline := time.Now().Add(40 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
 					if time.Now().After(deadline) {
-						t.Errorf("client %d: did not happen: %s: %+v", i, what, c.State().Status)
+						t.Errorf("client %d: did not happen: %s; the client is %s, %s", i, what, c.State().Status, s.arrived())
 						return false
 					}
 				}
@@ -175,6 +177,9 @@ func TestNothingIsTypedLate(t *testing.T) {
 				}
 			}
 			shows := func(word string) func() bool { return func() bool { return s.has(shown.Viewer, word) } }
+			if !wait("the prompt", shows(fakecli.Prompt)) {
+				return
+			}
 			word := fmt.Sprint("start", i, "x")
 			if !wait("typing", say(word)) || !wait("the output", shows(word)) {
 				return
@@ -201,6 +206,25 @@ func TestNothingIsTypedLate(t *testing.T) {
 		})
 	}
 	all.Wait()
+}
+
+// arrives waits for more than want bytes of output. How fast a terminal passes output on differs a lot
+// between computers, so this only fails once hardly anything arrives anymore.
+func arrives(t *testing.T, want int, received func() int) {
+	t.Helper()
+	const least, within = 64 << 10, 20 * time.Second
+	start := time.Now()
+	for n, since := 0, start; ; time.Sleep(10 * time.Millisecond) {
+		now := received()
+		if now > want {
+			return
+		}
+		if now >= n+least {
+			n, since = now, time.Now()
+		} else if time.Since(since) > within {
+			t.Fatalf("the output stopped after %d of %d bytes in %v", now, want, time.Since(start))
+		}
+	}
 }
 
 func hostScreen(t *testing.T, a *app, id string) string {
@@ -231,6 +255,7 @@ func draw(output string, cols, rows int) string {
 // a while. A lot of output is stopped in time, and then the screens are the same.
 func TestSlowNetwork(t *testing.T) {
 	a := newApp(t)
+	a.useFakeShell()
 	n := newNetwork(a.open)
 	n.delay = func() time.Duration {
 		if rand.IntN(100) < 2 {
@@ -253,10 +278,16 @@ func TestSlowNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := c.Input(id, shown.Viewer, flood, ""); err != nil {
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Log(s.arrived())
+		}
+	})
+	eventually(t, "the prompt", func() bool { return s.has(shown.Viewer, fakecli.Prompt) })
+	if err := c.Input(id, shown.Viewer, fakecli.Flood, ""); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "a lot of output", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.total > 2<<20 })
+	arrives(t, 2<<20, s.received)
 	start := time.Now()
 	if err := c.Input(id, shown.Viewer, "\x03", ""); err != nil {
 		t.Fatal(err)
@@ -267,9 +298,16 @@ func TestSlowNetwork(t *testing.T) {
 	if err := c.Input(id, shown.Viewer, "echo do''ne\r", ""); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "the program goes on", func() bool { return strings.Contains(hostScreen(t, a, info.ID), "done") })
+	var here, there string
+	t.Cleanup(func() {
+		if t.Failed() {
+			t.Logf("the screen of the client:\n%s\nof the host:\n%s", here, there)
+		}
+	})
 	eventually(t, "the same screen", func() bool {
-		text := hostScreen(t, a, info.ID)
-		return strings.Contains(text, "done") && draw(s.text(shown.Viewer), shown.Cols, shown.Rows) == draw(text, shown.Cols, shown.Rows)
+		here, there = draw(s.text(shown.Viewer), shown.Cols, shown.Rows), draw(hostScreen(t, a, info.ID), shown.Cols, shown.Rows)
+		return strings.Contains(here, "done") && here == there
 	})
 	if len(s.bad) > 0 {
 		t.Error("output was out of order", s.bad)

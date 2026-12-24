@@ -1,5 +1,5 @@
-// Package fakecli stands in for Claude Code and Codex in tests, so that no quota is used. It is not
-// part of the app.
+// Package fakecli stands in for Claude Code and Codex in tests, so that no quota is used, and for a
+// shell where the speed of a real one must not matter. It is not part of the app.
 package fakecli
 
 import (
@@ -53,6 +53,8 @@ func Run() bool {
 		fakeClaude()
 	case slices.Contains(os.Args, "--no-daemon"):
 		fakeCodex()
+	case slices.Contains(os.Environ(), Shell) && (len(os.Args) == 1 || os.Args[1] == "-l"): // see session.shellArgs
+		fakeShell()
 	default:
 		return false
 	}
