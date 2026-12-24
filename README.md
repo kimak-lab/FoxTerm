@@ -86,7 +86,9 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
 
 - **General**: a dark or light theme, or the one of your desktop. Also the version, a check for updates, and whether the app checks by itself.
 - **Terminal**: the font, chosen from the monospace fonts installed on the computer (this needs `fc-list`), its size, and the number of scrollback lines. Also the type that the New terminal dialog starts with, and the path of the shell.
-- **AI CLIs**: for Claude Code and Codex, the model and permission mode that the New terminal dialog starts with, and the path of the program. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP do not use the model and permission mode.
+- **AI CLIs**: for Claude Code and Codex, the model and permission mode that the New terminal dialog starts with, and the path of the program. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP use them too, unless the agent names its own model or permission mode. This includes `auto` and `default`.
+
+  The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
 - **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way.
 
 Program paths apply to terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`.
@@ -99,11 +101,12 @@ The first time you open Codex, it shows "Hooks need review" for the three hooks 
 
 | Permission mode | Codex runs with |
 |---|---|
+| `default` | What your Codex configuration says. Can only be chosen in the app window, for a terminal or in the settings |
 | `manual` | A read-only sandbox. Asks before going beyond it |
 | `acceptEdits` | A sandbox that can write in the working folder. Asks before going beyond it |
-| `auto` | Requests reviewed by Codex itself. Can only be chosen in the app window |
+| `auto` | Requests reviewed by Codex itself. Can only be chosen in the app window, for a terminal or in the settings |
 
-Unlike Claude Code, Codex runs commands inside its sandbox without asking in every mode. These modes replace the approval and sandbox settings in your Codex configuration.
+Unlike Claude Code, Codex runs commands inside its sandbox without asking in the other modes. They replace the approval and sandbox settings in your Codex configuration.
 
 ## MCP tools
 
@@ -113,7 +116,7 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in eve
 | `list_projects` | Lists the projects and their folders, including projects without sessions |
 | `update_project` | Changes the name of a project with `new_name`, its folder with `path`, or both. Sessions keep running in the working folder they have, but their full names follow the new project name |
 | `delete_project` | Removes a project that has no terminals, without touching its folder |
-| `start` | Opens a session in `cwd`, with an `agent` (`claude` or `codex`), a `model`, and a `permission_mode` (`manual`, `acceptEdits`, or, for Claude only, `plan`) |
+| `start` | Opens a session in `cwd`, with an `agent` (`claude` or `codex`), a `model`, and a `permission_mode` (`manual`, `acceptEdits`, or, for Claude only, `plan`). An omitted `model` or `permission_mode` comes from the settings |
 | `resume` | Reopens a `saved` or `ended` session and continues its conversation |
 | `rename` | Gives a session a `new_name` within its project. It keeps running and keeps its place on screen |
 | `input_prompt` | Types a prompt or slash command without submitting it; only while `idle` |
@@ -134,8 +137,8 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - In Claude Code, the status stays `permission` after a permission is granted until the tool finishes running.
 - Codex questions are shown as `permission` too, so only the user can answer them.
 - The Codex status depends on the format of its terminal title. If a new version changes it, sessions stay `starting` and MCP input is rejected. Tested with Codex 0.180.0.
-- The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be chosen with `start`. An agent can still switch a session to it with `Shift+Tab`, without asking you. An `auto` session created by the user can be used and resumed over MCP.
-- A mode chosen with `Shift+Tab` is not saved: a session that is reopened starts in the mode it was created with.
+- The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be requested with `start`, and neither can `default`. A `start` without `permission_mode` does use them if you chose one in the settings. An agent can also switch a session to it with `Shift+Tab`, without asking you. An `auto` session can be used and resumed over MCP.
+- A mode chosen with `Shift+Tab` is not saved: a session that is reopened starts in the mode it was created with. A Claude Code session created with `default` is different, because Claude Code then restores its mode itself.
 - Shells are not visible over MCP, because typing in a shell would bypass permission dialogs.
 - A project that still has terminals, including shells, cannot be removed over MCP. Remove it in the app window, or close its terminals first.
 - The `!` prefix and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.

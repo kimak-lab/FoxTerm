@@ -37,8 +37,10 @@ func codexCommand(cfg Config, id string, t spec) (string, []string, []string, er
 		args = append(args, "-c", fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=10}]}]`, e, command))
 	}
 
-	// The permissions are always passed, so that the user's Codex defaults cannot widen them.
+	// The permissions are passed, so that the user's Codex defaults cannot widen them, unless the
+	// user chose those defaults.
 	switch t.PermissionMode {
+	case DefaultMode:
 	case AutoMode:
 		args = append(args, "--approve-for-me")
 	case "acceptEdits":

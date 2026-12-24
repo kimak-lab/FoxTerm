@@ -41,8 +41,8 @@ type Settings struct {
 	FontSize int    `json:"fontSize"`
 	// Scrollback is the number of lines kept above the screen.
 	Scrollback int `json:"scrollback"`
-	// Kind, Claude, and Codex fill in the dialog for a new terminal. Sessions opened over MCP do
-	// not use them.
+	// Kind, Claude, and Codex fill in the dialog for a new terminal. Sessions opened over MCP also
+	// use the model and permission mode of Claude and Codex, where the agent names none.
 	Kind     session.Kind `json:"kind"`
 	Claude   Agent        `json:"claude"`
 	Codex    Agent        `json:"codex"`
@@ -53,7 +53,7 @@ type Settings struct {
 	CheckUpdates bool `json:"checkUpdates"`
 }
 
-// Agent is what a new terminal of an AI CLI starts with.
+// Agent is what a new terminal or MCP session of an AI CLI starts with.
 type Agent struct {
 	Model          string `json:"model"`
 	PermissionMode string `json:"permissionMode"`

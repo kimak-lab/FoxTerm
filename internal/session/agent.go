@@ -6,7 +6,8 @@ import "fmt"
 // entry to agents.
 type agent struct {
 	label string
-	// modes are the permission modes it supports besides AutoMode. The first is the default.
+	// modes are the permission modes it supports besides AutoMode and DefaultMode. The first is
+	// used when none is given.
 	modes []string
 	// command returns the program, its arguments, and extra environment variables.
 	command func(cfg Config, id string, t spec) (path string, args, env []string, err error)

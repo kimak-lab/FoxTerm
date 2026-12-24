@@ -60,6 +60,14 @@ func TestMain(m *testing.M) {
 	}
 }
 
+// flagValue returns the argument after flag, or "" without the flag.
+func flagValue(flag string) string {
+	if i := slices.Index(os.Args, flag); i >= 0 {
+		return os.Args[i+1]
+	}
+	return ""
+}
+
 // fakeModels answers a request for the models, then waits for more input like the real CLIs.
 func fakeModels(answers ...string) {
 	in := bufio.NewScanner(os.Stdin)
@@ -110,7 +118,7 @@ func fakeClaude() {
 	}
 	fmt.Printf("FAKE source=%s model=%v ", source, slices.Contains(os.Args, "--model"))
 	fmt.Printf("nested=%q child=%s ", os.Getenv("CLAUDECODE"), os.Getenv(session.ChildMarker))
-	fmt.Printf("mode=%s\n", os.Args[slices.Index(os.Args, "--permission-mode")+1])
+	fmt.Printf("mode=%s using=%s\n", flagValue("--permission-mode"), flagValue("--model"))
 	if cwd, _ := os.Getwd(); strings.HasSuffix(cwd, "untrusted") {
 		fmt.Println("Trust this repository?")
 	} else {
@@ -176,6 +184,7 @@ func fakeCodex() {
 		source = "resume"
 	}
 	fmt.Printf("CODEX source=%s model=%v child=%s\n", source, slices.Contains(os.Args, "-m"), os.Getenv(session.ChildMarker))
+	fmt.Printf("using=%s sandbox=%s\n", flagValue("-m"), flagValue("-s"))
 	title("Ready")
 	title("⠋ Starting")
 	time.Sleep(700 * time.Millisecond)
@@ -594,6 +603,54 @@ func TestAutoModeIsOnlyForUI(t *testing.T) {
 	h.send(`status: working`, "shop/a", "exit")
 	h.want(`status: ended.*mode=auto`, "wait", args{"name": "shop/a", "timeout_seconds": 5})
 	h.want(`status: idle.*source=resume.*mode=auto`, "resume", args{"name": "shop/a"})
+}
+
+// Without a model or permission mode, a session opened over MCP gets those of the settings, auto
+// included.
+func TestStartUsesSettings(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.manager.Configure(session.Options{Claude: exe, Codex: exe, Presets: map[session.Kind]session.Preset{
+		session.Claude: {Model: "opus", PermissionMode: session.AutoMode},
+		session.Codex:  {Model: "gpt-x", PermissionMode: "acceptEdits"},
+	}})
+	cwd := folder(t, "shop")
+	h.want(`mode=auto using=opus\b`, "start", args{"name": "a", "cwd": cwd})
+	h.want(`mode=plan using=sonnet\b`, "start", args{"name": "b", "cwd": cwd, "model": "sonnet", "permission_mode": "plan"})
+	h.want(`mode=manual using=opus\b`, "start", args{"name": "c", "cwd": cwd, "permission_mode": "manual"})
+	h.want(`using=gpt-x sandbox=workspace-write`, "start", args{"agent": "codex", "name": "d", "cwd": cwd})
+	h.want(`using=m sandbox=read-only`, "start", args{"agent": "codex", "name": "e", "cwd": cwd, "model": "m", "permission_mode": "manual"})
+	// The settings may choose auto, but an agent may still not ask for it.
+	h.deny("start", args{"name": "f", "cwd": cwd, "permission_mode": session.AutoMode})
+}
+
+// The default mode passes no flag, also when resuming. An agent may not ask for it, but a session
+// opened over MCP gets it if the settings say so.
+func TestDefaultModeSendsNoFlag(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	cwd := folder(t, "shop")
+	h.deny("start", args{"name": "a", "cwd": cwd, "permission_mode": session.DefaultMode})
+	if _, err := h.client.Start(t.Context(), session.StartOptions{Name: "a", Cwd: cwd, PermissionMode: session.DefaultMode}); err == nil {
+		t.Fatal("the socket accepted the default mode")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.manager.Configure(session.Options{Claude: exe, Codex: exe, Presets: map[session.Kind]session.Preset{
+		session.Claude: {PermissionMode: session.DefaultMode},
+		session.Codex:  {PermissionMode: session.DefaultMode},
+	}})
+	h.want(`mode= using=`, "start", args{"name": "a", "cwd": cwd})
+	h.send(`status: working`, "shop/a", "exit")
+	h.want(`status: ended`, "wait", args{"name": "shop/a", "timeout_seconds": 5})
+	h.want(`status: idle.*source=resume.*mode= using=`, "resume", args{"name": "shop/a"})
+	h.want(`using= sandbox=(\s|$)`, "start", args{"agent": "codex", "name": "b", "cwd": cwd})
 }
 
 func TestInvalidStartLeavesNoProject(t *testing.T) {
