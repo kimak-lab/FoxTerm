@@ -38,7 +38,7 @@ func instance() string {
 
 // SocketPath returns the location of the socket, in a folder only its owner can open.
 func SocketPath() (string, error) {
-	base := os.Getenv("XDG_RUNTIME_DIR")
+	base := cmp.Or(os.Getenv("XDG_RUNTIME_DIR"), runtimeDir())
 	if base == "" {
 		cache, err := os.UserCacheDir()
 		if err != nil {

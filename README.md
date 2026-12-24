@@ -181,7 +181,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 
 | System | Socket and log | Project list and settings |
 |---|---|---|
-| Linux | `$XDG_RUNTIME_DIR/foxterm/` | `~/.config/foxterm/` |
+| Linux | `$XDG_RUNTIME_DIR/foxterm/`, or `/run/user/<uid>/foxterm/` if the variable is not set | `~/.config/foxterm/` |
 | Windows | `%LOCALAPPDATA%\foxterm\` | `%APPDATA%\foxterm\` |
 
 The project list is `projects.json`, and the settings are `settings.json`.
