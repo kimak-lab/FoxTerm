@@ -106,13 +106,22 @@ func (s *state) show(next Status) {
 			s.err = errNoCodexHooks
 		}
 	}
-	s.phase, s.asking, s.requests = next, false, nil
+	// A dialog was closed, or the turn is over. Otherwise this is the start of a turn, and the hook of its
+	// first request can arrive before the title does.
+	if s.asking || next == Idle {
+		s.requests = nil
+	}
+	s.phase, s.asking = next, false
 }
 
 func (s *state) applyCodex(e Event) {
 	s.events++
 	if e.Name == "PermissionRequest" {
-		// Codex may still approve it by itself. Only the title tells whether it asks the user.
+		// Codex may still approve it by itself. Only the title tells whether it asks the user. If it did
+		// not ask about the earlier ones, it has approved them.
+		if !s.asking {
+			s.requests = nil
+		}
 		s.requests = append(s.requests, strings.TrimSpace(e.Tool+" "+e.Detail))
 		return
 	}
@@ -121,7 +130,7 @@ func (s *state) applyCodex(e Event) {
 	}
 	switch e.Name {
 	case "UserPromptSubmit":
-		s.phase = Working
+		s.phase, s.requests = Working, nil
 		s.sessionID, s.conversation = e.SessionID, e.SessionID
 		s.lastMessage, s.err = "", ""
 	case "Stop":

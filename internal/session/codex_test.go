@@ -13,6 +13,7 @@ import (
 func TestCodexStatus(t *testing.T) {
 	submit := Event{Name: "UserPromptSubmit", SessionID: "a"}
 	request := Event{Name: "PermissionRequest", SessionID: "a", Tool: "Bash", Detail: "rm x"}
+	other := Event{Name: "PermissionRequest", SessionID: "a", Tool: "Bash", Detail: "rm y"}
 	stop := Event{Name: "Stop", SessionID: "a", Message: "done"}
 	const ready, working, asking = "Ready", "⠋ Working", "[ ! ] Action Required"
 
@@ -39,6 +40,20 @@ func TestCodexStatus(t *testing.T) {
 		"subagent":           {[]any{ready, submit, working, Event{Name: "Stop", Agent: "x", Message: "sub"}}, Working, nil, "", ""},
 		"no hooks":           {[]any{ready, working, ready}, Idle, nil, "", errNoCodexHooks},
 		"hooks approved":     {[]any{ready, working, ready, submit}, Working, nil, "", ""},
+		"two at once":        {[]any{ready, submit, working, request, asking, other}, Permission, []string{"Bash rm x", "Bash rm y"}, "", ""},
+
+		// The hooks and the title do not arrive the same way, so a hook can be first.
+		"hook before title":               {[]any{ready, submit, request, working, asking}, Permission, []string{"Bash rm x"}, "", ""},
+		"hook before title, answered":     {[]any{ready, submit, request, working, asking, working, asking}, Permission, nil, "", ""},
+		"hook before title, not asked":    {[]any{ready, submit, request, working, other, asking}, Permission, []string{"Bash rm y"}, "", ""},
+		"hook before title, turn is over": {[]any{ready, submit, request, working, stop, ready, working, asking}, Permission, nil, "done", ""},
+
+		// The last dialog has no hook, so it would show what is left of an earlier request.
+		"question after refusal":         {[]any{ready, submit, working, request, asking, ready, working, asking}, Permission, nil, "", ""},
+		"question in the next turn":      {[]any{ready, submit, working, request, asking, ready, submit, working, asking}, Permission, nil, "", ""},
+		"question after approved turn":   {[]any{ready, submit, working, request, stop, ready, working, asking}, Permission, nil, "done", ""},
+		"question after queued prompt":   {[]any{ready, submit, working, request, stop, submit, asking}, Permission, nil, "", ""},
+		"question after approved itself": {[]any{ready, submit, working, request, other, asking}, Permission, []string{"Bash rm y"}, "", ""},
 	} {
 		s := newState(spec{Kind: Codex})
 		for _, step := range c.steps {
