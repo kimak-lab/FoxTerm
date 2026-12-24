@@ -21,6 +21,10 @@ import (
 
 const title = "FoxTerm"
 
+// appID is the name of the window for the desktop. It must equal StartupWMClass in install.sh, so that
+// the window gets the icon of the app.
+const appID = "io.github.kimak-lab.foxterm"
+
 func runApp() error {
 	// During an update this process may be the helper that replaces the binary. It must get
 	// here before the single-instance lock, which the old version still holds.
@@ -81,7 +85,7 @@ func runApp() error {
 		},
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		OnShutdown: manager.Shutdown,
-		Linux:      application.LinuxOptions{ProgramName: "foxterm"},
+		Linux:      application.LinuxOptions{ApplicationID: appID},
 	})
 	if version != devVersion {
 		if err := updates.setup(app); err != nil {

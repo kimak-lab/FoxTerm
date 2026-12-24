@@ -3,7 +3,7 @@ version: '3'
 
 info:
   productName: "FoxTerm"
-  productIdentifier: "io.github.foxterm"
+  productIdentifier: "io.github.kimak-lab.foxterm"
   description: "Interactive Claude Code sessions"
 
 dev_mode:

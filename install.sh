@@ -34,7 +34,7 @@ add_to_menu() {
   local bin="$1" icon="$2" data="${XDG_DATA_HOME:-$HOME/.local/share}" command
   # Escaped as the desktop entry specification requires.
   command="$(printf '%s' "$bin" | sed -e 's/["`$\\]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')"
-  # The file must be named after ProgramName in app.go, so that the window gets this icon.
+  # StartupWMClass must equal appID in app.go, so that the window gets this icon.
   install -D -m 644 "$icon" "$data/icons/hicolor/scalable/apps/foxterm.svg" &&
     mkdir -p "$data/applications" &&
     cat >"$data/applications/foxterm.desktop" <<EOF &&
@@ -46,7 +46,7 @@ Exec="$command"
 Icon=foxterm
 Terminal=false
 Categories=Development;
-StartupWMClass=foxterm
+StartupWMClass=io.github.kimak-lab.foxterm
 EOF
     # Makes the desktop notice the new icon, even if it has an icon cache.
     touch "$data/icons/hicolor"
