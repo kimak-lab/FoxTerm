@@ -45,8 +45,11 @@ var (
 	// reports are what a terminal sends by itself: focus, mouse, and answers to queries.
 	reports = regexp.MustCompile(`\x1b\[[IO]|\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[\d+;\d+;\d+M|(?s:\x1b\[M...)|` +
 		`\x1b\[[?>=][\d;]*(?:c|u|n|R|\$y)|\x1b\[\d+;\d+R|\x1b\[0n|\x1b[\]P][^\x07\x1b]*(?:\x07|\x1b\\)`)
-	// dialogKeys are the keys that answer a dialog.
+	// dialogKeys are the keys for a dialog, and dialogKey is the first of them.
 	dialogKeys = regexp.MustCompile(`^(?:\x1b[\[O][A-DZ]|[ \t\r0-9yYnN])+$`)
+	dialogKey  = regexp.MustCompile(`^(?:\x1b[\[O][A-DZ]|[ \t\r0-9yYnN])`)
+	// answerKey answers a dialog. Shift+Tab allows all edits.
+	answerKey = regexp.MustCompile(`^(?:[\r0-9yYnN]|\x1b[\[O]Z)$`)
 )
 
 // typedKeys returns the input without what the terminal sends by itself.

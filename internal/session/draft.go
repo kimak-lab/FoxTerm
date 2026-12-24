@@ -3,10 +3,8 @@ package session
 import (
 	"crypto/rand"
 	"errors"
-	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -53,17 +51,6 @@ const (
 	Incomplete Unsent = "incomplete"
 )
 
-// hidden reports characters that do not show, or that change the order of the ones around them. The
-// user could not see what the text says.
-func hidden(r rune) bool {
-	switch {
-	case unicode.Is(unicode.Bidi_Control, r), r >= 0xe0000 && r <= 0xe0fff, r >= 0x2060 && r <= 0x2064,
-		r == 0x200b, r == 0xfeff, r == 0x2028, r == 0x2029:
-		return true
-	}
-	return false
-}
-
 // Draft is the text that was not sent yet.
 func (d *Delegated) Draft() string {
 	d.m.mu.Lock()
@@ -86,8 +73,10 @@ func (d *Delegated) Write(text string, replace bool) (string, error) {
 	switch {
 	case next == "/":
 		return "", errors.New("Type the whole command. The list of commands is not available from another computer.")
-	case !utf8.ValidString(next) || strings.ContainsFunc(next, hidden):
+	case !utf8.ValidString(next) || strings.ContainsAny(next, "\u2028\u2029") || DropHidden(next) != next:
 		return "", errors.New("The text contains characters that the user could not see.")
+	case strings.HasSuffix(next, `\`):
+		return "", errors.New("The text ends with a backslash, so Enter would only start a new line.")
 	case utf8.RuneCountInString(next) > MaxDraft:
 		return "", errors.New("The text would be longer than 20,000 characters. Nothing was added.")
 	}
@@ -196,7 +185,7 @@ func (m *Manager) deliver(s *session, text string) {
 		return true
 	}
 	typed := step(func() {
-		s.leftover, s.typedAfter = true, true // until the CLI takes it
+		s.leftover, s.typedAfter, s.backslash, s.backslashes = true, true, false, false // until the CLI takes it
 		s.input.push([]byte(text))
 	})
 	sent := false
@@ -237,9 +226,17 @@ func (s *session) noteLocked(data string) bool {
 	if !s.spec.Kind.IsAgent() || keys == "" {
 		return false
 	}
-	// Between turns, a dialog of a background agent may be open or not, so keys can go to the input.
-	if leavesText(keys, s.inDialogLocked() && s.state.phase != Idle) {
+	if s.leavesTextLocked(keys) {
 		s.leftover, s.typedAfter = true, true
+	}
+	if text := strings.TrimRight(keys, "\r"); text != "" {
+		s.backslashes = s.backslashes || strings.Contains(text, `\`)
+		text = strings.NewReplacer(pasteStart, "", pasteEnd, "").Replace(text)
+		s.backslash = strings.HasSuffix(text, `\`)
+		// After Backspace or a cursor key, it can be any that was typed.
+		if strings.ContainsFunc(text, func(r rune) bool { return r < 0x20 && r != '\n' && r != '\t' || r == 0x7f }) {
+			s.backslash = s.backslashes
+		}
 	}
 	if s.question == nil {
 		return false
@@ -249,10 +246,37 @@ func (s *session) noteLocked(data string) bool {
 	return true
 }
 
-// inDialogLocked reports whether a dialog of the CLI is open that takes the keys. While it starts, that
-// can be the one that asks to trust the folder.
+// inDialogLocked reports whether a dialog of the CLI is open that takes the keys. While it starts for the
+// first time, that can be the one that asks to trust the folder.
 func (s *session) inDialogLocked() bool {
-	return slices.Contains([]Status{Starting, Question, Permission}, s.state.status())
+	status := s.state.status()
+	return status == Question || status == Permission || status == Starting && !s.state.ready
+}
+
+// leavesTextLocked is leavesText for what is on the screen now. A dialog of Claude Code can count as
+// open for a while after it was answered. The keys after the answer are then not for the dialog.
+func (s *session) leavesTextLocked(keys string) bool {
+	// Between turns, a dialog of a background agent may be open or not, so keys can go to the input.
+	if !s.inDialogLocked() || s.state.phase == Idle {
+		return leavesText(keys, false)
+	}
+	if s.spec.Kind != Claude || s.state.status() != Permission || !dialogKeys.MatchString(keys) {
+		return leavesText(keys, true)
+	}
+	for keys != "" && s.state.unanswered > 0 {
+		key := dialogKey.FindString(keys)
+		keys = keys[len(key):]
+		switch {
+		case !answerKey.MatchString(key):
+			s.state.moved = true
+		case s.state.moved || !strings.Contains("\r1yYnN", key):
+			// Such as "Yes, and do not ask again", which can answer all of them.
+			s.state.unanswered, s.state.moved = 0, false
+		default:
+			s.state.unanswered--
+		}
+	}
+	return leavesText(keys, false)
 }
 
 // enterLocked notes that data, which noteLocked has seen, presses Enter.
@@ -260,6 +284,11 @@ func (s *session) enterLocked(data string) {
 	if s.inDialogLocked() {
 		return
 	}
+	if s.backslash {
+		s.backslash = false
+		return // Claude Code starts a new line, and the text stays
+	}
+	s.backslashes = false
 	s.entered = time.Now()
 	s.typedAfter = !strings.HasSuffix(data, "\r")
 }

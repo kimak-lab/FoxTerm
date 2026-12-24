@@ -102,17 +102,15 @@ func ComputerName(name string) string {
 // Clean removes characters from a text of another computer that do not show, or that change how the
 // text around them is read. A reader could miss them, and an agent would still follow them.
 func Clean(text string) string {
-	return strings.Map(func(r rune) rune {
+	return session.DropHidden(strings.Map(func(r rune) rune {
 		switch {
 		case r == '\u2028' || r == '\u2029':
 			return '\n'
-		case r == '\n' || r == '\t' || r == '\u200c' || r == '\u200d': // the last two join letters and emoji
-			return r
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r >= 0xe0000 && r <= 0xe0fff:
+		case r != '\n' && r != '\t' && unicode.IsControl(r):
 			return -1
 		}
 		return r
-	}, strings.ToValidUTF8(text, ""))
+	}, strings.ToValidUTF8(text, "")))
 }
 
 // End returns the last characters of a text, and whether others were left out.

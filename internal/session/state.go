@@ -56,6 +56,12 @@ type state struct {
 	// user, and a number that changes whenever a dialog may have opened.
 	resting bool
 	asked   int
+	// unanswered is how many dialogs of Claude Code opened since there was none, less the keys that answer
+	// one. moved means that another answer than the first may be selected.
+	unanswered int
+	moved      bool
+	// ready means that the CLI has waited for a prompt before.
+	ready bool
 	// asking and requests are only used for Codex: whether a dialog is open, and the permissions
 	// requested since the last one was closed. requested is when the last of them arrived.
 	asking      bool
@@ -85,6 +91,7 @@ const (
 
 func (s *state) endTurn(phase Status) {
 	s.phase = phase
+	s.ready = s.ready || phase == Idle
 	s.notice = ""
 	// Permissions of background subagents stay open even after the main turn ends.
 	s.pending = slices.DeleteFunc(s.pending, func(p pending) bool { return p.agent == "" })
@@ -117,6 +124,7 @@ func (s *state) apply(e Event) {
 		s.conversation = s.sessionID
 		s.lastMessage, s.err = "", ""
 	case "PermissionRequest":
+		s.openedDialog()
 		s.pending = append(s.pending, pending{tool: e.Tool, key: e.Key, detail: e.Detail, agent: e.Agent})
 		s.asked++
 	case "PostToolUse", "PostToolUseFailure":
@@ -143,6 +151,7 @@ func (s *state) apply(e Event) {
 		switch e.Notification {
 		case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog":
 			if len(s.open()) == 0 {
+				s.openedDialog()
 				s.noticeAnswered = false
 				s.asked++
 				s.notice = e.Message
@@ -165,6 +174,14 @@ func (s *state) apply(e Event) {
 		s.endTurn(Ended)
 		s.pending = nil
 	}
+}
+
+// openedDialog is called just before a dialog is added.
+func (s *state) openedDialog() {
+	if status := s.status(); status != Permission && status != Question {
+		s.unanswered, s.moved = 0, false
+	}
+	s.unanswered++
 }
 
 // open lists the permissions and questions that are not answered yet.

@@ -37,6 +37,9 @@ func TestClean(t *testing.T) {
 		"\u202eabc\u2066\u200b\ufeff": "abc",
 		"a\U000e0041\U000e007fb":      "ab",
 		"a\u2028b\xffc":               "a\nbc",
+		"a\u200db\u200cc\ufe0fd":      "abcd",
+		"a\u034f\u115f\u3164\ufe00b":  "ab",
+		"می\u200cخواهم ❤️\u200d🔥":     "می\u200cخواهم ❤️\u200d🔥",
 	} {
 		if got := Clean(text); got != want {
 			t.Errorf("%q: %q, not %q", text, got, want)

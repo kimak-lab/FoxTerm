@@ -184,6 +184,8 @@ type session struct {
 	term  *terminal
 	input *queue
 	exit  chan struct{}
+	// hangup is only sent once: a program can save its state when it gets one.
+	hangup sync.Once
 	// sending serializes MCP input, so that two texts do not get mixed up.
 	sending sync.Mutex
 	// resizing keeps the sizes of the emulator and the program the same.
@@ -210,6 +212,9 @@ type session struct {
 	// there was more input since then.
 	entered    time.Time
 	typedAfter bool
+	// backslash means that the last thing typed is one, so that Enter makes a new line.
+	// backslashes means that there was one since the CLI was last given a prompt.
+	backslash, backslashes bool
 	// While a draft is delivered, held collects what the user types.
 	delivering bool
 	held       []byte
@@ -684,6 +689,18 @@ func (m *Manager) run(s *session) {
 	}()
 }
 
+// hangUp tells the terminal's process to stop.
+func (s *session) hangUp() {
+	if s.pty == nil {
+		return
+	}
+	select {
+	case <-s.exit:
+	default:
+		s.hangup.Do(s.pty.Hangup)
+	}
+}
+
 // terminate stops the terminal's process and waits for it to exit.
 func (s *session) terminate() {
 	if s.pty == nil {
@@ -694,7 +711,7 @@ func (s *session) terminate() {
 		return
 	default:
 	}
-	s.pty.Hangup()
+	s.hangUp()
 	select {
 	case <-s.exit:
 	case <-time.After(killTimeout):
@@ -759,6 +776,7 @@ func (m *Manager) title(s *session, next Status) {
 	same := next == "" || next == s.shown
 	if !same {
 		s.shown = next
+		s.state.ready = s.state.ready || next == Idle // also if this only lasts for a moment
 	}
 	settle := next == Idle && s.state.phase == Starting
 	m.mu.Unlock()

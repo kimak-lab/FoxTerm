@@ -2,6 +2,9 @@ package session
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -532,5 +535,220 @@ func TestTitlesAndDrafts(t *testing.T) {
 	d.write(t, "x")
 	if !d.ask(t).Question.Leftover {
 		t.Error("a key that may be in the input was forgotten")
+	}
+}
+
+// leftover asks about a draft, and reports whether the window warns about other text.
+func (d *Delegated) leftover(t *testing.T) bool {
+	t.Helper()
+	d.write(t, "draft")
+	return d.ask(t).Question.Leftover
+}
+
+func TestTextThatDoesNotShow(t *testing.T) {
+	_, d := newDelegated(t)
+	for _, r := range []rune{0xad, 0x34f, 0x115f, 0x1160, 0x180e, 0x200c, 0x200d, 0x206a, 0x206f, 0x3164, 0xfe00, 0xfe0e, 0xfe0f, 0xffa0, 0xfff9, 0x1d173, 0x1bca0, 0xe0100} {
+		for _, text := range []string{"fix" + string(r) + " it", "fix " + string(r) + "it", "👩" + string([]rune{r, r}) + "💻", "می" + string([]rune{r, r}) + "خواهم", "─" + string(r) + "─", "👩" + string(r) + " x"} {
+			if r == 0xfe0e || r == 0xfe0f {
+				text = strings.ReplaceAll(text, "👩"+string(r)+" x", "a"+string(r))
+			}
+			if _, err := d.Write(text, true); err == nil {
+				t.Errorf("%+q was accepted", text)
+			}
+		}
+	}
+	// What languages and emoji need is there.
+	for _, text := range []string{"👩‍💻 ❤️‍🔥 👍🏽 🏳️‍🌈 👩‍⚕️ 1️⃣ ℹ️ ☎︎ ↔️ 〰️ ©️", "می‌خواهم کتابِ‌من", "क्‍ष र्‌क", "ᠰᠠᠢᠨ\u180b", "── … • →", "é ñ 工作 한국어", "a\tb\nc"} {
+		if _, err := d.Write(text, true); err != nil || d.Draft() != text {
+			t.Errorf("%+q: %v", text, err)
+		}
+	}
+}
+
+// Claude Code takes Enter after a backslash for a new line, so the text would stay in the terminal.
+func TestDraftEndsWithBackslash(t *testing.T) {
+	_, d := newDelegated(t)
+	if _, err := d.Write("text \\ ", false); err == nil || d.Draft() != "" {
+		t.Error("accepted")
+	}
+	d.write(t, `C:\work`)
+}
+
+// Codex can show again that it starts, with its prompt on the screen.
+func TestKeysWhileCodexStartsServers(t *testing.T) {
+	m, d := newDelegated(t)
+	d.s.spec.Kind, d.s.state = Codex, state{phase: Starting}
+	idle := func() {
+		t.Helper()
+		m.title(d.s, Idle)
+		for deadline := time.Now().Add(5 * time.Second); d.Info().Status != Idle; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal(d.Info().Status)
+			}
+		}
+	}
+	input := func(keys string) {
+		t.Helper()
+		if err := m.Input("a", keys, ""); err != nil || d.Info().Status != Starting {
+			t.Fatal(err, d.Info().Status)
+		}
+	}
+	input("1\x1b[A\r") // can only be the dialog about the folder
+	idle()
+	if d.leftover(t) {
+		t.Error("the answer of the first dialog counts as text")
+	}
+	for name, start := range map[string]func(){
+		"again": func() { m.title(d.s, Starting) },
+		"for the first time": func() { // Codex shows Ready for a moment before it starts them
+			d.s.state, d.s.shown = state{phase: Starting}, Starting
+			m.title(d.s, Idle)
+			m.title(d.s, Starting)
+		},
+	} {
+		m.Withdraw(func(Info) bool { return true })
+		m.mu.Lock()
+		d.s.leftover = false
+		m.mu.Unlock()
+		start()
+		input("\x1b[A") // brings an earlier prompt back
+		idle()
+		if !d.leftover(t) {
+			t.Errorf("%s: %q was typed at the prompt, but the window does not say so", name, d.typed())
+		}
+	}
+}
+
+// Without the marks in the title, a dialog counts as open until the tool is done.
+func TestKeysAfterTheAnswer(t *testing.T) {
+	const up, down = "\x1b[A", "\x1b[B"
+	for name, c := range map[string]struct {
+		dialogs int
+		tool    string
+		keys    []string
+		want    bool
+	}{
+		"a number":              {1, "Bash", []string{"1"}, false},
+		"a number and Enter":    {1, "Bash", []string{"1", "\r"}, false},
+		"arrows and Enter":      {1, "Bash", []string{down, down, up, "\r"}, false},
+		"at once":               {1, "Bash", []string{down + "\r"}, false},
+		"two dialogs":           {2, "Bash", []string{"1", "\r"}, false},
+		"2 can close both":      {2, "Bash", []string{"2", up}, true},
+		"Down can close both":   {2, "Bash", []string{down, "\r", up}, true},
+		"Shift+Tab answers":     {1, "Edit", []string{"\x1b[Z", up}, true},
+		"several questions":     {1, toolQuestion, []string{down, "\r", down, "\r", "\t", "1"}, false},
+		"Up after it":           {1, "Bash", []string{"1", up}, true},
+		"Up after it, at once":  {1, "Bash", []string{"1" + up}, true},
+		"Up after Enter":        {1, "Bash", []string{down, "\r", up}, true},
+		"Up after both dialogs": {2, "Bash", []string{"1", "1", up}, true},
+	} {
+		m, d := newDelegated(t)
+		hook := func(event, tool string) { _ = m.Hook("a", Event{Name: event, Tool: tool, Key: "k"}) }
+		hook("UserPromptSubmit", "")
+		// An earlier dialog that was closed without a key changes nothing.
+		hook("PermissionRequest", "Bash")
+		hook("PostToolUse", "Bash")
+		for range c.dialogs {
+			hook("PermissionRequest", c.tool)
+		}
+		for _, keys := range c.keys {
+			if err := m.Input("a", keys, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		hook("PostToolBatch", "")
+		hook("Stop", "")
+		if got := d.leftover(t); got != c.want {
+			t.Errorf("%s: the window warns: %v", name, got)
+		}
+	}
+}
+
+func TestEnterThatMakesALine(t *testing.T) {
+	for name, keys := range map[string][]string{
+		"one by one": {"rest ", "\\", "\r"}, "at once": {"rest \\\r"}, "after Backspace": {"rest \\x", "\x7f", "\r"}, "after Left": {"rest \\", "xy", "\x1b[D\x1b[D", "\r"}, "pasted": {pasteStart + "rest \\" + pasteEnd, "\r"},
+	} {
+		m, d := newDelegated(t)
+		input := func(keys string) {
+			t.Helper()
+			if err := m.Input("a", keys, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, k := range keys {
+			input(k)
+		}
+		_ = m.Hook("a", Event{Name: "UserPromptSubmit"}) // of a prompt that the CLI starts by itself
+		_ = m.Hook("a", Event{Name: "Stop"})
+		if !d.leftover(t) {
+			t.Errorf("%s: the text is still in the input, but the window does not say so", name)
+		}
+		m.Withdraw(func(Info) bool { return true })
+		input("\r") // now it is sent
+		_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+		_ = m.Hook("a", Event{Name: "Stop"})
+		if d.leftover(t) {
+			t.Errorf("%s: the text was sent, but the window still warns", name)
+		}
+	}
+}
+
+// Only the last character before Enter counts, and only since the last prompt.
+func TestBackslashInsideOfText(t *testing.T) {
+	m, d := newDelegated(t)
+	for _, keys := range []string{`C:\work`, "\r", "ab\x7f\r"} {
+		if err := m.Input("a", keys, ""); err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(keys, "\r") {
+			_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+			_ = m.Hook("a", Event{Name: "Stop"})
+			if d.leftover(t) {
+				t.Errorf("%q: the text was sent, but the window still warns", keys)
+			}
+			m.Withdraw(func(Info) bool { return true })
+		}
+	}
+}
+
+// A CLI can save the conversation when it gets a hangup. A second one could end it before it is done.
+func TestOneHangup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("there are no signals")
+	}
+	dir := t.TempDir()
+	out, bin := filepath.Join(dir, "out"), filepath.Join(dir, "claude")
+	script := "#!/bin/bash\ntrap 'printf H >> " + out + "; end=1' HUP\nprintf R > " + out + "\n" +
+		"for i in {1..200}; do sleep 0.05; [ -n \"$end\" ] && sleep 0.3 && break; done\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(Config{Options: Options{Claude: bin}, Hook: []string{"true"}, Env: os.Environ()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(m.Shutdown)
+	p, err := m.CreateProject("shop", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() string { b, _ := os.ReadFile(out); return string(b) }
+	if _, err := m.StartDelegated(Origin{Device: "id"}, StartOptions{ProjectID: p.ID, Name: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := m.DelegatedAt("id", "shop/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); read() != "R"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("not started")
+		}
+	}
+	d.HangUp()
+	time.Sleep(100 * time.Millisecond) // two signals at once can arrive as one
+	d.Stop()
+	if got := read(); got != "RH" {
+		t.Errorf("got %q", got)
 	}
 }

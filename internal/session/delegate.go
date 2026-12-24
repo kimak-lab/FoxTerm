@@ -101,5 +101,8 @@ func (d *Delegated) Wait(ctx context.Context, until WaitFor, timeout time.Durati
 // Screen reads the screen as plain text.
 func (d *Delegated) Screen(history int) string { return d.s.text(history) }
 
+// HangUp starts to close the session, and returns right away. Stop has to follow.
+func (d *Delegated) HangUp() { d.s.hangUp() }
+
 // Stop closes the session. Its conversation can still be continued on this computer.
 func (d *Delegated) Stop() Info { return d.m.remove(d.s) }
