@@ -3,6 +3,7 @@ package session
 import (
 	"slices"
 	"strings"
+	"time"
 )
 
 // Status of a session is derived from hook events and the terminal title. It is not guessed from
@@ -56,9 +57,10 @@ type state struct {
 	resting bool
 	asked   int
 	// asking and requests are only used for Codex: whether a dialog is open, and the permissions
-	// requested since the last one was closed.
+	// requested since the last one was closed. requested is when the last of them arrived.
 	asking      bool
 	requests    []string
+	requested   time.Time
 	sessionID   string
 	lastMessage string
 	err         string

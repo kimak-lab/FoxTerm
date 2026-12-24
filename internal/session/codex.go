@@ -6,12 +6,17 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Codex runs its SessionStart hook only when the first turn starts, and has no hook for every
 // kind of dialog. So the status comes from the terminal title, which is set to show only the run
 // state and never contains text from the model. The hooks supply what the title cannot: the
 // conversation ID, the last answer, and what a permission is for.
+
+// codexTogether is the most time between the requests of tools that Codex called together. Between those
+// of two steps, the model has to answer.
+const codexTogether = 500 * time.Millisecond
 
 // codexHookEvents are the Codex hooks installed in every session.
 var codexHookEvents = []string{"UserPromptSubmit", "PermissionRequest", "Stop"}
@@ -118,10 +123,12 @@ func (s *state) applyCodex(e Event) {
 	s.events++
 	if e.Name == "PermissionRequest" {
 		// Codex may still approve it by itself. Only the title tells whether it asks the user. If it did
-		// not ask about the earlier ones, it has approved them.
-		if !s.asking {
+		// not ask about the earlier ones, it has approved them, except those of tools that it called
+		// together with this one: it asks about them one by one, and the title comes after all of them.
+		if !s.asking && time.Since(s.requested) > codexTogether {
 			s.requests = nil
 		}
+		s.requested = time.Now()
 		s.requests = append(s.requests, strings.TrimSpace(e.Tool+" "+e.Detail))
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCodexStatus(t *testing.T) {
@@ -16,9 +17,10 @@ func TestCodexStatus(t *testing.T) {
 	other := Event{Name: "PermissionRequest", SessionID: "a", Tool: "Bash", Detail: "rm y"}
 	stop := Event{Name: "Stop", SessionID: "a", Message: "done"}
 	const ready, working, asking = "Ready", "⠋ Working", "[ ! ] Action Required"
+	const later = 2 * codexTogether
 
 	for name, c := range map[string]struct {
-		steps   []any // titles and events
+		steps   []any // titles, events, and the time between them
 		want    Status
 		waiting []string
 		message string
@@ -45,7 +47,7 @@ func TestCodexStatus(t *testing.T) {
 		// The hooks and the title do not arrive the same way, so a hook can be first.
 		"hook before title":               {[]any{ready, submit, request, working, asking}, Permission, []string{"Bash rm x"}, "", ""},
 		"hook before title, answered":     {[]any{ready, submit, request, working, asking, working, asking}, Permission, nil, "", ""},
-		"hook before title, not asked":    {[]any{ready, submit, request, working, other, asking}, Permission, []string{"Bash rm y"}, "", ""},
+		"hook before title, not asked":    {[]any{ready, submit, request, working, later, other, asking}, Permission, []string{"Bash rm y"}, "", ""},
 		"hook before title, turn is over": {[]any{ready, submit, request, working, stop, ready, working, asking}, Permission, nil, "done", ""},
 
 		// The last dialog has no hook, so it would show what is left of an earlier request.
@@ -53,13 +55,20 @@ func TestCodexStatus(t *testing.T) {
 		"question in the next turn":      {[]any{ready, submit, working, request, asking, ready, submit, working, asking}, Permission, nil, "", ""},
 		"question after approved turn":   {[]any{ready, submit, working, request, stop, ready, working, asking}, Permission, nil, "done", ""},
 		"question after queued prompt":   {[]any{ready, submit, working, request, stop, submit, asking}, Permission, nil, "", ""},
-		"question after approved itself": {[]any{ready, submit, working, request, other, asking}, Permission, []string{"Bash rm y"}, "", ""},
+		"question after approved itself": {[]any{ready, submit, working, request, later, other, asking}, Permission, []string{"Bash rm y"}, "", ""},
+
+		// Codex asks about tools that it called together one by one, starting with the first.
+		"together":                     {[]any{ready, submit, working, request, other, asking}, Permission, []string{"Bash rm x", "Bash rm y"}, "", ""},
+		"together, hooks before title": {[]any{ready, submit, request, other, working, asking}, Permission, []string{"Bash rm x", "Bash rm y"}, "", ""},
+		"together, answered":           {[]any{ready, submit, working, request, other, asking, working}, Working, nil, "", ""},
 	} {
 		s := newState(spec{Kind: Codex})
 		for _, step := range c.steps {
 			switch step := step.(type) {
 			case Event:
 				s.applyCodex(step)
+			case time.Duration:
+				s.requested = s.requested.Add(-step)
 			case string:
 				if next := codexTitle(step); next != "" {
 					s.show(next)
