@@ -1,0 +1,214 @@
+<script lang="ts">
+	import LaptopIcon from '@lucide/svelte/icons/laptop';
+	import { Browser, Events } from '@wailsio/runtime';
+	import { RemoteAccessService } from '../../../bindings/foxterm';
+	import type { Event } from '../../../bindings/foxterm/internal/remote/access';
+	import type { DeviceInfo, SwitchState } from '../../../bindings/foxterm/internal/remote/host';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { errorText } from '#lib/projects.svelte.ts';
+	import { settings } from '#lib/settings.svelte.ts';
+	import Confirm, { type Question } from './confirm.svelte';
+
+	const GUIDE = 'https://github.com/kimak-lab/FoxTerm/blob/main/docs/remote-access.md';
+
+	let access = $state.raw<SwitchState>();
+	let error = $state('');
+	let busy = $state(false);
+	let question = $state.raw<Question>();
+	let events = $state.raw<Event[]>();
+
+	const devices = $derived(access?.devices ?? []);
+	const request = $derived(access?.enrolment?.request);
+	const requestId = $derived(request?.id);
+	const suggested = $derived(request?.name ?? '');
+	// The device suggests a name, and the user can change it. Another request starts over.
+	let name = $derived.by(() => (requestId ? suggested : ''));
+
+	// Another request can take the place of the one that the user is about to approve. Then the click
+	// must not count.
+	const LOOK_FIRST = 1000;
+	let looked = $state(false);
+	$effect(() => {
+		if (!requestId) return;
+		looked = false;
+		const timer = setTimeout(() => (looked = true), LOOK_FIRST);
+		return () => clearTimeout(timer);
+	});
+
+	const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+	const date = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+	let latest = 0;
+	async function refresh() {
+		const turn = ++latest;
+		try {
+			const next = await RemoteAccessService.State();
+			if (turn === latest) access = next;
+		} catch (e) {
+			error = errorText(e);
+		}
+	}
+
+	$effect(() => {
+		void refresh();
+		return Events.On('remote-access', refresh);
+	});
+
+	async function attempt(action: () => Promise<unknown>) {
+		busy = true;
+		error = '';
+		try {
+			await action();
+		} catch (e) {
+			error = errorText(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	const turn = (remoteAccess: boolean) => attempt(() => settings.save(() => ({ remoteAccess })));
+
+	const loadEvents = () => attempt(async () => (events = (await RemoteAccessService.Log()) ?? []));
+
+	function connection(d: DeviceInfo) {
+		const list = access?.connections?.filter((c) => c.deviceId === d.id) ?? [];
+		if (!list.length) return `Approved on ${date(d.added)}`;
+		return `Connected from ${[...new Set(list.map((c) => c.address))].join(', ')} since ${time(list[0].since)}`;
+	}
+
+	function askRemove(d: DeviceInfo) {
+		question = {
+			title: `Remove ${d.name}?`,
+			description:
+				'It is disconnected right away and cannot connect again. What it has already seen or copied cannot be taken back, and its ssh key still works until you remove that from this computer.',
+			action: 'Remove device',
+			run: () => RemoteAccessService.RemoveDevice(d.id)
+		};
+	}
+
+	function askReplaceKey() {
+		question = {
+			title: 'Replace the key of this computer?',
+			description:
+				'All devices are disconnected and removed. Each of them has to remove this computer and add it again. Do this if someone else may have copied the files of FoxTerm.',
+			action: 'Replace key',
+			run: () => RemoteAccessService.ReplaceKey()
+		};
+	}
+</script>
+
+{#if error}<p class="text-destructive bg-destructive/10 rounded-lg px-3 py-2 text-sm wrap-anywhere" role="alert">{error}</p>{/if}
+
+<Field.Set>
+	<Field.Legend>This computer</Field.Legend>
+	<Field.Group>
+		<Field.Field orientation="horizontal">
+			<Field.Content>
+				<Field.Label for="remote-access">Let your other computers connect</Field.Label>
+				<Field.Description>
+					Over ssh, from your local network or a VPN. A computer that you approve can do everything that you can do here: type, answer
+					permission dialogs, and open shells. While this is on, closing the window only hides it.
+					<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>How to set it up</button>
+				</Field.Description>
+			</Field.Content>
+			<Switch id="remote-access" disabled={busy} bind:checked={() => settings.current.remoteAccess, turn} />
+		</Field.Field>
+	</Field.Group>
+</Field.Set>
+
+{#if access?.on || devices.length}
+	<Field.Set>
+		<Field.Legend>Devices</Field.Legend>
+		<div class="grid gap-3">
+			{#each devices as d (d.id)}
+				<div class="flex items-center gap-3 rounded-lg border px-3 py-2">
+					<LaptopIcon class="text-muted-foreground size-4 shrink-0" />
+					<div class="min-w-0 flex-1 text-sm">
+						<p class="truncate font-medium">{d.name}</p>
+						<p class="text-muted-foreground wrap-anywhere">{connection(d)}</p>
+					</div>
+					<Button variant="outline" size="sm" aria-label="Remove {d.name}" onclick={() => askRemove(d)}>Remove…</Button>
+				</div>
+			{:else}
+				<p class="text-muted-foreground text-sm">No device can connect yet.</p>
+			{/each}
+
+			{#if request}
+				<form
+					class="grid gap-4 rounded-lg border border-amber-500/70 px-4 py-3"
+					onsubmit={(e) => {
+						e.preventDefault();
+						void attempt(() => RemoteAccessService.Approve(request.id, name));
+					}}
+				>
+					<div role="status" class="grid gap-1 text-sm">
+						<p>A device at {request.address} wants to connect. Approve it only if it shows this code:</p>
+						<p class="font-mono text-2xl tracking-widest select-text">{request.code}</p>
+					</div>
+					<Field.Field>
+						<Field.Label for="device-name">Name</Field.Label>
+						<Input id="device-name" bind:value={name} required maxlength={64} spellcheck="false" autocomplete="off" />
+					</Field.Field>
+					<div class="flex justify-end gap-2">
+						<Button variant="outline" disabled={busy} onclick={() => attempt(() => RemoteAccessService.Refuse(request.id))}>Refuse</Button>
+						<Button type="submit" disabled={busy || !looked}>The codes are the same, approve</Button>
+					</div>
+				</form>
+			{:else if access?.enrolment}
+				<div class="flex items-center gap-3 rounded-lg border border-dashed px-3 py-2 text-sm" role="status">
+					<p class="min-w-0 flex-1">
+						On the other computer, choose <strong class="font-medium">Add computer</strong> below the list of projects. This waits until {time(access.enrolment.until)}.
+					</p>
+					<Button variant="outline" size="sm" onclick={() => attempt(() => RemoteAccessService.CancelAddDevice())}>Cancel</Button>
+				</div>
+			{:else if access?.on}
+				<Button variant="outline" class="justify-self-start" disabled={busy} onclick={() => attempt(() => RemoteAccessService.AddDevice())}>Add a device</Button>
+			{/if}
+		</div>
+	</Field.Set>
+
+	<Field.Set>
+		<Field.Legend>Security</Field.Legend>
+		<div class="grid gap-4">
+			<div class="flex items-center gap-3">
+				<div class="min-w-0 flex-1 text-sm">
+					<p>Key of this computer</p>
+					<p class="text-muted-foreground">Devices recognize this computer by it.</p>
+				</div>
+				<Button variant="outline" size="sm" onclick={askReplaceKey}>Replace…</Button>
+			</div>
+			<Collapsible.Root onOpenChange={(open) => open && loadEvents()}>
+				<div class="flex items-center gap-3">
+					<div class="min-w-0 flex-1 text-sm">
+						<p>Log</p>
+						<p class="text-muted-foreground">Who connected, what was opened, and what was refused. Never what was typed or shown.</p>
+					</div>
+					<Collapsible.Trigger>
+						{#snippet child({ props })}<Button {...props} variant="outline" size="sm">Show</Button>{/snippet}
+					</Collapsible.Trigger>
+				</div>
+				<Collapsible.Content class="pt-3">
+					<ul class="max-h-80 divide-y overflow-y-auto rounded-lg border text-xs">
+						{#each events ?? [] as e, i (i)}
+							<li class="px-3 py-1.5 wrap-anywhere">
+								<span class="text-muted-foreground">{date(e.time)}</span>
+								{e.event}: {e.result}
+								<span class="text-muted-foreground">
+									{[e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project].filter(Boolean).join(' · ')}
+								</span>
+							</li>
+						{:else}
+							<li class="text-muted-foreground px-3 py-1.5">Nothing yet</li>
+						{/each}
+					</ul>
+				</Collapsible.Content>
+			</Collapsible.Root>
+		</div>
+	</Field.Set>
+{/if}
+
+{#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

@@ -2,6 +2,7 @@
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
+	import LaptopIcon from '@lucide/svelte/icons/laptop';
 	import PlugIcon from '@lucide/svelte/icons/plug';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
@@ -20,6 +21,7 @@
 	import { fontFamily } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import Picker from './picker.svelte';
+	import RemoteSettings from './remote-settings.svelte';
 	import SettingsInput from './settings-input.svelte';
 
 	let { onupdate }: { onupdate: () => void } = $props();
@@ -28,7 +30,8 @@
 		{ value: 'general', label: 'General', icon: SettingsIcon },
 		{ value: 'terminal', label: 'Terminal', icon: TerminalIcon },
 		{ value: 'clis', label: 'AI CLIs', icon: BotIcon },
-		{ value: 'mcp', label: 'MCP', icon: PlugIcon }
+		{ value: 'mcp', label: 'MCP', icon: PlugIcon },
+		{ value: 'remote', label: 'Remote access', icon: LaptopIcon }
 	];
 	const themes = [
 		{ value: Theme.Dark, label: 'Dark', icon: MoonIcon },
@@ -306,6 +309,8 @@
 					</Field.Group>
 				</Field.Set>
 			</Tabs.Content>
+
+			<Tabs.Content value="remote" class="grid gap-10"><RemoteSettings /></Tabs.Content>
 		</div>
 	</Tabs.Root>
 </div>

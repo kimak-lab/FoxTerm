@@ -15,6 +15,8 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"foxterm/internal/control"
+	"foxterm/internal/remote/api"
+	"foxterm/internal/remote/host"
 	"foxterm/internal/session"
 )
 
@@ -53,8 +55,14 @@ func runApp() error {
 		return err
 	}
 
+	_, remoteSocket, err := control.FindSockets()
+	if err != nil {
+		return err
+	}
+
 	var app *application.App
-	changed := make(chan struct{}, 1)
+	var remote *host.Switch
+	changed, remoteChanged := make(chan struct{}, 1), make(chan struct{}, 1)
 	manager, err := session.NewManager(session.Config{
 		Options: sessionOptions(prefs.Get()),
 		Hook:    []string{exe, "hook"},
@@ -63,15 +71,18 @@ func runApp() error {
 		Env:   os.Environ(),
 		Store: store,
 		OnChange: func() {
-			select {
-			case changed <- struct{}{}:
-			default:
-			}
+			notify(changed)
+			remote.Changed()
 		},
 	})
 	if err != nil {
 		return err
 	}
+	remote = host.NewSwitch(host.SwitchConfig{
+		Folder: filepath.Join(filepath.Dir(store), "remote"), Socket: remoteSocket, Manager: manager, App: version,
+		Defaults: func() api.Defaults { return remoteDefaults(prefs.get()) },
+		OnChange: func() { notify(remoteChanged) },
+	})
 
 	terminals := session.NewWindow(manager, func(o session.Output) { app.Event.Emit("output", o) })
 	updates := &UpdateService{enabled: func() bool { return prefs.get().CheckUpdates }}
@@ -83,11 +94,15 @@ func runApp() error {
 			application.NewService(&SessionService{manager: manager, window: terminals}),
 			application.NewService(prefs),
 			application.NewService(updates),
+			application.NewService(&RemoteAccessService{host: remote}),
 		},
-		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
-		OnShutdown: manager.Shutdown,
-		Linux:      application.LinuxOptions{ApplicationID: appID},
-		Windows:    application.WindowsOptions{WebviewUserDataPath: filepath.Join(filepath.Dir(store), "webview")},
+		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
+		OnShutdown: func() {
+			remote.Close()
+			manager.Shutdown()
+		},
+		Linux:   application.LinuxOptions{ApplicationID: appID},
+		Windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(filepath.Dir(store), "webview")},
 	})
 	setMenu(app)
 	if version != devVersion {
@@ -107,15 +122,16 @@ func runApp() error {
 		BackgroundColour: windowColour(prefs.Get().Dark),
 		URL:              "/",
 	})
-	prefs.app, prefs.window, prefs.manager = app, window, manager
+	prefs.app, prefs.window, prefs.manager, prefs.remote = app, window, manager, remote.Set
 	prefs.follow()
 	disableKeyMenu(window)
 	show := func() { window.Show().Focus() }
 
-	// Closing the window does not kill terminals that are still running. On macOS, an app always
-	// keeps running without a window, until the user quits it.
+	// Closing the window does not kill terminals that are still running, and does not lock out the
+	// computers that may connect. On macOS, an app always keeps running without a window, until the
+	// user quits it.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if manager.Busy() || runtime.GOOS == "darwin" {
+		if manager.Busy() || prefs.get().RemoteAccess || runtime.GOOS == "darwin" {
 			window.Hide()
 			e.Cancel()
 		}
@@ -138,13 +154,32 @@ func runApp() error {
 				}
 			}
 		}()
+		go func() {
+			for range remoteChanged {
+				app.Event.Emit("remote-access")
+			}
+		}()
 	})
+	if prefs.get().RemoteAccess {
+		// The app also works without it, and the settings page shows the error.
+		if err := remote.Set(true); err != nil {
+			log.Printf("cannot turn on remote access: %v", err)
+		}
+	}
 	go func() {
 		if err := control.Serve(listener, manager, show); !errors.Is(err, net.ErrClosed) {
 			log.Print(err)
 		}
 	}()
 	return app.Run()
+}
+
+// notify tells a goroutine that there is something new, unless it was told already.
+func notify(c chan<- struct{}) {
+	select {
+	case c <- struct{}{}:
+	default:
+	}
 }
 
 func windowTitle(list []session.Info) string {

@@ -30,6 +30,8 @@ type SettingsService struct {
 	app     *application.App
 	window  *application.WebviewWindow
 	manager *session.Manager
+	// remote turns remote access on or off.
+	remote func(on bool) error
 
 	// saving keeps two changes from being applied in a different order than they are saved.
 	saving sync.Mutex
@@ -83,7 +85,13 @@ func (s *SettingsService) Save(next settings.Settings) (SettingsState, error) {
 	if err := next.Check(s.get()); err != nil {
 		return SettingsState{}, err
 	}
+	if err := s.remote(next.RemoteAccess); err != nil {
+		return SettingsState{}, err
+	}
 	if err := next.Save(s.path); err != nil {
+		if !s.get().RemoteAccess {
+			_ = s.remote(false)
+		}
 		return SettingsState{}, err
 	}
 	s.mu.Lock()

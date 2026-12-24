@@ -51,6 +51,9 @@ type Settings struct {
 	ConfirmSend bool `json:"confirmSend"`
 	// CheckUpdates lets the app look for updates by itself.
 	CheckUpdates bool `json:"checkUpdates"`
+	// RemoteAccess lets other computers of the user connect to this one. Each of them also needs an
+	// approval in the app window.
+	RemoteAccess bool `json:"remoteAccess"`
 }
 
 // Agent is what a new terminal or MCP session of an AI CLI starts with.
