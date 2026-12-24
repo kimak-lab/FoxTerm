@@ -1,0 +1,197 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"foxterm/internal/remote/api"
+	"foxterm/internal/remote/wire"
+)
+
+const (
+	pingEvery = 5 * time.Second
+	// pongTimeout is how long an answer to a ping may take. Then the network is taken for gone.
+	pongTimeout = 10 * time.Second
+	callTimeout = 30 * time.Second
+	// ackEvery must be much less than what the host lets be on its way.
+	ackEvery = 128 << 10
+)
+
+var (
+	errLost    = &Error{Message: "The connection to the other computer was lost."}
+	errOffline = errors.New("The other computer is not connected.")
+)
+
+// link is one connection to the app on the host.
+type link struct {
+	conn *wire.Conn
+	w    *wire.Writer
+	// event and output are called in order.
+	event  func(name string, data []byte)
+	output func(watch uint32, data []byte)
+
+	mu      sync.Mutex
+	id      uint64
+	waiting map[uint64]chan api.Message
+	// now is the clock of the host at the time of asked. It was read before that, so what this
+	// computer takes for the time of the host is never ahead of it.
+	now   int64
+	asked time.Time
+	done  chan struct{}
+	err   error
+}
+
+func newLink(conn *wire.Conn, event func(string, []byte), output func(uint32, []byte)) *link {
+	return &link{
+		conn: conn, w: wire.NewWriter(conn, wire.MaxToHost), event: event, output: output,
+		waiting: map[uint64]chan api.Message{}, done: make(chan struct{}),
+	}
+}
+
+// run reads messages until the connection ends.
+func (l *link) run() {
+	r := wire.NewReader(l.conn, wire.MaxToClient)
+	unacked := 0
+	for {
+		kind, body, err := r.Next()
+		if err != nil {
+			l.close(errLost)
+			return
+		}
+		if kind == wire.Output {
+			watch, data, err := wire.ParseOutput(body)
+			if err != nil {
+				l.close(errLost)
+				return
+			}
+			l.output(watch, data)
+			if unacked += len(data); unacked >= ackEvery {
+				n := unacked
+				unacked = 0
+				// Not here, because writing can wait for the host, which can wait for this.
+				go func() {
+					args, _ := json.Marshal(api.AckArgs{Bytes: n})
+					_ = l.w.JSON(api.Request{Op: api.Ack, Args: args})
+				}()
+			}
+			continue
+		}
+		var m api.Message
+		if err := json.Unmarshal(body, &m); err != nil {
+			l.close(errLost)
+			return
+		}
+		if m.ID == 0 {
+			l.event(m.Event, m.Data)
+			continue
+		}
+		l.mu.Lock()
+		answer := l.waiting[m.ID]
+		delete(l.waiting, m.ID)
+		l.mu.Unlock()
+		if answer != nil {
+			answer <- m
+		}
+	}
+}
+
+// close ends the connection. Only the first reason counts.
+func (l *link) close(err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.err == nil {
+		l.err = err
+		close(l.done)
+		go l.conn.NetConn().Close()
+	}
+}
+
+// ping keeps the connection open, notices when the network is gone, and reads the clock of the host.
+func (l *link) ping(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, pongTimeout)
+	defer cancel()
+	var pong api.Pong
+	if err := l.call(ctx, api.Ping, nil, &pong); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.now, l.asked = pong.Now, time.Now()
+	return nil
+}
+
+func (l *link) keepAlive() {
+	for {
+		select {
+		case <-time.After(pingEvery):
+		case <-l.done:
+			return
+		}
+		if l.ping(context.Background()) != nil {
+			l.close(errLost)
+			return
+		}
+	}
+}
+
+// hostNow is the time on the host, or earlier. The time that this computer was asleep does not count,
+// so that what was typed before is refused.
+func (l *link) hostNow() int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.now + time.Since(l.asked).Milliseconds()
+}
+
+// call asks the host to do something, and waits for the answer.
+func (l *link) call(ctx context.Context, op string, args, result any) error {
+	at := l.hostNow()
+	req := api.Request{Op: op, At: at}
+	if args != nil {
+		body, err := json.Marshal(args)
+		if err != nil {
+			return err
+		}
+		req.Args = body
+	}
+	answer := make(chan api.Message, 1)
+	l.mu.Lock()
+	l.id++
+	req.ID = l.id
+	l.waiting[req.ID] = answer
+	l.mu.Unlock()
+	defer func() {
+		l.mu.Lock()
+		delete(l.waiting, req.ID)
+		l.mu.Unlock()
+	}()
+
+	written := make(chan error, 1)
+	go func() { written <- l.w.JSON(req) }()
+	for {
+		select {
+		case err := <-written:
+			if err != nil {
+				return err
+			}
+			written = nil
+		case m := <-answer:
+			if m.Error != nil {
+				if m.Error.Code == api.Stale {
+					go l.ping(context.Background()) // the clocks may have changed
+				}
+				return m.Error
+			}
+			if result == nil {
+				return nil
+			}
+			return json.Unmarshal(m.Result, result)
+		case <-l.done:
+			return errLost
+		case <-ctx.Done():
+			return errors.New("The other computer did not answer in time.")
+		}
+	}
+}

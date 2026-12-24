@@ -22,6 +22,9 @@ type Output struct {
 	Seq    uint64 `json:"seq"`
 	Data   []byte `json:"data"`
 	Size   *Size  `json:"size"`
+	// Reset means that the terminal starts over with Size, and that its contents follow. This only
+	// happens with terminals of other computers.
+	Reset bool `json:"reset"`
 }
 
 // Attached is what a new viewer in the window starts with.
