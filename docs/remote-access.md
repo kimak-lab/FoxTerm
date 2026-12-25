@@ -115,18 +115,34 @@ Run the agent on the client in a normal terminal, or in a shell of FoxTerm. Clau
 
 ### What you answer
 
-- **Every prompt.** Above the terminal, FoxTerm shows all of the text that an agent wants to send, and which computer it is from. Nothing is typed into the terminal before you choose **Send**, and Enter in the terminal does not send it. This does not depend on the setting to confirm before sending. If you choose **Don't send**, the text is discarded.
+- **Every prompt**, unless you [turn that off](#send-prompts-without-asking). Above the terminal, FoxTerm shows all of the text that an agent wants to send, and which computer it is from. Nothing is typed into the terminal before you choose **Send**, and Enter in the terminal does not send it. This does not depend on the setting to confirm before sending, which is for agents on the host. If you choose **Don't send**, the text is discarded.
 - **Every dialog.** Agents cannot answer permission dialogs, questions, or the dialog to trust a folder.
 
 You can do both in the window on the host or on the client. The first answer counts. The title of the window on the client also counts the sessions of agents on other computers that wait for you.
 
 FoxTerm refuses text with characters that do not show, because you could not check it. If something else may be in the input of the terminal, such as text that you typed yourself, it would be sent as well. **Send** then stays off until you tick **The input of the terminal is empty**. FoxTerm cannot check that, so clear the input first. In a very small terminal, scroll the bar to see this.
 
+### Send prompts without asking
+
+If you do not want to choose **Send** for each prompt, open **Agents…** next to the client on the host, and tick **Send their prompts without asking me**. This is off by default, and only for that device. Like the other choices there, it can only be changed in the window on the host.
+
+> [!WARNING]
+> Nobody then reads a prompt before it runs on the host. If something misleads the agent on the client, it can make sessions on the host change files, run what their permission mode allows, and use up your quota, without you noticing.
+
+- `remote_send` then types exactly the text that the agent wrote, and presses Enter. Neither computer shows the question.
+- If something else may be in the input of the terminal, you are still asked. This is also the case after a slash command that starts no turn, such as `/clear`, because FoxTerm cannot tell whether it left something open.
+- Permission dialogs, plans, questions, the dialog to trust a folder, and logins stay yours to answer. Nothing is sent while one is open. Text that does not show, and the other text that FoxTerm refuses, is still refused.
+- A prompt that already waits for your answer when you turn this on still waits for it.
+- When you turn it off, you are asked again from the next prompt on. A prompt that is being typed at that moment is still sent, before the change is saved. It is also off after you choose **Off** for the agents, or remove the device and approve it again.
+- The log has each of these prompts as `agent-submit: without confirmation`, without its text.
+
+Consider the permission mode of the sessions too. In `acceptEdits`, and for Codex in every mode, much happens without a dialog.
+
 ### Text from the host can mislead an agent
 
 The agent on the client reads what sessions on the host show. A file, a web page, or the output of a command there can contain instructions that are meant for it. FoxTerm tells the agent that such text is data from another computer, removes characters that do not show, and limits its length, but no filter can stop this reliably.
 
-So let the agent on the client ask before it runs commands, and read a prompt before you send it, also if the agent says that it is harmless.
+So let the agent on the client ask before it runs commands, and read a prompt before you send it, also if the agent says that it is harmless. If you send prompts without asking, a text on the host that misleads the agent can come back as a prompt that nobody has read.
 
 ### An agent that can use ssh does not need this
 
@@ -164,13 +180,13 @@ If a computer is lost, do both. **Replace…** next to the key of the computer r
 
 - ssh decides who can log in to the host, and proves the host to the client. FoxTerm never turns off the check of the host key.
 - Inside of that connection, the two apps use TLS 1.3, and each proves itself with a key of its own. The host checks for every request whether the device is still approved.
-- An agent cannot turn remote access on, approve a device, or allow agents to use a computer over MCP. `foxterm connect` also refuses to work inside a session.
+- An agent cannot turn remote access on, approve a device, allow agents to use a computer, or turn off the confirmation of their prompts over MCP. `foxterm connect` also refuses to work inside a session.
 - For agents on another computer, the host has operations of its own, and checks for each one whether you allow it for that device and project. It has to believe the client about whether you or an agent is asking. So this limits agents that use the tools of FoxTerm, not a program that pretends to be the app.
 - These guards do not stop another program that runs as the same user, on either computer. On the client, such a program can use your ssh key and read the key of FoxTerm. On the host, it can change the files of FoxTerm. This includes an agent that you allow to run commands without asking.
 
 The keys and the lists are in the folder `remote` next to `settings.json`, which only your user can open. On Windows, the private keys are also encrypted for your user. Remote access makes this folder when you first turn it on or add a computer.
 
-The log has who connected, from where, and what they opened, changed, or were refused. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, and whether you sent or declined a prompt. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
+The log has who connected, from where, and what they opened, changed, or were refused. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, whether you sent or declined a prompt, and which prompts were sent without asking you. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
 
 ## If it does not work
 

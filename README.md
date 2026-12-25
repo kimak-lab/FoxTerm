@@ -122,8 +122,8 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
 - **AI CLIs**: for Claude Code and Codex, the model and permission mode that the New terminal dialog starts with, and the path of the program. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP use them too, unless the agent names its own model or permission mode. This includes `auto` and `default`.
 
   The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
-- **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way, and agents on your other computers always need your confirmation.
-- **Remote access**: whether your other computers may connect, which ones, which projects their agents may use, and a log. See below. This is off by default.
+- **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way. This is not for agents on your other computers, which have a setting of their own under **Remote access**.
+- **Remote access**: whether your other computers may connect, which ones, which projects their agents may use, whether you confirm the prompts of these agents, and a log. See below. This is off by default.
 
 Program paths apply to terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`. Windows does not use `SHELL`: the default there is PowerShell 7, or else Windows PowerShell.
 
@@ -133,7 +133,7 @@ Settings cannot be read or changed over MCP.
 
 FoxTerm can show the projects and terminals of another computer of yours, over ssh. Turn on **Settings > Remote access** on that computer, then choose **Add computer** in the sidebar of this one. Both must be in the same local network or VPN. [The guide](docs/remote-access.md) explains how to set it up, and what it does and does not protect.
 
-A computer that you approve can answer permission dialogs and open shells. Its AI agents can do nothing until you allow it, for all projects or for the ones you choose. [They can then open sessions there](docs/remote-access.md#let-agents-use-another-computer), but every prompt and every permission dialog waits for you. Only Linux has been tested, and agents on another computer only with automatic tests so far.
+A computer that you approve can answer permission dialogs and open shells. Its AI agents can do nothing until you allow it, for all projects or for the ones you choose. [They can then open sessions there](docs/remote-access.md#let-agents-use-another-computer), but every permission dialog waits for you, and so does every prompt, unless you turn that off for the computer. Only Linux has been tested, and agents on another computer only with automatic tests so far.
 
 ### Codex
 
@@ -177,7 +177,7 @@ An agent gets these if you have added another computer under [Remote access](#re
 | `remote_list` | Lists your other computers, the projects that agents may use there, and the sessions that agents opened from here |
 | `remote_start` | Opens a session called `name` in a `project` on a `computer`, with an `agent`, a `model`, and a `permission_mode` as for `start`. If `auto` or `default` is chosen in the settings there, the session gets `manual` |
 | `remote_prompt` | Writes a prompt or slash command without typing it into the terminal. More text is added on a new line, or replaces the first with `replace` |
-| `remote_send` | Shows you all of that text in the app window, on either computer. If you choose **Send**, it is typed and submitted. If not, it is discarded |
+| `remote_send` | Shows you all of that text in the app window, on either computer. If you choose **Send**, it is typed and submitted. If not, it is discarded. If you [turned that off](docs/remote-access.md#send-prompts-without-asking) on that computer, it is sent right away, unless there may be other text in the terminal |
 | `remote_wait` | Waits until the session finishes or needs something, then returns the last answer |
 | `remote_read` | Reads the screen, up to 200 lines of scrollback, and the text that was not sent yet |
 | `remote_stop` | Closes a session that agents opened from here |
