@@ -63,8 +63,11 @@ func byAgent[A any](fn func(*conn, A) (any, error)) func(*conn, api.Request) (an
 }
 
 // logAgent writes what an agent did to the log. It never has a text.
-func (c *conn) logAgent(name string, i session.Info, err error) {
-	e := c.event(name, "ok")
+func (c *conn) logAgent(name string, i session.Info, err error) { c.logAgentAs(name, "ok", i, err) }
+
+// logAgentAs is logAgent with another result than "ok".
+func (c *conn) logAgentAs(name, result string, i session.Info, err error) {
+	e := c.event(name, result)
 	e.Via, e.Project, e.Terminal = "agent", i.Project, i.Name
 	if err != nil {
 		e.Result = "failed"
@@ -205,6 +208,8 @@ func (c *conn) agentDraft(a api.AgentDraftArgs) (any, error) {
 	return delegate.Draft{Session: agentSession(i), Text: text}, nil
 }
 
+// agentSubmit asks the user, or sends the draft right away if the user has chosen that. It then holds the
+// lock until everything is typed, so that nothing is sent anymore once the user has taken that back.
 func (c *conn) agentSubmit(a api.AgentArgs) (any, error) {
 	c.server.agents.RLock()
 	defer c.server.agents.RUnlock()
@@ -212,12 +217,25 @@ func (c *conn) agentSubmit(a api.AgentArgs) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	i, err := d.Ask()
+	var i session.Info
+	asked, result := true, "ok"
+	if c.server.cfg.Access.SkipsConfirm(c.device) {
+		i, asked, err = d.Send()
+	} else {
+		i, err = d.Ask()
+	}
+	failed := err
+	if !asked && err == nil {
+		result = unconfirmed
+		if i.Unsent != "" {
+			failed = errors.New(string(i.Unsent))
+		}
+	}
 	lost := c.agentKeeps(d)
 	if err != nil || lost != nil {
 		i = d.Info()
 	}
-	c.logAgent("agent-submit", i, errors.Join(err, lost))
+	c.logAgentAs("agent-submit", result, i, errors.Join(failed, lost))
 	if lost != nil {
 		return nil, lost
 	}

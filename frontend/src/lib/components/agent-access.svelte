@@ -31,6 +31,8 @@
 	let chosen = $state.raw(mode === AgentMode.AgentsChosen ? projects.filter((p) => p.allowed).map((p) => p.id) : []);
 	/** Projects that got another folder while the dialog was open. */
 	let moved = $state.raw<string[]>([]);
+	// svelte-ignore state_referenced_locally
+	let skipConfirm = $state(device.agents.skipConfirm);
 	let closeSessions = $state(false);
 	let error = $state('');
 	let busy = $state(false);
@@ -46,7 +48,7 @@
 		error = '';
 		try {
 			const allowed = mode === AgentMode.AgentsChosen ? projects.filter((p) => chosen.includes(p.id)).map(({ id, path }) => ({ id, path })) : [];
-			await RemoteAccessService.SetAgents(device.id, { mode, projects: allowed }, closeSessions && losing > 0);
+			await RemoteAccessService.SetAgents(device.id, { mode, projects: allowed, skipConfirm: mode !== AgentMode.AgentsOff && skipConfirm }, closeSessions && losing > 0);
 			onclose();
 		} catch (e) {
 			error = errorText(e);
@@ -74,7 +76,7 @@
 				<Dialog.Title class="pr-8 wrap-anywhere">Agents on {device.name}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
 					Lets AI agents on {device.name} open Claude Code and Codex sessions here. They only see sessions they opened. You confirm every prompt,
-					and answer permission dialogs yourself.
+					unless you turn that off below, and always answer permission dialogs yourself.
 				</Dialog.Description>
 			</Dialog.Header>
 			<!-- The room around it is for the focus ring. -->
@@ -118,6 +120,18 @@
 					</Field.Field>
 				</RadioGroup.Root>
 			</div>
+			{#if mode !== AgentMode.AgentsOff}
+				<Field.Field orientation="horizontal">
+					<Checkbox id="{uid}-skip" class="mt-0.5" aria-describedby="{uid}-skip-risk" bind:checked={skipConfirm} />
+					<Field.Content>
+						<Field.Label for="{uid}-skip" class="font-normal">Send their prompts without asking me</Field.Label>
+						<Field.Description id="{uid}-skip-risk" class="wrap-anywhere">
+							Nobody reads a prompt before it runs here, so an agent on {device.name} that was misled can change files and use up your quota
+							unnoticed. You are still asked if there may be other text in the terminal.
+						</Field.Description>
+					</Field.Content>
+				</Field.Field>
+			{/if}
 			<p class="flex gap-2 rounded-lg bg-amber-500/10 px-3 py-2">
 				<WarningIcon class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
 				This decides where agents may open sessions, and what they see. It is not a sandbox: a session can reach files outside of its project, as

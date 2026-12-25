@@ -456,3 +456,66 @@ func TestAgents(t *testing.T) {
 		}
 	}
 }
+
+func TestSkipConfirm(t *testing.T) {
+	folder := t.TempDir()
+	s := open(t, folder)
+	key := newDevice(t)
+	d, err := s.Add(key, "Laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.Add(newDevice(t), "Tablet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(a Agents, want bool) {
+		t.Helper()
+		if err := s.SetAgents(d.ID, a); err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range []*Store{s, open(t, folder)} { // also after a restart
+			if got := s.SkipsConfirm(d.ID); got != want {
+				t.Errorf("%+v: %v", a, got)
+			}
+			if s.SkipsConfirm(other.ID) || s.SkipsConfirm("x") {
+				t.Error("it is also on for another device")
+			}
+		}
+	}
+	one := []AgentProject{{ID: "one", Path: "/one"}}
+	if s.SkipsConfirm(d.ID) {
+		t.Error("it is on at first")
+	}
+	set(Agents{Mode: AgentsAll}, false)
+	set(Agents{Mode: AgentsAll, SkipConfirm: true}, true)
+	set(Agents{Mode: AgentsChosen, Projects: one, SkipConfirm: true}, true)
+	set(Agents{Mode: AgentsChosen, Projects: one}, false)
+	set(Agents{Mode: AgentsOff, SkipConfirm: true}, false)
+	if got, _ := s.Device(d.ID); got.Agents.SkipConfirm {
+		t.Error("it is kept while agents are off")
+	}
+	set(Agents{Mode: AgentsAll, SkipConfirm: true}, true)
+	if _, err := s.Add(key, "Laptop"); err != nil {
+		t.Fatal(err)
+	}
+	if s.SkipsConfirm(d.ID) {
+		t.Error("it is on after the device was approved again")
+	}
+
+	// A list of an earlier version, a choice of a later one, and a role without rights.
+	for _, c := range []struct{ role, agents string }{
+		{"owner", `{"mode":"all"}`}, {"owner", `{"mode":"some","skipConfirm":true}`}, {"viewer", `{"mode":"all","skipConfirm":true}`},
+	} {
+		body, err := json.Marshal([]map[string]any{{"id": d.ID, "name": "Laptop", "role": c.role, "key": key, "agents": json.RawMessage(c.agents)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, devicesFile), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if open(t, folder).SkipsConfirm(d.ID) {
+			t.Errorf("%s %s: it is on", c.role, c.agents)
+		}
+	}
+}

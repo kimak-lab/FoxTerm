@@ -12,6 +12,8 @@ import (
 // AgentAccess is what the settings page shows about the agents on a device.
 type AgentAccess struct {
 	Mode access.AgentMode `json:"mode"`
+	// SkipConfirm means that their prompts are sent without asking the user.
+	SkipConfirm bool `json:"skipConfirm"`
 	// Projects are all projects of this computer.
 	Projects []AgentProject `json:"projects"`
 }
@@ -35,6 +37,7 @@ func agentAccess(m *session.Manager, d access.Device) AgentAccess {
 	if out.Mode != access.AgentsChosen && out.Mode != access.AgentsAll {
 		out.Mode = access.AgentsOff
 	}
+	out.SkipConfirm = d.Agents.SkipConfirm && out.Mode != access.AgentsOff
 	for _, p := range m.Projects() {
 		a := AgentProject{ID: p.ID, Name: p.Name, Path: p.Path, Allowed: d.Agents.Allows(p.ID, p.Path)}
 		if out.Mode == access.AgentsChosen && !a.Allowed {
@@ -52,8 +55,14 @@ func agentAccess(m *session.Manager, d access.Device) AgentAccess {
 	return out
 }
 
-// SetAgents changes what agents on a device may use. Only the app window may call this. The paths in a
-// are the ones that the owner saw: a project that is somewhere else by now has to be chosen again.
+// unconfirmed is in the log for prompts that the user is not asked about.
+const unconfirmed = "without confirmation"
+
+// SetAgents changes what agents on a device may use, and whether the user is asked about their prompts.
+// Only the app window may call this. The paths in a are the ones that the owner saw: a project that is
+// somewhere else by now has to be chosen again.
+//
+// A prompt that the user was already asked about still waits for the answer.
 //
 // Sessions that agents lose access to go on, unless closeSessions is set. What they have not sent yet
 // is discarded.
@@ -79,6 +88,9 @@ func (s *Server) SetAgents(id string, a access.Agents, closeSessions bool) error
 	e := access.Event{Event: "agents-allowed", Result: string(a.Mode), Person: string(d.Role), Device: d.Name, DeviceID: id}
 	if a.Mode == access.AgentsChosen {
 		e.Result = fmt.Sprintf("chosen: %d", len(a.Projects))
+	}
+	if s.cfg.Access.SkipsConfirm(id) {
+		e.Result += ", " + unconfirmed
 	}
 	s.cfg.Access.Log.Add(e)
 	if closeSessions {

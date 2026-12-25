@@ -8,10 +8,10 @@ import (
 	"unicode/utf8"
 )
 
-// The text of an agent on another computer is only typed once the user has agreed to send it. FoxTerm
-// cannot read or clear the input of a CLI, so text that was typed before and then declined could be
-// sent with the next prompt, without the user seeing it. What the user is shown is always all of the
-// text that is sent.
+// The text of an agent on another computer is only typed once the user has agreed to send it, or if the
+// user has chosen not to be asked. FoxTerm cannot read or clear the input of a CLI, so text that was typed
+// before and then declined could be sent with the next prompt, without the user seeing it. What the user
+// is shown is always all of the text that is sent.
 
 // MaxDraft is the longest text that an agent on another computer can send, in characters.
 const MaxDraft = 20_000
@@ -107,29 +107,55 @@ func (d *Delegated) writeLocked(text string, replace bool) (string, error) {
 
 // Ask asks the user whether to send the draft, and returns right away. Unlike Submit, it always asks.
 func (d *Delegated) Ask() (Info, error) {
+	i, _, err := d.submit(true)
+	return i, err
+}
+
+// Send sends the draft without asking, because the user has chosen that for the other computer. If the
+// input of the CLI may hold other text, it asks like Ask, and asked is true. Otherwise, it returns once
+// everything is typed, or Info.Unsent says why it was not.
+func (d *Delegated) Send() (i Info, asked bool, err error) { return d.submit(false) }
+
+func (d *Delegated) submit(ask bool) (i Info, asked bool, err error) {
 	m, s := d.m, d.s
-	// Text that is being typed for an agent on this computer has to be there before the question.
+	// Text that is being typed for an agent on this computer has to be there first.
 	s.sending.Lock()
-	defer s.sending.Unlock()
+	bracketed := s.term != nil && s.term.mode(2004)
 	m.mu.Lock()
-	err := checkSubmit(m.infoLocked(s).Status)
+	err = checkSubmit(m.infoLocked(s).Status)
 	if s.movedLocked() {
 		err = ErrMoved
 	}
 	if err == nil && s.draft == "" {
 		err = errors.New("There is no text to send.")
 	}
-	if err != nil {
-		m.mu.Unlock()
-		return Info{}, err
+	ask = ask || s.leftover
+	text := ""
+	if err == nil && !ask {
+		text, err = keysFor(s.draft, bracketed)
 	}
-	s.submission, s.confirmID, s.unsent = asking, rand.Text(), ""
-	s.question = &SendQuestion{From: s.spec.Origin.Name, Text: s.draft}
-	s.changedLocked()
-	info := m.infoLocked(s)
+	switch {
+	case err != nil:
+	case ask:
+		s.submission, s.confirmID, s.unsent = asking, rand.Text(), ""
+		s.question = &SendQuestion{From: s.spec.Origin.Name, Text: s.draft}
+		s.changedLocked()
+	default:
+		s.unsent = ""
+		s.deliveringLocked()
+	}
+	i = m.infoLocked(s)
 	m.mu.Unlock()
+	s.sending.Unlock()
+	if err != nil {
+		return Info{}, false, err
+	}
 	m.changed()
-	return info, nil
+	if !ask {
+		m.deliver(s, text)
+		i = m.info(s)
+	}
+	return i, ask, nil
 }
 
 // Withdraw discards the drafts of all sessions that match, with the questions about them. match must
@@ -181,25 +207,40 @@ func (s *session) discardLocked() {
 	}
 }
 
+// keysFor returns what has to be typed for a text, without Enter.
+func keysFor(text string, bracketed bool) (string, error) {
+	if bracketed {
+		return pasteStart + text + pasteEnd, nil
+	}
+	if strings.ContainsAny(text, "\n\t") {
+		return "", errors.New("The session does not accept text with several lines right now, because each line could be submitted.")
+	}
+	return text, nil
+}
+
 // deliverLocked starts typing the draft, now that the user has agreed.
 func (m *Manager) deliverLocked(s *session, a Answer, bracketed bool) error {
-	text := s.question.Text
 	switch {
 	case !a.Shown:
 		return errors.New("This version of FoxTerm cannot show the text that would be sent. Update it on this computer.")
 	case s.leftover && !a.Empty:
 		return errors.New("There may be other text in the terminal, which would be sent as well. Clear it first.")
-	case bracketed:
-		text = pasteStart + text + pasteEnd
-	case strings.ContainsAny(text, "\n\t"):
-		return errors.New("The session does not accept text with several lines right now, because each line could be submitted.")
 	}
+	text, err := keysFor(s.question.Text, bracketed)
+	if err != nil {
+		return err
+	}
+	s.deliveringLocked()
+	go m.deliver(s, text)
+	return nil
+}
+
+// deliveringLocked ends the draft. The caller then calls deliver with it.
+func (s *session) deliveringLocked() {
 	s.endDraftLocked()
 	s.question = nil
 	s.submission, s.delivering, s.leftover = submitted, true, false
 	s.changedLocked()
-	go m.deliver(s, text)
-	return nil
 }
 
 // deliver types a text and presses Enter. What the user types meanwhile comes after that, so that it

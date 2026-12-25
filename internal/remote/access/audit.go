@@ -28,7 +28,7 @@ type Event struct {
 	Time time.Time `json:"time"`
 	// Event says what happened, such as "connect".
 	Event string `json:"event"`
-	// Result is "ok", "refused", or why it did not work.
+	// Result is "ok", "refused", or more about what was done or why it did not work.
 	Result string `json:"result"`
 	// Person is "owner" until there are guests.
 	Person   string `json:"person,omitempty"`

@@ -355,3 +355,34 @@ func TestAgentLosesConnection(t *testing.T) {
 		t.Error(text)
 	}
 }
+
+// The user of the other computer has chosen not to be asked. Nobody answers anything here.
+func TestAgentSendsWithoutConfirmation(t *testing.T) {
+	f := newFar(t)
+	n := newNear(t, []Host{f.host("Desktop")}, f.app.open)
+	f.approve(n)
+	allow := func(skip bool) {
+		t.Helper()
+		agents := access.Agents{Mode: access.AgentsChosen, Projects: []access.AgentProject{{ID: f.project.ID, Path: f.project.Path}}, SkipConfirm: skip}
+		if err := f.server.SetAgents(f.device.ID, agents, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	allow(true)
+	n.start()
+	n.open()
+	for _, text := range []string{"one", "two"} {
+		n.want(`not sent yet`, "remote_prompt", fields{"name": at, "text": text})
+		n.want(`status: (working|idle)`, "remote_send", fields{"name": at})
+		n.want(`last answer:\necho: `+text+`\n`, "remote_wait", fields{"name": at})
+	}
+	// The user has typed something there.
+	if err := f.manager.Input(f.session().Info().ID, "x\x7f", ""); err != nil {
+		t.Fatal(err)
+	}
+	n.want(`not sent yet`, "remote_prompt", fields{"name": at, "text": "three"})
+	n.send(f, false, "three", `The user declined to send`)
+	allow(false)
+	n.want(`not sent yet`, "remote_prompt", fields{"name": at, "text": "four"})
+	n.send(f, false, "four", `The user declined to send`)
+}

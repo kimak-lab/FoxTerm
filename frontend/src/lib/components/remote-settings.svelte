@@ -88,14 +88,19 @@
 
 	const counted = (n: number, what: string) => `${n || 'no'} ${what}${n === 1 ? '' : 's'}`;
 
-	function agentAccess({ agents: { mode, projects } }: DeviceInfo) {
+	function agentAccess({ agents: { mode, projects, skipConfirm } }: DeviceInfo) {
 		const list = projects ?? [];
 		const sessions = list.reduce((n, p) => n + p.sessions, 0);
 		const what: Partial<Record<AgentMode, string>> = {
 			[AgentMode.AgentsAll]: 'all projects',
 			[AgentMode.AgentsChosen]: counted(list.filter((p) => p.allowed).length, 'project')
 		};
-		return [`Agents: ${what[mode] ?? 'off'}`, sessions && counted(sessions, 'session'), list.some((p) => p.changed) && 'folder changed']
+		return [
+			`Agents: ${what[mode] ?? 'off'}`,
+			skipConfirm && 'prompts are not confirmed',
+			sessions && counted(sessions, 'session'),
+			list.some((p) => p.changed) && 'folder changed'
+		]
 			.filter(Boolean)
 			.join(' · ');
 	}

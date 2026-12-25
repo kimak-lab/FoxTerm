@@ -299,7 +299,7 @@
 								<Field.Label for="confirm-send">Confirm before sending</Field.Label>
 								<Field.Description>
 									Ask you before an agent submits a prompt or command. If this is off, it is sent right away. Permission dialogs are always
-									yours to answer. Agents on your other computers only use what you allow in Remote access, and always ask before sending.
+									yours to answer. This is not for agents on your other computers: you choose what they may do in Remote access.
 								</Field.Description>
 							</Field.Content>
 							<Switch

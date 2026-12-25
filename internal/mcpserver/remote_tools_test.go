@@ -205,6 +205,11 @@ func TestRemoteReports(t *testing.T) {
 	}
 
 	c.waitErr = errors.New("desktop is not connected.")
+	c.view.Status = session.Working
+	if text, isErr := h.call("remote_send", args{"name": name}); !isErr || text != "desktop took the text without asking the user, but then: desktop is not connected." {
+		t.Error(text)
+	}
+	c.view.Status = session.Confirm
 	for tool, want := range map[string]string{"remote_send": `The user was asked to confirm`, "remote_start": `Session desktop:shop/api was opened, but then`} {
 		a := args{"name": name}
 		if tool == "remote_start" {

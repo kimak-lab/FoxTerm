@@ -754,3 +754,106 @@ func TestOneHangup(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// The user can choose not to be asked. Then exactly the draft is typed, and nothing else changes.
+func TestSendWithoutAsking(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	m.cfg.OnAnswer = func(Info, bool) { t.Error("the user has answered nothing") }
+	if _, _, err := d.Send(); err == nil {
+		t.Error("sent without text")
+	}
+	for _, text := range []string{"one\ntwo", "three"} {
+		d.write(t, text)
+		if i, asked, err := d.Send(); err != nil || asked || i.Question != nil || i.Status != Working || i.Unsent != "" || d.Draft() != "" {
+			t.Fatalf("%+v %v %v", i, asked, err)
+		}
+		if got := d.typed(); got != pasted(text) {
+			t.Fatalf("typed %q", got)
+		}
+		if _, err := d.Write("more", false); err == nil {
+			t.Error("wrote while it works")
+		}
+		_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+		_ = m.Hook("a", Event{Name: "Stop"})
+	}
+
+	// Each line would be submitted. The draft stays.
+	d.write(t, "one\ntwo")
+	d.s.term.write([]byte("\x1b[?2004l"))
+	if _, _, err := d.Send(); err == nil || d.typed() != "" || d.Draft() == "" || d.Info().Status != Idle {
+		t.Errorf("%v %+v", err, d.Info())
+	}
+	d.s.term.write([]byte("\x1b[?2004h"))
+
+	// Dialogs are still only for the user.
+	_ = m.Hook("a", Event{Name: "PermissionRequest", Tool: "Bash", Key: "k"})
+	if _, _, err := d.Send(); err == nil || d.typed() != "" {
+		t.Error("sent during a permission dialog", err)
+	}
+	_ = m.Hook("a", Event{Name: "PostToolUse", Tool: "Bash", Key: "k"})
+
+	d.s.spec.Origin.Moved = true
+	if _, _, err := d.Send(); err != ErrMoved || d.typed() != "" {
+		t.Error("sent in another folder", err)
+	}
+}
+
+// Other text in the terminal would be sent as well, so the user is asked although they chose not to be.
+func TestSendAsksAboutOtherText(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	for name, typeRest := range map[string]func() error{
+		"the user":                  func() error { return m.Input("a", "rest", "") },
+		"an agent on this computer": func() error { _, err := m.Type("shop/a", "rest"); return err },
+		"an interrupted prompt":     func() error { return m.Input("a", "\x1b", "") },
+	} {
+		if err := typeRest(); err != nil {
+			t.Fatal(name, err)
+		}
+		d.typed()
+		d.write(t, "draft")
+		i, asked, err := d.Send()
+		if err != nil || !asked || i.Status != Confirm || i.Question == nil || !i.Question.Leftover || i.Question.Text != "draft" {
+			t.Fatalf("%s: %+v %v %v", name, i, asked, err)
+		}
+		if _, _, err := d.Send(); err == nil {
+			t.Errorf("%s: sent while the user is asked", name)
+		}
+		if m.Answer("a", i.ConfirmID, send) == nil {
+			t.Errorf("%s: sent before the input was checked", name)
+		}
+		d.expect(t, Answer{OK: true, Shown: true, Empty: true}, "draft")
+	}
+
+	// A command that the CLI does not report may have left a menu open.
+	d.write(t, "/clear")
+	if _, asked, err := d.Send(); asked || err != nil {
+		t.Fatal(asked, err)
+	}
+	if i := d.Wait(t.Context(), ForDone, 2*sendTimeout); i.Status != Idle {
+		t.Fatalf("%+v", i)
+	}
+	d.typed()
+	d.write(t, "next")
+	if _, asked, err := d.Send(); !asked || err != nil || d.typed() != "" {
+		t.Error(asked, err)
+	}
+}
+
+func TestSessionChangesWhileSending(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	d.write(t, "draft")
+	time.AfterFunc(pasteDelay/3, func() {
+		_ = m.Input("a", "x", "")
+		_ = m.Hook("a", Event{Name: "PermissionRequest", Tool: "Bash", Key: "k"})
+	})
+	i, asked, err := d.Send()
+	if err != nil || asked || i.Unsent != Incomplete || i.Status != Permission {
+		t.Errorf("%+v %v %v", i, asked, err)
+	}
+	if got := d.typed(); got != strings.TrimSuffix(pasted("draft"), "\r")+"x" {
+		t.Errorf("typed %q", got)
+	}
+}

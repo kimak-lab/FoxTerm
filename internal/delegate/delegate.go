@@ -144,7 +144,8 @@ type Computers interface {
 	Start(ctx context.Context, computer string, s Start) (Session, error)
 	// Write adds text to the draft, or replaces it.
 	Write(ctx context.Context, a Address, text string, replace bool) (Draft, error)
-	// Submit asks the user whether to send the draft.
+	// Submit asks the user whether to send the draft, or sends it if the user of the other computer has
+	// chosen not to be asked.
 	Submit(ctx context.Context, a Address) (Session, error)
 	// Wait returns the latest state once that happens or time runs out. It goes on after the connection
 	// was lost for a while.

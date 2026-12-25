@@ -70,6 +70,9 @@ type Agents struct {
 	Mode AgentMode `json:"mode"`
 	// Projects are only used by AgentsChosen.
 	Projects []AgentProject `json:"projects,omitempty"`
+	// SkipConfirm sends the prompts of the agents without asking the user. Versions that do not know it
+	// ask, and drop it when they write the list.
+	SkipConfirm bool `json:"skipConfirm,omitempty"`
 }
 
 // AgentProject is a project that the owner has chosen. An agent on this computer can move a project to
@@ -211,10 +214,18 @@ func (s *Store) MayUse(id, projectID, path string) bool {
 	return ok && slices.Contains(rights[d.Role], AgentPrefix+"list") && d.Agents.Allows(projectID, path)
 }
 
-// SetAgents changes what agents on a device may use.
+// SkipsConfirm reports whether prompts of agents on a device are sent without asking the user.
+func (s *Store) SkipsConfirm(id string) bool {
+	d, _ := s.Device(id)
+	return d.Agents.SkipConfirm && s.Can(id, AgentPrefix+"submit") == nil
+}
+
+// SetAgents changes what agents on a device may use, and whether the user is asked about their prompts.
 func (s *Store) SetAgents(id string, a Agents) error {
 	switch a.Mode {
-	case AgentsOff, AgentsAll:
+	case AgentsOff:
+		a = Agents{Mode: AgentsOff} // so that the user is asked again if this is turned on later
+	case AgentsAll:
 		a.Projects = nil
 	case AgentsChosen:
 		if len(a.Projects) == 0 {

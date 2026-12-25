@@ -1177,6 +1177,15 @@ func TestSwitchForAgents(t *testing.T) {
 	if got.Mode != access.AgentsChosen || len(got.Projects) != 1 || !got.Projects[0].Allowed || got.Projects[0].Path != p.Path {
 		t.Errorf("%+v", got)
 	}
+	if got.SkipConfirm {
+		t.Error("the owner is not asked, although they did not choose that")
+	}
+	if err := w.SetAgents(info.ID, access.Agents{Mode: access.AgentsAll, SkipConfirm: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := w.State(); err != nil || !state.Devices[0].Agents.SkipConfirm {
+		t.Errorf("%+v %v", state, err)
+	}
 	(*Switch)(nil).Answered(session.Info{}, true)
 	w.Answered(session.Info{}, true)
 }
@@ -1189,5 +1198,215 @@ func TestPathsInErrors(t *testing.T) {
 		if got := hasPath(errors.New(text)); got != want {
 			t.Errorf("%s: %v", text, got)
 		}
+	}
+}
+
+// unasked lets agents on a device use all projects, and send with or without asking the owner.
+func (a *app) unasked(d access.Device, skip bool) {
+	a.t.Helper()
+	if err := a.server.SetAgents(d.ID, access.Agents{Mode: access.AgentsAll, SkipConfirm: skip}, false); err != nil {
+		a.t.Fatal(err)
+	}
+}
+
+func TestSendWithoutConfirmation(t *testing.T) {
+	a := newApp(t)
+	a.useFakeShell()
+	a.project()
+	d, info := a.approved("Laptop")
+	other, tablet := a.approved("Tablet")
+	a.allow(tablet, access.AgentsAll)
+	at := named("work", "a")
+	submit := func(d *device, at api.AgentArgs, text string, asks bool) {
+		t.Helper()
+		d.draft(at, text)
+		var s delegate.Session
+		d.must("agent-submit", at, &s)
+		if (s.Status == session.Confirm) != asks { // the CLI may already have reacted to a text that was sent
+			t.Fatalf("%s: %+v", text, s)
+		}
+	}
+	answer := func(text string) {
+		t.Helper()
+		var v delegate.View
+		d.must("agent-wait", api.AgentWaitArgs{AgentArgs: at, Until: session.ForDone, Seconds: 20}, &v)
+		if v.LastMessage != "echo: "+text || v.Status != session.Idle {
+			t.Fatalf("%s: %+v", text, v)
+		}
+	}
+	confirm := func(args session.Answer) {
+		t.Helper()
+		i := a.info(info.ID, at)
+		if err := a.manager.Answer(i.ID, i.ConfirmID, args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	yes := session.Answer{OK: true, Shown: true}
+
+	// It is off at first, also if agents on this computer send without asking.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.manager.Configure(session.Options{Claude: exe, SkipConfirm: true})
+	a.allow(info, access.AgentsAll)
+	d.open("work", "a")
+	submit(d, at, "asked-1", true)
+
+	// A text that waits for the user still does after it is turned on.
+	a.unasked(info, true)
+	time.Sleep(500 * time.Millisecond)
+	if i := a.info(info.ID, at); i.Status != session.Confirm || i.Question == nil {
+		t.Fatalf("%+v", i)
+	}
+	if d.call("agent-submit", at, nil) == nil {
+		t.Error("sent although the user was asked")
+	}
+	confirm(yes)
+	answer("asked-1")
+
+	submit(d, at, "unasked-1", false)
+	answer("unasked-1")
+
+	// It is only for the device that it was chosen for.
+	other.open("work", "b")
+	submit(other, named("work", "b"), "asked-2", true)
+
+	// Something else may be in the input.
+	if err := a.manager.Input(a.info(info.ID, at).ID, "x\x7f", ""); err != nil {
+		t.Fatal(err)
+	}
+	submit(d, at, "asked-3", true)
+	if i := a.info(info.ID, at); !i.Question.Leftover {
+		t.Errorf("%+v", i)
+	}
+	confirm(session.Answer{})
+
+	// Dialogs are still only for the user.
+	if err := a.manager.Input(a.info(info.ID, at).ID, "\r", ""); err != nil { // so that the input is empty again
+		t.Fatal(err)
+	}
+	eventually(t, "the CLI takes it", func() bool {
+		i := a.info(info.ID, at)
+		return i.Status == session.Idle && strings.HasPrefix(i.LastMessage, "echo:") && i.LastMessage != "echo: unasked-1"
+	})
+	submit(d, at, "need permission", false)
+	var v delegate.View
+	d.must("agent-wait", api.AgentWaitArgs{AgentArgs: at, Until: session.ForDone, Seconds: 20}, &v)
+	if v.Status != session.Permission || d.call("agent-submit", at, nil) == nil {
+		t.Errorf("%+v", v)
+	}
+	if err := a.manager.Input(a.info(info.ID, at).ID, "y\r", ""); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the CLI goes on", func() bool { return a.info(info.ID, at).Status == session.Idle })
+
+	// Turned off, it asks right away again, also about a text from before.
+	d.draft(at, "asked-4")
+	a.unasked(info, false)
+	d.must("agent-submit", at, nil)
+	if i := a.info(info.ID, at); i.Status != session.Confirm {
+		t.Fatalf("%+v", i)
+	}
+	confirm(yes)
+	answer("asked-4")
+
+	// So it does after agents were off for a while.
+	a.unasked(info, true)
+	a.allow(info, access.AgentsOff)
+	a.allow(info, access.AgentsAll)
+	submit(d, at, "asked-5", true)
+
+	log := a.log()
+	count := func(line string) (n int) {
+		for _, l := range log {
+			if l == line {
+				n++
+			}
+		}
+		return n
+	}
+	for line, want := range map[string]int{
+		"agent-submit=without confirmation Laptop work/a": 2, "agent-submit=ok Laptop work/a": 4, "agent-confirm=ok Laptop work/a": 2,
+		"agents-allowed=all, without confirmation Laptop": 2, "agents-allowed=all, without confirmation Tablet": 0,
+	} {
+		if got := count(line); got != want {
+			t.Errorf("%q is in the log %d times, not %d:\n%s", line, got, want, strings.Join(log, "\n"))
+		}
+	}
+	body, err := os.ReadFile(filepath.Join(a.folder, "access.log"))
+	if err != nil || strings.Contains(string(body), "asked-") || strings.Contains(string(body), "need permission") {
+		t.Error("the log has a prompt", err)
+	}
+}
+
+// Once the owner has turned it off, or has taken the access away, nothing is typed anymore.
+func TestTakingBackWaitsForSending(t *testing.T) {
+	for name, back := range map[string]func(a *app, d access.Device){
+		"asks again": func(a *app, d access.Device) { a.unasked(d, false) },
+		"agents off": func(a *app, d access.Device) { a.allow(d, access.AgentsOff) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newApp(t)
+			a.project()
+			d, info := a.approved("Laptop")
+			a.unasked(info, true)
+			d.open("work", "a")
+			at := named("work", "a")
+			d.draft(at, "text")
+			sent := make(chan *api.Error, 1)
+			go func() { sent <- d.call("agent-submit", at, nil) }()
+			eventually(t, "the text is being typed", func() bool { return a.info(info.ID, at).Status == session.Working })
+			back(a, info)
+			log := a.log()
+			if n := len(log); !strings.HasPrefix(log[n-1], "agents-allowed=") || log[n-2] != "agent-submit=without confirmation Laptop work/a" {
+				t.Errorf("%q", log)
+			}
+			if err := <-sent; err != nil {
+				t.Errorf("%+v", err)
+			}
+			if d.draftFails(at, "more") != (name == "agents off") {
+				t.Error("wrong access afterwards")
+			}
+		})
+	}
+}
+
+// draftFails waits until the session is idle, if agents may see that, and reports whether a text is refused.
+func (d *device) draftFails(at api.AgentArgs, text string) bool {
+	d.t.Helper()
+	_ = d.call("agent-wait", api.AgentWaitArgs{AgentArgs: at, Until: session.ForDone, Seconds: 20}, nil)
+	return d.call("agent-draft", api.AgentDraftArgs{AgentArgs: at, Text: text}, nil) != nil
+}
+
+// Neither the device nor an agent on it can choose that the owner is not asked.
+func TestOnlyTheOwnerTurnsConfirmingOff(t *testing.T) {
+	a := newApp(t)
+	a.project()
+	d, info := a.approved("Laptop")
+	a.allow(info, access.AgentsAll)
+	d.open("work", "a")
+	at := named("work", "a")
+	d.draft(at, "text")
+	for op, args := range map[string]any{
+		"agent-submit": map[string]any{"project": "work", "terminal": "a", "skipConfirm": true},
+		"agent-draft":  map[string]any{"project": "work", "terminal": "a", "text": "x", "replace": true, "skipConfirm": true},
+		"agent-start":  map[string]any{"project": "work", "name": "b", "skipConfirm": true},
+	} {
+		if d.call(op, args, nil) == nil {
+			t.Errorf("%s was accepted", op)
+		}
+	}
+	for _, op := range []string{"set-agents", "agents", "agent-allow", "agent-set", "agent-confirm", "settings", "save"} {
+		if err := d.call(op, map[string]any{"id": info.ID, "mode": "all", "skipConfirm": true}, nil); err == nil || err.Code != api.NoRight {
+			t.Errorf("%s: %+v", op, err)
+		}
+	}
+	if a.access.SkipsConfirm(info.ID) {
+		t.Error("it is on")
+	}
+	var s delegate.Session
+	if d.must("agent-submit", at, &s); s.Status != session.Confirm {
+		t.Errorf("%+v", s)
 	}
 }
