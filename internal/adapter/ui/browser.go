@@ -29,6 +29,8 @@ type Browsers interface {
 	Selected() (browser.Browser, error)
 	Open(id, address string) error
 	OpenProfile(id string) error
+	OwnProfiles() []browser.OwnProfile
+	OpenOwn(path, directory, address string) error
 }
 
 // BrowserService is the API of the UI for the browser and its profiles. It is only for the window: the
@@ -124,6 +126,16 @@ func (s *BrowserService) Open(id, address string) error { return s.browsers.Open
 
 // OpenProfile opens a window of the browser with the profile, for example to sign in somewhere.
 func (s *BrowserService) OpenProfile(id string) error { return s.browsers.OpenProfile(id) }
+
+// OwnProfiles returns the profiles that the user has made in Chrome or Brave itself. They hold every login
+// of the user, so agents never get one, and this is only for the page of the app.
+func (s *BrowserService) OwnProfiles() []browser.OwnProfile { return s.browsers.OwnProfiles() }
+
+// OpenOwn opens a web page with one of those profiles, or only a window of it without an address. The
+// address is checked, and so is that the profile is in the list.
+func (s *BrowserService) OpenOwn(path, directory, address string) error {
+	return s.browsers.OpenOwn(path, directory, address)
+}
 
 // OpenInDefault opens a web page in the default browser of the user, without a profile of FoxTerm.
 func (s *BrowserService) OpenInDefault(address string) error {

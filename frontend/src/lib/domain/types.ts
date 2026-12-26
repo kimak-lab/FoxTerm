@@ -26,6 +26,7 @@ export type {
 	BannedSites,
 	Browser,
 	BrowserUse,
+	OwnProfile,
 	Profile,
 	ProfileAccess
 } from '../../../bindings/foxterm/internal/domain/browser';

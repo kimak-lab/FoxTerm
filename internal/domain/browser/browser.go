@@ -97,3 +97,21 @@ func (a Access) Takes(next Access) bool {
 	}
 	return a.All || slices.ContainsFunc(a.Projects, func(p AllowedProject) bool { return !slices.Contains(next.Projects, p) })
 }
+
+// OwnProfile is a profile that the user made in the browser itself. FoxTerm keeps nothing in it, and only
+// asks the browser to open a window with it.
+type OwnProfile struct {
+	// Browser is the name of the browser, and Path its program.
+	Browser string `json:"browser"`
+	Path    string `json:"path"`
+	// Directory is the name of its folder, which the browser knows it by. Names can be the same.
+	Directory string `json:"directory"`
+	Name      string `json:"name"`
+	// Account is the address that the profile is signed in to the browser with, or "".
+	Account string `json:"account"`
+	// LastUsed is set for the one that the user had open last in this browser.
+	LastUsed bool `json:"lastUsed"`
+}
+
+// ErrNoOwnProfile means that the browser no longer has the profile.
+var ErrNoOwnProfile = errors.New("This profile is no longer in your browser. Choose another one.")

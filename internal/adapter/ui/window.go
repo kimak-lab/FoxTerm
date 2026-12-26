@@ -30,7 +30,7 @@ func (a *App) openWindow() {
 	a.window = window
 	prefs, parts := a.prefs, a.parts
 	prefs.app, prefs.window, prefs.manager, prefs.remote = a.app, window, parts.Manager, parts.Host.Set
-	parts.Browsers.Use(prefs.selectBrowser, parts.Manager.Projects)
+	parts.Browsers.Use(prefs.selectBrowser, prefs.findBrowsers, parts.Manager.Projects)
 	prefs.changed = func() { a.app.Event.Emit("settings", prefs.Get()) }
 	prefs.notifying = func(on bool) {
 		if !on {

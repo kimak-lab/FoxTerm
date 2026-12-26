@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { BrowserService, SettingsService, Install, BrowserKind as Kind } from '#lib/infra/backend.ts';
-	import type { AgentAccess, AgentTools, Profile } from '#lib/domain/types.ts';
+	import { groups, keyOf, title } from '#lib/domain/own-profiles.ts';
+	import type { AgentAccess, AgentTools, OwnProfile, Profile } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -38,6 +39,8 @@
 	let profiles = $state.raw<Profile[]>();
 	/** Why the profiles cannot be shown. */
 	let profilesError = $state('');
+	/** The profiles that the user has in Chrome or Brave itself. */
+	let own = $state.raw<OwnProfile[]>([]);
 	let warning = $state('');
 	/** The ID of the profile whose browser is starting. */
 	let opening = $state('');
@@ -74,6 +77,28 @@
 		} catch (e) {
 			profiles = undefined;
 			profilesError = errorText(e);
+		}
+	}
+
+	async function loadOwn() {
+		try {
+			own = (await BrowserService.OwnProfiles()) ?? [];
+		} catch (e) {
+			error = errorText(e);
+		}
+	}
+
+	async function openOwn(profile: OwnProfile) {
+		error = warning = '';
+		opening = keyOf(profile);
+		try {
+			await BrowserService.OpenOwn(profile.path, profile.directory, '');
+		} catch (e) {
+			error = errorText(e);
+			// It may be gone since the list was read.
+			await loadOwn();
+		} finally {
+			opening = '';
 		}
 	}
 
@@ -145,6 +170,7 @@
 
 	$effect(() => {
 		void load();
+		void loadOwn();
 		// A browser may have been installed or removed since the app started.
 		settings.reload().catch((e) => (error = errorText(e)));
 	});
@@ -250,7 +276,7 @@
 
 <Field.Set class="min-w-0">
 	<Field.Legend>Browser</Field.Legend>
-	<Field.Description>The browser that the profiles below are for. Your own profiles in it are never opened or changed.</Field.Description>
+	<Field.Description>The browser that the profiles of FoxTerm are for.</Field.Description>
 	<Field.Group class="gap-3">
 		{#if !selected}
 			<p class="text-sm" role="status">
@@ -288,7 +314,7 @@
 
 {#if profiles}
 	<Field.Set class="min-w-0">
-		<Field.Legend>Profiles</Field.Legend>
+		<Field.Legend>Profiles of FoxTerm</Field.Legend>
 		<Field.Description>Each profile keeps its own logins, cookies, and history, so you sign in once in each.</Field.Description>
 		<div class="grid gap-3">
 			<ul bind:this={list} class="grid gap-3" aria-label="Profiles">
@@ -354,6 +380,29 @@
 		</div>
 	</Field.Set>
 {/if}
+
+{#each groups(own) as group (group.browser)}
+	<Field.Set class="min-w-0">
+		<Field.Legend>Your profiles in {group.browser}</Field.Legend>
+		<Field.Description>
+			Found in {group.browser} on this computer. Open page can use them, with the logins that you have there. Agents cannot, and
+			FoxTerm changes nothing in them.
+		</Field.Description>
+		<ul class="grid gap-3" aria-label="Your profiles in {group.browser}">
+			{#each group.profiles as profile (profile.directory)}
+				<li class="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2">
+					<div class="min-w-0 flex-1 basis-40 text-sm">
+						<p class="font-medium wrap-anywhere">{profile.name}</p>
+						<p class="text-muted-foreground wrap-anywhere">{profile.account || profile.directory}</p>
+					</div>
+					<Button variant="outline" size="sm" aria-label="Open your profile {title(profile)}" onclick={() => !opening && openOwn(profile)}>
+						Open
+					</Button>
+				</li>
+			{/each}
+		</ul>
+	</Field.Set>
+{/each}
 
 {#if profiles}<BrowserSites />{/if}
 

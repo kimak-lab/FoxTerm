@@ -21,7 +21,7 @@ import (
 )
 
 // A profile is a folder with everything that a browser keeps, so also the logins of the user. FoxTerm
-// makes its own ones, and never opens, copies, or changes those of the user.
+// makes its own ones, and never copies or changes those of the user (see own.go for how it opens them).
 //
 // Nothing here logs what is in a profile, or puts it in an error: even the names of its files tell which
 // sites were visited.

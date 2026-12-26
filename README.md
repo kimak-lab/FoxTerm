@@ -22,7 +22,7 @@ FoxTerm is a desktop app for Linux and Windows for running interactive Claude Co
 - **Control over MCP**: an agent can start a session, send a prompt, wait for the answer, and read the screen.
 - **You keep the approvals**: permission and folder trust dialogs can only be answered in the app window.
 - **Your other computers**: use the terminals of one computer from another one, over ssh, and let your agents open sessions there. Both are off until you turn them on.
-- **A browser for your pages**: open the page of a project in Chrome or Brave, with logins that are kept apart from your own browser.
+- **A browser for your pages**: open the page of a project in Chrome or Brave, with logins that are kept apart from your own browser, or with a profile that you already have there.
 - **Signed updates**: every release is signed, and the app checks the signature before it updates itself.
 
 Built with [Go](https://go.dev), [Wails v3](https://wails.io), [SvelteKit](https://svelte.dev), and [xterm.js](https://xtermjs.org).
@@ -190,7 +190,9 @@ A computer that you approve can answer permission dialogs and open shells. Its A
 
 **Open page** in the header of a project opens a web page, such as `localhost:5173`, in a window of Google Chrome or Brave. Only `http` and `https` addresses are opened. The window is not inside FoxTerm: pages never run in the FoxTerm window.
 
-The window uses a profile of FoxTerm. A profile keeps its own logins, cookies, and history, so you sign in once in each, also after FoxTerm and the browser have been closed. FoxTerm does not open or change the profiles that you have in the browser yourself. Make, rename, and delete profiles under **Settings > Browser**. Deleting one deletes all its logins, and is refused while its browser is open.
+The window uses a profile of FoxTerm. A profile keeps its own logins, cookies, and history, so you sign in once in each, also after FoxTerm and the browser have been closed. Make, rename, and delete profiles under **Settings > Browser**. Deleting one deletes all its logins, and is refused while its browser is open.
+
+**Open page** also lists the profiles that you already have in Chrome, Brave, or Edge, with the account that each is signed in with. The page then opens in your own browser, with the logins that you have there. FoxTerm finds these profiles by itself: it reads the list that the browser keeps for its profile menu (`Local State`), and nothing inside of the profiles. It does not copy or change them. Agents cannot use them, and neither can the browser panel.
 
 FoxTerm installs and downloads no browser. On Windows, it uses Microsoft Edge if neither Chrome nor Brave is installed. Edge signs its profiles in with your Windows account by default, so a new profile in it may not be empty. **Other…** takes another program, which must be based on Chromium. Browsers from Snap or Flatpak are not supported, because their sandbox cannot reach the profiles. Without a browser, **Open in default browser** opens the page without a profile of FoxTerm.
 

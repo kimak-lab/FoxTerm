@@ -30,6 +30,8 @@ type Facade struct {
 	env []string
 	// selected returns the browser to run, as the settings say now.
 	selected func() (browser.Browser, error)
+	// found returns the browsers on this computer, as they are now.
+	found func() []browser.Browser
 	// projects returns the projects of this computer, as they are now.
 	projects func() []session.Project
 
@@ -82,9 +84,9 @@ func browserFolder(data string) (string, error) {
 	return filepath.Join(data, "browser"), nil
 }
 
-// Use says how to find the browser and the projects, once the app has them.
-func (s *Facade) Use(selected func() (browser.Browser, error), projects func() []session.Project) {
-	s.selected, s.projects = selected, projects
+// Use says how to find the browser to run, all browsers, and the projects, once the app has them.
+func (s *Facade) Use(selected func() (browser.Browser, error), found func() []browser.Browser, projects func() []session.Project) {
+	s.selected, s.found, s.projects = selected, found, projects
 }
 
 // Changes is told when an agent starts or stops using a profile.
@@ -554,6 +556,15 @@ func (s *Facade) Open(id, address string) error {
 // OpenProfile opens a window of the browser with the profile, for example to sign in somewhere.
 func (s *Facade) OpenProfile(id string) error {
 	return s.launch(id, "")
+}
+
+// OwnProfiles returns the profiles that the user has in the browsers of this computer, as they are now.
+func (s *Facade) OwnProfiles() []browser.OwnProfile { return Own(s.found(), s.env) }
+
+// OpenOwn opens a web page with a profile of the user, in the browser at path, or only a window of the
+// profile without an address.
+func (s *Facade) OpenOwn(path, directory, address string) error {
+	return OpenOwn(s.found(), path, directory, address, s.env)
 }
 
 // launch starts the browser with a profile. An address has been checked.

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { BrowserService, SettingsService, BrowserKind as Kind } from '#lib/infra/backend.ts';
 	import { browserUses, watchedWarning } from '#lib/state/browser-uses.svelte.ts';
-	import type { Browser, Profile, Project } from '#lib/domain/types.ts';
+	import { fromKey, groups, keyOf, title } from '#lib/domain/own-profiles.ts';
+	import type { Browser, OwnProfile, Profile, Project } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -39,6 +40,8 @@
 	/** Not set until they have been read, or if they cannot be. */
 	let profiles = $state.raw<Profile[]>();
 	let profilesError = $state('');
+	/** The profiles that the user has in Chrome or Brave itself, as they are now. */
+	let own = $state.raw<OwnProfile[]>([]);
 	/** The browser that would be started. */
 	let browser = $state.raw<Browser>();
 	/** Why there is none. */
@@ -49,15 +52,24 @@
 	const profile = $derived(profiles?.find((p) => p.id === profileId));
 	/** Agents would see what is opened with the chosen profile. */
 	const watched = $derived(!!profile && browserUses.controls(profile.id));
-	const items = $derived(profiles?.map((p) => ({ value: p.id, label: p.name })) ?? []);
+	const ownProfile = $derived(fromKey(own, profileId));
+	const ofFoxTerm = $derived(profiles?.map((p) => ({ value: p.id, label: p.name })) ?? []);
+	const ofBrowsers = $derived(
+		groups(own).map((g) => ({ browser: g.browser, items: g.profiles.map((p) => ({ value: keyOf(p), label: title(p) })) }))
+	);
+	const items = $derived([...ofFoxTerm, ...ofBrowsers.flatMap((g) => g.items)]);
 	/** Whether the user has chosen a browser in the settings. */
 	const chosen = $derived(settings.current.programs.browser);
 
 	async function loadProfiles() {
 		try {
-			const list = (await BrowserService.Profiles()) ?? [];
-			if (!list.some((p) => p.id === profileId)) profileId = list[0]?.id ?? '';
-			profiles = list;
+			const [list, found] = await Promise.all([BrowserService.Profiles(), BrowserService.OwnProfiles()]);
+			own = found ?? [];
+			if (!list?.some((p) => p.id === profileId) && !fromKey(own, profileId)) {
+				const recent = own.find((p) => p.lastUsed) ?? own[0];
+				profileId = list?.[0]?.id ?? (recent ? keyOf(recent) : '');
+			}
+			profiles = list ?? [];
 		} catch (e) {
 			profilesError = errorText(e);
 		}
@@ -106,6 +118,7 @@
 		e.preventDefault();
 		if (!browser || !profiles || busy) return;
 		void attempt(async () => {
+			if (ownProfile) return BrowserService.OpenOwn(ownProfile.path, ownProfile.directory, address);
 			if (!profiles!.length) {
 				const made = await BrowserService.Create(name);
 				profiles = [made];
@@ -124,7 +137,7 @@
 			<Dialog.Header>
 				<Dialog.Title>Open page</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					Opens a page of {project.name}{projects.on(project.id)} in a browser window that keeps its own logins.
+					Opens a page of {project.name}{projects.on(project.id)} in a browser window, with the logins of the profile that you choose.
 				</Dialog.Description>
 			</Dialog.Header>
 			<Field.Group>
@@ -149,7 +162,7 @@
 					{/if}
 				</Field.Field>
 				{#if browser}
-					{#if profiles?.length}
+					{#if profiles && items.length}
 						<Field.Field>
 							<Field.Label for="{uid}-profile">Profile</Field.Label>
 							<Select.Root type="single" {items} bind:value={profileId}>
@@ -157,13 +170,28 @@
 									<Select.Value />
 								</Select.Trigger>
 								<Select.Content>
-									{#each items as item (item.value)}
-										<Select.Item {...item} />
+									{#if ofFoxTerm.length}
+										<Select.Group>
+											<Select.Label>Profiles of FoxTerm</Select.Label>
+											{#each ofFoxTerm as item (item.value)}
+												<Select.Item {...item} />
+											{/each}
+										</Select.Group>
+									{/if}
+									{#each ofBrowsers as group (group.browser)}
+										<Select.Group>
+											<Select.Label>Your profiles in {group.browser}</Select.Label>
+											{#each group.items as item (item.value)}
+												<Select.Item {...item} />
+											{/each}
+										</Select.Group>
 									{/each}
 								</Select.Content>
 							</Select.Root>
 							{#if watched}
 								<p id="{uid}-watched" class="text-destructive text-sm" role="alert">{watchedWarning}</p>
+							{:else if ownProfile}
+								<Field.Description>Opens in your own {ownProfile.browser}, with the logins that you have there.</Field.Description>
 							{:else if profile?.kind === Kind.ForAgents}
 								<Field.Description>
 									Sign in to your websites here before agents use this profile, then close the browser window.
@@ -177,7 +205,7 @@
 							<Field.Description>A profile keeps its own logins, so you sign in once in it.</Field.Description>
 						</Field.Field>
 					{/if}
-					<p class="text-muted-foreground text-sm wrap-anywhere">Browser: {browser.name}</p>
+					<p class="text-muted-foreground text-sm wrap-anywhere">Browser: {ownProfile?.browser ?? browser.name}</p>
 					{#if profilesError}<Field.Error class="wrap-anywhere">{profilesError}</Field.Error>{/if}
 				{:else if browserError}
 					<div class="grid gap-2 text-sm" role="status">

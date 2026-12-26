@@ -66,8 +66,8 @@ type Parts struct {
 // AppBrowsers is what the app itself does with the browsers, besides what the page can do.
 type AppBrowsers interface {
 	Browsers
-	// Use says how to find the browser and the projects.
-	Use(selected func() (browser.Browser, error), projects func() []session.Project)
+	// Use says how to find the browser to run, all browsers, and the projects.
+	Use(selected func() (browser.Browser, error), found func() []browser.Browser, projects func() []session.Project)
 	// ServePanel runs the browser panel of one connection of the page, until it ends.
 	ServePanel(browser.ViewConn)
 	// WindowShown is told whether the window of the app can be seen.

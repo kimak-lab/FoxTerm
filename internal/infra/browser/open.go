@@ -38,9 +38,14 @@ func (p *Profiles) Open(b browser.Browser, id, address string, env []string) err
 	if err != nil {
 		return err
 	}
+	return run(b, arguments(folder, address), env)
+}
+
+// run starts a browser of the user, and reports if it ends right away.
+func run(b browser.Browser, args, env []string) error {
 	cmd, err := start(func() *exec.Cmd {
 		// Nothing that reaches the output of the browser is kept: it can name the pages.
-		cmd := exec.Command(b.Path, arguments(folder, address)...)
+		cmd := exec.Command(b.Path, args...)
 		cmd.Env = procenv.ShellEnv(env)
 		// Not the folder that FoxTerm was started in, which Windows would keep the browser holding.
 		if home, err := os.UserHomeDir(); err == nil {
