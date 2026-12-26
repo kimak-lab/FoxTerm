@@ -75,7 +75,9 @@ test('characters that cannot be seen are marked in texts from a server', () => {
 
 test('the page makes no HTML from a string', () => {
 	const src = new URL('../src/', import.meta.url);
-	const names = readdirSync(src, { recursive: true }).filter((name) => /\.(ts|js|svelte)$/.test(name));
+	const names = readdirSync(src, { recursive: true })
+		.map((name) => name.replaceAll('\\', '/'))
+		.filter((name) => /\.(ts|js|svelte)$/.test(name));
 	assert.ok(names.includes('lib/editor.ts'));
 	for (const name of names) {
 		const found = readFileSync(new URL(name, src), 'utf8').match(
