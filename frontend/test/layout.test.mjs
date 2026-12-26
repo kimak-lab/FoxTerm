@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carry, fit, keep, move, neighbour, rename, swap } from '../src/lib/domain/layout.ts';
+import { carry, fit, keep, move, neighbour, rename, sideAt, swap } from '../src/lib/domain/layout.ts';
 
 const names = (rows) => rows.map((r) => r.tiles.map((t) => t.name).join(' ')).join(' | ');
 const sizes = (rows) => rows.map((r) => [Math.round(r.height), ...r.tiles.map((t) => Math.round(t.width))]);
@@ -101,4 +101,16 @@ test('a kept layout follows renamed terminals and a changed folder', () => {
 	assert.equal(carry(kept, '/p', '/p', new Map()), undefined);
 	assert.equal(carry(kept, '/none', '/new', new Map([['a', 'x']])), undefined);
 	assert.equal(names(kept['/p']), 'a b | c', 'the input is not modified');
+});
+
+test('the side of a tile is a quarter at the top or bottom, or a half', () => {
+	const box = { left: 100, top: 50, width: 200, height: 400 };
+	const at = (x, y) => sideAt(box, x, y);
+	assert.equal(at(110, 60), 'top');
+	assert.equal(at(290, 149), 'top');
+	assert.equal(at(110, 150), 'left');
+	assert.equal(at(199, 250), 'left');
+	assert.equal(at(200, 250), 'right');
+	assert.equal(at(290, 350), 'right');
+	assert.equal(at(110, 351), 'bottom');
 });

@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { Cursor, PreventSelection } from '@dnd-kit/dom';
+	import { DragDropProvider } from '@dnd-kit/svelte';
 	import { tick, untrack } from 'svelte';
 	import type { SvelteSet } from 'svelte/reactivity';
+	import { droppedAt, movedTo, pointerSensors, type DragOperation } from '#lib/components/common/drag.ts';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
-	import { move, neighbour, swap, type Side } from '#lib/domain/layout.ts';
+	import { move, neighbour, sideAt, swap, type Side } from '#lib/domain/layout.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import type { Info } from '#lib/domain/types.ts';
 	import { focusTerminal } from '#lib/state/terminal.ts';
@@ -17,8 +20,6 @@
 
 	let { onclose, onScreen }: Props = $props();
 
-	/** Distance before a press counts as a drag, so that a plain click stays a click. */
-	const DRAG_START = 5;
 	const MIN_ROW_HEIGHT = 200;
 
 	// The grid is only rebuilt when terminals change place. While a divider is dragged, paneforge
@@ -65,55 +66,28 @@
 	function target(x: number, y: number, name: string) {
 		const tile = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-tile]');
 		if (!tile || tile.dataset.tile === name) return {};
-		const box = tile.getBoundingClientRect();
-		const fromTop = (y - box.top) / box.height;
-		const side: Side =
-			fromTop < 0.25 ? 'top' : fromTop > 0.75 ? 'bottom' : x < box.left + box.width / 2 ? 'left' : 'right';
-		return { over: tile.dataset.tile, side };
+		return { over: tile.dataset.tile, side: sideAt(tile.getBoundingClientRect(), x, y) };
 	}
 
-	function grab(e: PointerEvent, name: string) {
-		if (e.button !== 0) return;
-		const stop = new AbortController();
-		const options = { signal: stop.signal };
-		const finish = () => {
-			stop.abort();
-			drag = undefined;
-			document.body.style.cursor = '';
-		};
-		addEventListener(
-			'pointermove',
-			(m) => {
-				if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < DRAG_START) return;
-				document.body.style.cursor = 'grabbing';
-				drag = { name, ...target(m.clientX, m.clientY, name) };
-			},
-			options
-		);
-		addEventListener(
-			'pointerup',
-			() => {
-				if (drag?.over && drag.side) projects.arrange(move(projects.rows, name, drag.over, drag.side));
-				const t = terminal(name);
-				finish();
-				if (t) {
-					projects.select(t);
-					focusTerminal(t.id);
-				}
-			},
-			options
-		);
-		addEventListener('pointercancel', finish, options);
-		addEventListener(
-			'keydown',
-			(k) => {
-				if (k.key !== 'Escape') return;
-				k.preventDefault();
-				k.stopPropagation();
-				finish();
-			},
-			{ ...options, capture: true }
-		);
+	const sensors = pointerSensors((e) => (e.target as Element).closest('[data-action]') !== null);
+
+	// The library only follows the pointer. It finds no targets without moving the tile itself, which must stay.
+	function aim({ source, position }: DragOperation) {
+		if (!source) return;
+		const name = String(source.id);
+		drag = { name, ...target(position.current.x, position.current.y, name) };
+	}
+
+	function release(end: DragOperation, canceled: boolean) {
+		if (!canceled) aim(end);
+		const dropped = drag;
+		drag = undefined;
+		if (!dropped || canceled) return;
+		if (dropped.over && dropped.side) projects.arrange(move(projects.rows, dropped.name, dropped.over, dropped.side));
+		const t = terminal(dropped.name);
+		if (!t) return;
+		projects.select(t);
+		focusTerminal(t.id);
 	}
 
 	/** A grid with many rows scrolls, so a tile can be out of sight. */
@@ -142,43 +116,44 @@
 	}
 </script>
 
-{#if projects.maximized}
-	<div class="h-full p-2">
-		<TerminalTile terminal={projects.maximized} onclose={() => onclose(projects.maximized!)} />
-	</div>
-{:else}
-	<div class="h-full overflow-y-auto p-2" data-scroll>
-		{#key shape}
-			{const initial = untrack(() => projects.rows)}
-			<div class="h-full" style:min-height="{initial.length * MIN_ROW_HEIGHT}px">
-				<Resizable.PaneGroup bind:this={rowPanes} direction="vertical" onLayoutChange={resizeRows}>
-					{#each initial as row, i (row.tiles[0].name)}
-						{#if i}<Resizable.Handle class="my-1 bg-transparent" withHandle />{/if}
-						<Resizable.Pane defaultSize={row.height} minSize={Math.min(15, 100 / initial.length)} order={i}>
-							<Resizable.PaneGroup bind:this={columnPanes[i]} direction="horizontal" onLayoutChange={(sizes) => resizeColumns(i, sizes)}>
-								{#each row.tiles as tile, j (tile.name)}
-									{const t = $derived(terminal(tile.name))}
-									{#if j}<Resizable.Handle class="mx-1 bg-transparent" withHandle />{/if}
-									<Resizable.Pane defaultSize={tile.width} minSize={15} order={j}>
-										{#if t}
-											<div class="h-full" {@attach watch(tile.name)}>
-												<TerminalTile
-													terminal={t}
-													onclose={() => onclose(t)}
-													ongrab={(e) => grab(e, tile.name)}
-													onstep={(by) => step(tile.name, by)}
-													dragging={drag?.name === tile.name}
-													dropSide={drag?.over === tile.name ? drag.side : undefined}
-												/>
-											</div>
-										{/if}
-									</Resizable.Pane>
-								{/each}
-							</Resizable.PaneGroup>
-						</Resizable.Pane>
-					{/each}
-				</Resizable.PaneGroup>
-			</div>
-		{/key}
-	</div>
-{/if}
+<DragDropProvider {sensors} plugins={[Cursor, PreventSelection]} onDragMove={(e) => aim(movedTo(e))} onDragEnd={(e) => release(droppedAt(e), e.canceled)}>
+	{#if projects.maximized}
+		<div class="h-full p-2">
+			<TerminalTile terminal={projects.maximized} onclose={() => onclose(projects.maximized!)} />
+		</div>
+	{:else}
+		<div class="h-full overflow-y-auto p-2" data-scroll>
+			{#key shape}
+				{const initial = untrack(() => projects.rows)}
+				<div class="h-full" style:min-height="{initial.length * MIN_ROW_HEIGHT}px">
+					<Resizable.PaneGroup bind:this={rowPanes} direction="vertical" onLayoutChange={resizeRows}>
+						{#each initial as row, i (row.tiles[0].name)}
+							{#if i}<Resizable.Handle class="my-1 bg-transparent" withHandle />{/if}
+							<Resizable.Pane defaultSize={row.height} minSize={Math.min(15, 100 / initial.length)} order={i}>
+								<Resizable.PaneGroup bind:this={columnPanes[i]} direction="horizontal" onLayoutChange={(sizes) => resizeColumns(i, sizes)}>
+									{#each row.tiles as tile, j (tile.name)}
+										{const t = $derived(terminal(tile.name))}
+										{#if j}<Resizable.Handle class="mx-1 bg-transparent" withHandle />{/if}
+										<Resizable.Pane defaultSize={tile.width} minSize={15} order={j}>
+											{#if t}
+												<div class="h-full" {@attach watch(tile.name)}>
+													<TerminalTile
+														terminal={t}
+														onclose={() => onclose(t)}
+														onstep={(by) => step(tile.name, by)}
+														dragging={drag?.name === tile.name}
+														dropSide={drag?.over === tile.name ? drag.side : undefined}
+													/>
+												</div>
+											{/if}
+										</Resizable.Pane>
+									{/each}
+								</Resizable.PaneGroup>
+							</Resizable.Pane>
+						{/each}
+					</Resizable.PaneGroup>
+				</div>
+			{/key}
+		</div>
+	{/if}
+</DragDropProvider>

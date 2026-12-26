@@ -128,6 +128,8 @@ interface View {
 	/** Moves the terminal up as far as what lies over it needs. */
 	lift: () => void;
 	focus: () => void;
+	/** Does nothing until the terminal takes typing. */
+	paste: (text: string) => void;
 	selection: () => string;
 	restyle: (options: ITerminalOptions) => void;
 	/** Fits the terminal to its tile. */
@@ -229,6 +231,14 @@ export function focusTerminal(id: string) {
 	const view = views.get(id);
 	requested = view ? undefined : id;
 	view?.focus();
+}
+
+/** Pastes texts into a terminal, each on its own, and moves typing there. */
+export function pasteInto(id: string, texts: string[]) {
+	const view = views.get(id);
+	if (!view) return;
+	for (const text of texts) view.paste(text);
+	focusTerminal(id);
 }
 
 /** Focus is lost when its element moves. It is only restored if no other element has taken it. */
@@ -433,6 +443,9 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		host,
 		lift,
 		focus: () => term.focus(),
+		paste: (text) => {
+			if (ready) term.paste(text);
+		},
 		selection: () => term.getSelection(),
 		restyle(options) {
 			term.options = options;

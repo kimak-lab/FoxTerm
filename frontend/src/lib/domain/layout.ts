@@ -9,6 +9,14 @@ export type Side = 'left' | 'right' | 'top' | 'bottom';
 
 export const COLUMNS = 2;
 
+/** The side of a tile that a point in it is for: the top or bottom quarter, or else the left or right half. */
+export function sideAt(box: { left: number; top: number; width: number; height: number }, x: number, y: number): Side {
+	const fromTop = (y - box.top) / box.height;
+	if (fromTop < 0.25) return 'top';
+	if (fromTop > 0.75) return 'bottom';
+	return x < box.left + box.width / 2 ? 'left' : 'right';
+}
+
 const copy = (rows: readonly Row[]): Row[] => rows.map((r) => ({ ...r, tiles: r.tiles.map((t) => ({ ...t })) }));
 
 /** Makes the sizes add up to 100. A size of 0 means the average of the others. */

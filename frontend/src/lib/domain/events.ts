@@ -7,6 +7,15 @@ export interface FileChanges {
 	changes: { path: string; folder: boolean; gone: boolean }[];
 }
 
+/** The data of the "files-dropped" event. */
+export interface FilesDropped {
+	terminal: string;
+	/** What to paste, each on its own. */
+	texts: string[] | null;
+	/** Why nothing may be pasted, or "". */
+	error: string;
+}
+
 /** The data of the "language-changed" event. */
 export interface LanguageChange {
 	projectId: string;

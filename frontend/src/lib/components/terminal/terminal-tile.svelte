@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { createDraggable } from '@dnd-kit/svelte';
 	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
 	import CommentIcon from '@lucide/svelte/icons/message-square';
 	import GripIcon from '@lucide/svelte/icons/grip-vertical';
@@ -9,6 +10,7 @@
 	import BranchIcon from '@lucide/svelte/icons/git-branch';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { SessionService, Connection, Kind, Status } from '#lib/infra/backend.ts';
+	import { on } from '#lib/infra/events.ts';
 	import type { Answer, Info } from '#lib/domain/types.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
 	import { comments } from '#lib/state/comments.svelte.ts';
@@ -28,22 +30,29 @@
 	import { agentLabel, needsYou, statusColor, statusLabel } from '#lib/state/labels.ts';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
-	import { answerControl, askControl, focusTerminal, setControlled, setQuestion, showTerminal, takeControl } from '#lib/state/terminal.ts';
+	import { answerControl, askControl, focusTerminal, pasteInto, setControlled, setQuestion, showTerminal, takeControl } from '#lib/state/terminal.ts';
 	import { cn } from '#lib/utils.js';
 	import SendQuestion from '#lib/components/terminal/send-question.svelte';
 
 	interface Props {
 		terminal: Info;
 		onclose: () => void;
-		/** Starts dragging the tile. Absent while the tile is maximized. */
-		ongrab?: (e: PointerEvent) => void;
-		/** Swaps places with the previous or next tile. */
+		/** Swaps places with the previous or next tile. Absent while the tile is maximized, and then cannot be dragged. */
 		onstep?: (step: -1 | 1) => void;
 		dragging?: boolean;
 		dropSide?: Side;
 	}
 
-	let { terminal: t, onclose, ongrab, onstep, dragging = false, dropSide }: Props = $props();
+	let { terminal: t, onclose, onstep, dragging = false, dropSide }: Props = $props();
+
+	const draggable = createDraggable({
+		get id() {
+			return t.name;
+		},
+		get disabled() {
+			return !onstep;
+		}
+	});
 
 	let error = $state('');
 	let opening = $state(false);
@@ -57,6 +66,13 @@
 	$effect(() => setControlled(id, t.controller !== ''));
 	// The text of an agent on another computer is not in the terminal, so Enter there does not send it.
 	$effect(() => setQuestion(id, t.question ? '' : t.confirmId));
+	$effect(() =>
+		on('files-dropped', ({ data }) => {
+			if (data.terminal !== id) return;
+			error = data.error;
+			if (data.texts) pasteInto(id, data.texts);
+		})
+	);
 	const offline = $derived((projects.computerOf(id)?.status ?? Connection.Online) !== Connection.Online);
 	const active = $derived(projects.current?.name === t.name);
 	const maximized = $derived(projects.maximized?.name === t.name);
@@ -142,6 +158,7 @@
 
 <section
 	data-tile={t.name}
+	{@attach draggable.attach}
 	aria-label="Terminal {t.name}"
 	class={cn(
 		'bg-background relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border',
@@ -151,18 +168,22 @@
 	)}
 	onfocusin={() => projects.select(t)}
 >
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<!-- A click only moves typing to the terminal, which the keyboard reaches by itself. -->
+	<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
 	<header
-		class={cn('bg-card @container flex h-8 shrink-0 items-center gap-1.5 border-b pr-1 pl-1 text-xs select-none', ongrab && 'cursor-grab touch-none')}
-		onpointerdown={(e) => {
-			if ((e.target as Element).closest('[data-action]')) return;
-			ongrab?.(e);
+		class={cn('bg-card @container flex h-8 shrink-0 items-center gap-1.5 border-b pr-1 pl-1 text-xs select-none', onstep && 'cursor-grab touch-none')}
+		{@attach draggable.attachHandle}
+		onclick={(e) => {
+			// Enter on the grip is a click without a count.
+			if (!onstep || !e.detail || (e.target as Element).closest('[data-action]')) return;
+			projects.select(t);
+			focusTerminal(t.id);
 		}}
 		ondblclick={(e) => {
 			if (!(e.target as Element).closest('[data-action]')) projects.toggleMaximized(t);
 		}}
 	>
-		{#if ongrab}
+		{#if onstep}
 			<Button
 				variant="ghost"
 				size="icon-xs"
@@ -310,7 +331,14 @@
 			</Empty.Root>
 		{:else}
 			{#key id}
-				<div class="min-h-0 flex-1 overflow-hidden py-1 pl-2" {@attach (node) => showTerminal(node, id, kind)}></div>
+				<!-- Files can be dropped here. Wails adds the class while they are over it, so nothing here may change the
+				classes. What the app does with the files is in dropped.go. -->
+				<div
+					class="after:bg-primary/20 after:border-primary relative min-h-0 flex-1 overflow-hidden py-1 pl-2 after:pointer-events-none after:absolute after:inset-0 after:z-10 after:hidden after:rounded-b-lg after:border-2 [&.file-drop-target-active]:after:block"
+					data-file-drop-target
+					data-terminal={id}
+					{@attach (node) => showTerminal(node, id, kind)}
+				></div>
 			{/key}
 		{/if}
 		{#if drafting && t.kind !== Kind.Shell}

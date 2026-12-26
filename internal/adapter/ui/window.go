@@ -20,6 +20,8 @@ func newMainWindow(app *application.App, dark bool) *application.WebviewWindow {
 		MinHeight:        420,
 		BackgroundColour: windowColour(dark),
 		URL:              "/",
+		// Only onto the terminals, see filesDropped.
+		EnableFileDrop: true,
 	})
 	return window
 }
@@ -61,6 +63,8 @@ func (a *App) openWindow() {
 	} {
 		window.OnWindowEvent(event, func(*application.WindowEvent) { look() })
 	}
+
+	window.OnWindowEvent(events.Common.WindowFilesDropped, a.filesDropped)
 
 	// Closing the window does not kill terminals that are still running, and does not lock out the
 	// computers that may connect. On macOS, an app always keeps running without a window, until the

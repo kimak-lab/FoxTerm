@@ -12,8 +12,12 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import PeopleIcon from '@lucide/svelte/icons/users';
+	import { AutoScroller, Cursor, DragDropManager, PreventSelection } from '@dnd-kit/dom';
+	import { DragDropProvider } from '@dnd-kit/svelte';
 	import { onDestroy, tick } from 'svelte';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
+	import { droppedAt, movedTo, pointerSensors, type DragOperation } from '#lib/components/common/drag.ts';
+	import DragSource from '#lib/components/common/drag-source.svelte';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import ProjectMenu from '#lib/components/projects/project-menu.svelte';
 	import type { ProjectActions } from '#lib/state/shell.svelte.ts';
@@ -66,18 +70,10 @@
 		focusTerminal(t.id);
 	}
 
-	/** Distance before a press counts as a drag, so that a plain click stays a click. */
-	const DRAG_START = 5;
-	/** Distance from the top or bottom at which the list scrolls during a drag, and pixels per frame. */
-	const SCROLL_EDGE = 32;
-	const SCROLL_STEP = 8;
-
 	/** Without a place to go, dropping changes nothing. */
 	let drag = $state.raw<{ id: string; to?: Place; over?: string; after?: boolean }>();
-	let stopDrag: (() => void) | undefined;
+	let list = $state<HTMLElement | null>(null);
 	let announcement = $state('');
-
-	onDestroy(() => stopDrag?.());
 
 	/** Whether an event comes from the project itself, not from its other buttons or its terminals. */
 	const onProject = (e: Event) => !!(e.target as Element).closest('[data-sidebar=menu-button]');
@@ -105,85 +101,38 @@
 		if (to) void moveFocused(p, to);
 	}
 
-	function grab(e: PointerEvent, p: Project) {
-		// Touch scrolls the list, and a long press opens the menu.
-		if (e.button !== 0 || e.pointerType === 'touch' || !onProject(e)) return;
-		const list = (e.target as Element).closest('[data-sidebar=content]');
-		if (!list) return;
-		stopDrag?.();
-		const stop = new AbortController();
-		const options = { signal: stop.signal };
-		let { clientX: x, clientY: y } = e;
-		let frame = 0;
+	// Touch scrolls the list, and a long press opens the menu.
+	const sensors = pointerSensors((e) => e.pointerType === 'touch');
+	// The list only scrolls close to its top and bottom: the threshold is a part of its height. The acceleration is the
+	// most pixels at a time.
+	const plugins = [AutoScroller.configure({ threshold: { x: 0, y: 0.05 }, acceleration: 15 }), Cursor, PreventSelection];
+	const manager = new DragDropManager();
+	onDestroy(() => manager.destroy());
 
-		const aim = () => {
-			const box = list.getBoundingClientRect();
-			const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-project]'), (row) => {
-				const { top, bottom } = row.getBoundingClientRect();
-				return { id: row.dataset.project!, top, bottom };
-			});
-			const at = x >= box.left && x <= box.right ? hit(rows, y) : undefined;
-			const to = at && drop(projects.siblings(p.id), p.id, at.over, at.after);
-			drag = to ? { id: p.id, to, ...at } : { id: p.id };
-		};
-		const scroll = () => {
-			const box = list.getBoundingClientRect();
-			const by = y < box.top + SCROLL_EDGE ? -SCROLL_STEP : y > box.bottom - SCROLL_EDGE ? SCROLL_STEP : 0;
-			if (by) {
-				list.scrollTop += by;
-				aim();
-			}
-			frame = requestAnimationFrame(scroll);
-		};
-		const finish = () => {
-			stop.abort();
-			cancelAnimationFrame(frame);
-			drag = stopDrag = undefined;
-			document.body.style.cursor = '';
-		};
-		stopDrag = finish;
-
-		addEventListener(
-			'pointermove',
-			(m) => {
-				if (!drag && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < DRAG_START) return;
-				({ clientX: x, clientY: y } = m);
-				if (!drag) {
-					document.body.style.cursor = 'grabbing';
-					frame = requestAnimationFrame(scroll);
-				}
-				aim();
-			},
-			options
-		);
-		addEventListener(
-			'pointerup',
-			() => {
-				if (!drag) return finish();
-				// The list may have changed since the pointer last moved.
-				aim();
-				const { to } = drag;
-				finish();
-				// Releasing over the same project is also a click, which would show it.
-				const click = new AbortController();
-				addEventListener('click', (c) => c.stopPropagation(), { signal: click.signal, capture: true });
-				setTimeout(() => click.abort());
-				if (to) void moveFocused(p, to);
-			},
-			options
-		);
-		for (const type of ['pointercancel', 'contextmenu', 'blur']) addEventListener(type, finish, options);
-		addEventListener(
-			'keydown',
-			(k) => {
-				if (!drag || k.key !== 'Escape') return;
-				k.preventDefault();
-				k.stopPropagation();
-				finish();
-			},
-			{ ...options, capture: true }
-		);
+	/** Finds the place for the dragged project. The library only follows the pointer. */
+	function aim({ source, position }: DragOperation) {
+		if (!source || !list) return;
+		const id = String(source.id);
+		const { x, y } = position.current;
+		const box = list.getBoundingClientRect();
+		const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-project]'), (row) => {
+			const { top, bottom } = row.getBoundingClientRect();
+			return { id: row.dataset.project!, top, bottom };
+		});
+		const at = x >= box.left && x <= box.right ? hit(rows, y) : undefined;
+		const to = at && drop(projects.siblings(id), id, at.over, at.after);
+		drag = to ? { id, to, ...at } : { id };
 	}
+
+	function release(end: DragOperation, canceled: boolean) {
+		if (!canceled) aim(end);
+		const dropped = drag;
+		drag = undefined;
+		const p = dropped && projects.siblings(dropped.id).find((q) => q.id === dropped.id);
+		if (p && dropped.to && !canceled) void moveFocused(p, dropped.to);
+	}
+
+	const cancel = () => manager.actions.stop({ canceled: true });
 </script>
 
 {#snippet rows(list: Project[])}
@@ -194,150 +143,160 @@
 		{#if !p.pinned && list[i - 1]?.pinned}
 			<li role="separator" class="bg-sidebar-border mx-2 my-1 h-px"></li>
 		{/if}
-		<Collapsible.Root open class="group/collapsible">
-			<Sidebar.MenuItem
-				data-project={p.id}
-				class={cn(drag?.id === p.id && 'opacity-40')}
-				onpointerdown={(e) => grab(e, p)}
-				onkeydown={(e) => onkeydown(e, p)}
-			>
-				{#if drag?.over === p.id}
-					<div class={cn('bg-primary pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full', drag.after ? '-bottom-px' : '-top-px')}></div>
-				{/if}
-				<ProjectMenu project={p} actions={{ ...actions, move }}>
-					{#snippet trigger({ props })}
-						<Sidebar.MenuButton
-							{...props}
-							class={cn(props.class as string, 'data-open:bg-sidebar-accent pr-14')}
-							isActive={!settingsOpen && p.id === projects.project?.id}
-							title={p.path}
-							aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-							onclick={() => show(p)}
-						>
-							{#if p.pinned}<PinIcon /><span class="sr-only">Pinned</span>{:else}<FolderIcon />{/if}
-							<span class="truncate">{p.name}</span>
-							{#if settings.muted(p.id)}
-								<span class="text-muted-foreground shrink-0" title="Notifications muted">
-									<BellOffIcon class="size-3.5!" /><span class="sr-only">Notifications muted</span>
-								</span>
-							{/if}
-							{#if using}
-								<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Browser in use by {using}">
-									<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Browser in use by {using}</span>
-								</span>
-							{/if}
-							{#if people.length}
-								{const here = $derived(`${people.map(nameOf).join(', ')} ${people.length === 1 ? 'is' : 'are'} here`)}
-								<span class="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs" title={here}>
-									<PeopleIcon class="size-3.5!" /><span aria-hidden="true">{people.length}</span><span class="sr-only">{here}</span>
-								</span>
-							{/if}
-							{#if ports}
-								<span class="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs" title={portsOnLabel(ports)}>
-									<CableIcon class="size-3.5!" /><span aria-hidden="true">{ports}</span><span class="sr-only">{portsOnLabel(ports)}</span>
-								</span>
-							{/if}
-							{#if waiting(p)}
-								<span class="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
-							{/if}
-						</Sidebar.MenuButton>
-					{/snippet}
-				</ProjectMenu>
-				<Sidebar.MenuAction class="right-7" aria-label="New terminal in {p.name}" title="New terminal" onclick={() => actions.newTerminal(p)}>
-					<PlusIcon />
-				</Sidebar.MenuAction>
-				<Collapsible.Trigger>
-					{#snippet child({ props })}
-						<Sidebar.MenuAction {...props} aria-label="Toggle {p.name}">
-							<ChevronIcon class="transition-transform group-data-[state=open]/collapsible:rotate-90" />
-						</Sidebar.MenuAction>
-					{/snippet}
-				</Collapsible.Trigger>
-				<Collapsible.Content>
-					<Sidebar.MenuSub class="mr-0 pr-0">
-						{#each p.terminals ?? [] as t (t.name)}
-							<Sidebar.MenuSubItem>
-								<Sidebar.MenuSubButton
-									size="sm"
-									isActive={!settingsOpen && p.id === projects.project?.id && t.name === projects.current?.name}
+		<DragSource id={p.id}>
+			{#snippet children({ attach, attachHandle })}
+				<Collapsible.Root open class="group/collapsible">
+					<Sidebar.MenuItem
+						data-project={p.id}
+						class={cn(drag?.id === p.id && 'opacity-40')}
+						{@attach attach}
+						onkeydown={(e) => onkeydown(e, p)}
+					>
+						{#if drag?.over === p.id}
+							<div class={cn('bg-primary pointer-events-none absolute inset-x-0 z-10 h-0.5 rounded-full', drag.after ? '-bottom-px' : '-top-px')}></div>
+						{/if}
+						<ProjectMenu project={p} actions={{ ...actions, move }}>
+							{#snippet trigger({ props })}
+								<Sidebar.MenuButton
+									{...props}
+									{@attach attachHandle}
+									class={cn(props.class as string, 'data-open:bg-sidebar-accent pr-14')}
+									isActive={!settingsOpen && p.id === projects.project?.id}
+									title={p.path}
+									aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+									onclick={() => show(p)}
 								>
-									{#snippet child({ props })}
-										<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(t)}>
-											<KindIcon kind={t.kind} named />
-											<span class="truncate">{t.name}</span>
-											{#if browserUses.of(t.id)}
-												<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Using the browser">
-													<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Using the browser</span>
-												</span>
-											{/if}
-											<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
-										</button>
-									{/snippet}
-								</Sidebar.MenuSubButton>
-							</Sidebar.MenuSubItem>
-						{:else}
-							<li class="text-muted-foreground px-2 py-1 text-xs">No terminals yet</li>
-						{/each}
-					</Sidebar.MenuSub>
-				</Collapsible.Content>
-			</Sidebar.MenuItem>
-		</Collapsible.Root>
+									{#if p.pinned}<PinIcon /><span class="sr-only">Pinned</span>{:else}<FolderIcon />{/if}
+									<span class="truncate">{p.name}</span>
+									{#if settings.muted(p.id)}
+										<span class="text-muted-foreground shrink-0" title="Notifications muted">
+											<BellOffIcon class="size-3.5!" /><span class="sr-only">Notifications muted</span>
+										</span>
+									{/if}
+									{#if using}
+										<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Browser in use by {using}">
+											<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Browser in use by {using}</span>
+										</span>
+									{/if}
+									{#if people.length}
+										{const here = $derived(`${people.map(nameOf).join(', ')} ${people.length === 1 ? 'is' : 'are'} here`)}
+										<span class="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs" title={here}>
+											<PeopleIcon class="size-3.5!" /><span aria-hidden="true">{people.length}</span><span class="sr-only">{here}</span>
+										</span>
+									{/if}
+									{#if ports}
+										<span class="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs" title={portsOnLabel(ports)}>
+											<CableIcon class="size-3.5!" /><span aria-hidden="true">{ports}</span><span class="sr-only">{portsOnLabel(ports)}</span>
+										</span>
+									{/if}
+									{#if waiting(p)}
+										<span class="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
+									{/if}
+								</Sidebar.MenuButton>
+							{/snippet}
+						</ProjectMenu>
+						<Sidebar.MenuAction class="right-7" aria-label="New terminal in {p.name}" title="New terminal" onclick={() => actions.newTerminal(p)}>
+							<PlusIcon />
+						</Sidebar.MenuAction>
+						<Collapsible.Trigger>
+							{#snippet child({ props })}
+								<Sidebar.MenuAction {...props} aria-label="Toggle {p.name}">
+									<ChevronIcon class="transition-transform group-data-[state=open]/collapsible:rotate-90" />
+								</Sidebar.MenuAction>
+							{/snippet}
+						</Collapsible.Trigger>
+						<Collapsible.Content>
+							<Sidebar.MenuSub class="mr-0 pr-0">
+								{#each p.terminals ?? [] as t (t.name)}
+									<Sidebar.MenuSubItem>
+										<Sidebar.MenuSubButton
+											size="sm"
+											isActive={!settingsOpen && p.id === projects.project?.id && t.name === projects.current?.name}
+										>
+											{#snippet child({ props })}
+												<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(t)}>
+													<KindIcon kind={t.kind} named />
+													<span class="truncate">{t.name}</span>
+													{#if browserUses.of(t.id)}
+														<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Using the browser">
+															<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Using the browser</span>
+														</span>
+													{/if}
+													<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
+												</button>
+											{/snippet}
+										</Sidebar.MenuSubButton>
+									</Sidebar.MenuSubItem>
+								{:else}
+									<li class="text-muted-foreground px-2 py-1 text-xs">No terminals yet</li>
+								{/each}
+							</Sidebar.MenuSub>
+						</Collapsible.Content>
+					</Sidebar.MenuItem>
+				</Collapsible.Root>
+			{/snippet}
+		</DragSource>
 	{/each}
 {/snippet}
 
-<Sidebar.Root>
-	<Sidebar.Header class="h-11 flex-row items-center border-b px-3">
-		<img src={logo} alt="" class="size-5" />
-		<h1 class="text-sm font-medium">Projects</h1>
-	</Sidebar.Header>
-	<Sidebar.Content>
-		<Sidebar.Group>
-			<Sidebar.Menu>
-				{@render rows(projects.local)}
-			</Sidebar.Menu>
-		</Sidebar.Group>
-		{#each projects.computers as c (c.id)}
-			{const online = $derived(c.status === Connection.Online)}
-			<Sidebar.Group data-computer={c.name} role="group" aria-label="Computer {c.name}" class="border-t">
-				<div class="flex items-center gap-1 pl-2 text-xs">
-					<LaptopIcon class="text-muted-foreground size-3.5 shrink-0" />
-					<h2 class="min-w-0 truncate font-medium" title={c.address}>{c.name}</h2>
-					<span class={cn('ml-1 min-w-0 flex-1 truncate', online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')} role="status">
-						{connectionLabel[c.status]}
-					</span>
-					<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="Open screen of {c.name}" title="Open screen" onclick={() => onscreen(c)}>
-						<ScreenIcon />
-					</Button>
-					<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="New project on {c.name}" title="New project" onclick={() => onnewproject(c)}>
-						<PlusIcon />
-					</Button>
-					<Button variant="ghost" size="icon-xs" aria-label="Remove computer {c.name}" title="Remove computer" onclick={() => onremovecomputer(c)}>
-						<TrashIcon />
-					</Button>
-				</div>
-				{#if !online && c.message}
-					<div class="grid gap-1.5 px-2 pt-1 pb-2 text-xs">
-						<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={c.message}>{c.message}</p>
-						<div class="flex gap-1.5">
-							<Button variant="outline" size="xs" onclick={() => onconnect(c)}>Connect now</Button>
-							{#if c.login}<Button variant="outline" size="xs" onclick={() => onlogin(c)}>Log in…</Button>{/if}
-						</div>
-					</div>
-				{/if}
-				<Sidebar.Menu class={cn(!online && 'opacity-60')}>
-					{@render rows(c.projects ?? [])}
+<svelte:window onblur={cancel} oncontextmenucapture={cancel} />
+
+<DragDropProvider {manager} {sensors} {plugins} onDragMove={(e) => aim(movedTo(e))} onDragEnd={(e) => release(droppedAt(e), e.canceled)}>
+	<Sidebar.Root>
+		<Sidebar.Header class="h-11 flex-row items-center border-b px-3">
+			<img src={logo} alt="" class="size-5" />
+			<h1 class="text-sm font-medium">Projects</h1>
+		</Sidebar.Header>
+		<!-- Scrolling moves the projects under a pointer that stays where it is. -->
+		<Sidebar.Content bind:ref={list} onscroll={() => drag && aim(manager.dragOperation)}>
+			<Sidebar.Group>
+				<Sidebar.Menu>
+					{@render rows(projects.local)}
 				</Sidebar.Menu>
 			</Sidebar.Group>
-		{/each}
-	</Sidebar.Content>
-	<p class="sr-only" aria-live="polite">{announcement}</p>
-	<Sidebar.Footer>
-		{#if updates.available}
-			<Sidebar.MenuButton onclick={onupdate}><UpdateIcon /> Update to v{updates.available.version}</Sidebar.MenuButton>
-		{/if}
-		<Sidebar.MenuButton variant="outline" onclick={() => onnewproject()}><PlusIcon /> New project</Sidebar.MenuButton>
-		<Sidebar.MenuButton onclick={onaddcomputer}><LaptopIcon /> Add computer</Sidebar.MenuButton>
-		<Sidebar.MenuButton isActive={settingsOpen} onclick={() => (settingsOpen = true)}><SettingsIcon /> Settings</Sidebar.MenuButton>
-	</Sidebar.Footer>
-	<SidebarResizer />
-</Sidebar.Root>
+			{#each projects.computers as c (c.id)}
+				{const online = $derived(c.status === Connection.Online)}
+				<Sidebar.Group data-computer={c.name} role="group" aria-label="Computer {c.name}" class="border-t">
+					<div class="flex items-center gap-1 pl-2 text-xs">
+						<LaptopIcon class="text-muted-foreground size-3.5 shrink-0" />
+						<h2 class="min-w-0 truncate font-medium" title={c.address}>{c.name}</h2>
+						<span class={cn('ml-1 min-w-0 flex-1 truncate', online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')} role="status">
+							{connectionLabel[c.status]}
+						</span>
+						<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="Open screen of {c.name}" title="Open screen" onclick={() => onscreen(c)}>
+							<ScreenIcon />
+						</Button>
+						<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="New project on {c.name}" title="New project" onclick={() => onnewproject(c)}>
+							<PlusIcon />
+						</Button>
+						<Button variant="ghost" size="icon-xs" aria-label="Remove computer {c.name}" title="Remove computer" onclick={() => onremovecomputer(c)}>
+							<TrashIcon />
+						</Button>
+					</div>
+					{#if !online && c.message}
+						<div class="grid gap-1.5 px-2 pt-1 pb-2 text-xs">
+							<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={c.message}>{c.message}</p>
+							<div class="flex gap-1.5">
+								<Button variant="outline" size="xs" onclick={() => onconnect(c)}>Connect now</Button>
+								{#if c.login}<Button variant="outline" size="xs" onclick={() => onlogin(c)}>Log in…</Button>{/if}
+							</div>
+						</div>
+					{/if}
+					<Sidebar.Menu class={cn(!online && 'opacity-60')}>
+						{@render rows(c.projects ?? [])}
+					</Sidebar.Menu>
+				</Sidebar.Group>
+			{/each}
+		</Sidebar.Content>
+		<p class="sr-only" aria-live="polite">{announcement}</p>
+		<Sidebar.Footer>
+			{#if updates.available}
+				<Sidebar.MenuButton onclick={onupdate}><UpdateIcon /> Update to v{updates.available.version}</Sidebar.MenuButton>
+			{/if}
+			<Sidebar.MenuButton variant="outline" onclick={() => onnewproject()}><PlusIcon /> New project</Sidebar.MenuButton>
+			<Sidebar.MenuButton onclick={onaddcomputer}><LaptopIcon /> Add computer</Sidebar.MenuButton>
+			<Sidebar.MenuButton isActive={settingsOpen} onclick={() => (settingsOpen = true)}><SettingsIcon /> Settings</Sidebar.MenuButton>
+		</Sidebar.Footer>
+		<SidebarResizer />
+	</Sidebar.Root>
+</DragDropProvider>

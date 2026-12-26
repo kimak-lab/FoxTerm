@@ -113,6 +113,7 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 - Closing the window while terminals are still running, or while remote access is on, only hides it. Run the app again or use the tray icon to bring it back.
 - "Stop all terminals and quit" in the tray menu stops all processes.
 - In a terminal: `Ctrl+Shift+C` copies and `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex. `Ctrl+Enter` in Claude Code sends the messages you have queued right away, which needs version 2.1.275 or newer.
+- To attach files, drag them from the file manager onto a terminal. FoxTerm types their paths there without pressing Enter, and Claude Code and Codex turn the path of an image into an attachment. A terminal that waits for your answer takes no files, and neither does one on another computer, because the files are not there.
 
 ### Worktrees
 
