@@ -242,7 +242,8 @@ func TestFindLimits(t *testing.T) {
 	maxWalked = 500_000
 	before := findTime
 	t.Cleanup(func() { findTime = before })
-	findTime = 0
+	// A clock can be so coarse that no time has passed yet, as on Windows.
+	findTime = -time.Second
 	check("no time", 0, true)
 }
 
