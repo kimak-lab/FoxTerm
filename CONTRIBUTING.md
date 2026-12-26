@@ -58,8 +58,10 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 |---|---|
 | `main.go`, `app.go`, `platform.go`, `service.go`, `settings.go`, `remote.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
 | `internal/session` | Projects, storage, terminal emulator, status, and input guards |
+| `internal/shared` | The authority of the shared draft that several people write together, and the comments on sessions. It knows nothing about the network |
 | `internal/pty` | Running programs in a terminal: a PTY on Linux and macOS, ConPTY on Windows |
 | `internal/settings` | The user's settings: storage, defaults, and checks |
+| `internal/worktree` | Git worktrees for new sessions: making them, and removing them without losing work |
 | `internal/lsp` | Language support of the files panel: finding the language servers, what the user allows, and running and asking them |
 | `internal/control` | Unix socket between the app, `mcp`, and `hook` |
 | `internal/mcpserver` | MCP tools |
@@ -104,6 +106,8 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 
 - The protocol in `internal/control` must stay compatible with the previous release, because MCP servers that are already running keep using the old version after an update.
 - Agents must not be able to answer permission dialogs, open shells, or change settings over MCP. Add a test when you change these guards.
+- A repository can name programs that Git runs: hooks, also from config, filters, `core.fsmonitor`, and transports. `internal/worktree` runs Git only through `Store.git`, which turns them off, and its tests use a hostile repository. Run them with `FOXTERM_TEST_GIT` set to a newer Git too, if your Git is older than 2.54.
+- `internal/worktree` deletes files. It only ever removes a folder that it made, right after showing the user what is in it, and never a branch without a question of its own. Agents and other computers must not reach it.
 - Agents must not reach remote access either: `internal/mcpserver` and `internal/control` must not use `internal/remote` or `internal/settings`. They only reach other computers through the interface in `internal/delegate`, which must never get anything for approving devices, allowing agents, settings, or raw input to a terminal.
 - Every operation in `internal/remote/host` needs a right in `internal/remote/access`, and a test that a device without it is refused. The ones for agents start with `agent-`. They must also check the project, both before they act and before they return what a session shows, and answer the same for what is not allowed as for what does not exist.
 - The user must see all of the text of an agent on another computer before it is typed, unless they turned that off for the computer, in the window of the host. Also then, ask if there may be other text in the terminal. No operation of a device or an agent may change this choice. Do not trust text from another computer: clean it on the computer that receives it, and keep it between the markers in the results of tools. What has to be outside of them must be short, and the result must say that it is data.

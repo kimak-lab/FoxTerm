@@ -30,22 +30,22 @@ export function visibleTerminals({ settingsOpen, covered, terminals, maximized, 
  */
 export const isOnScreen = (shown: number, tile: number, area: number) => shown > 0 && shown >= Math.min(tile, area) / 2;
 
-/** Returns a function that sends the list of terminals, but only if it has changed. */
-export function reporter(send: (ids: string[]) => PromiseLike<unknown>) {
-	let latest: string[] = [];
-	// Unset at first, because the app may still have the list of the page before a reload.
+/** Returns a function that sends the newest value, but only if it differs from what was sent. */
+export function sender<T>(send: (value: T) => PromiseLike<unknown>) {
+	let latest: T;
+	// Unset at first, because the app may still have what the page sent before a reload.
 	let sent: string | undefined;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let calls = Promise.resolve();
 
 	function flush() {
 		timer = undefined;
-		const ids = latest;
-		const key = JSON.stringify(ids);
+		const value = latest;
+		const key = JSON.stringify(value);
 		if (key === sent) return;
 		sent = key;
 		// One call at a time, because the app may handle two calls in the other order.
-		calls = calls.then(() => send(ids)).then(
+		calls = calls.then(() => send(value)).then(
 			() => {},
 			() => {
 				sent = undefined;
@@ -53,8 +53,14 @@ export function reporter(send: (ids: string[]) => PromiseLike<unknown>) {
 		);
 	}
 
-	return (ids: readonly string[]) => {
-		latest = [...ids].sort();
+	return (value: T) => {
+		latest = value;
 		timer ??= setTimeout(flush, SETTLE);
 	};
+}
+
+/** Returns a function that sends the list of terminals, but only if it has changed. */
+export function reporter(send: (ids: string[]) => PromiseLike<unknown>) {
+	const report = sender(send);
+	return (ids: readonly string[]) => report([...ids].sort());
 }

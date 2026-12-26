@@ -55,13 +55,14 @@ func startApp(t *testing.T, folder, store string) *app {
 	a.manager, err = session.NewManager(session.Config{
 		Options: session.Options{Claude: exe, Codex: exe, Shell: testShell}, Hook: []string{exe, "hook"}, Socket: filepath.Join(dir, "s"),
 		Env: append(os.Environ(), fakecli.FastExit, fakecli.Shell), Store: store, OnChange: func() { a.server.Changed() },
+		OnControl: func(e session.ControlEvent) { a.server.Controlled(e) },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.server = host.New(host.Config{Manager: a.manager, Access: a.access, App: "host", Defaults: func() api.Defaults {
 		return api.Defaults{Kind: session.Codex}
-	}})
+	}, Identify: guest})
 	hooks, ok, err := control.Listen(filepath.Join(dir, "s"))
 	if err != nil || !ok {
 		t.Fatal(ok, err)

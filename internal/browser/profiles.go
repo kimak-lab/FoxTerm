@@ -84,7 +84,7 @@ type Profiles struct {
 
 	mu   sync.Mutex
 	list []Profile
-	// held are the profiles whose browser FoxTerm controls for an agent, or is starting.
+	// held are the profiles whose browser FoxTerm controls, for an agent or the panel, or is starting.
 	held map[string]bool
 }
 
@@ -281,6 +281,24 @@ func (p *Profiles) holdForAgents(id string) (folder string, release func(), err 
 	if !p.list[i].CanAllowAgents() {
 		return "", nil, ErrWasPersonal
 	}
+	return p.hold(i)
+}
+
+// holdForPanel is holdForAgents for a profile that agents cannot use, for the panel of the app, which
+// controls the browser too. Like Use, it records that the profile is a personal one.
+func (p *Profiles) holdForPanel(id string) (folder string, release func(), err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	i, err := p.index(id)
+	if err != nil {
+		return "", nil, err
+	}
+	return p.hold(i)
+}
+
+// hold is what holdForAgents and holdForPanel share. The caller holds mu.
+func (p *Profiles) hold(i int) (folder string, release func(), err error) {
+	id := p.list[i].ID
 	root, exists, err := p.openProfile(id)
 	if err != nil {
 		return "", nil, err

@@ -37,6 +37,14 @@ func TestAgentsCannotReachRemoteAccess(t *testing.T) {
 		if pkg == "foxterm/internal/files" {
 			t.Errorf("MCP or the control socket uses %s", pkg)
 		}
+		// Nor make or remove git worktrees, which only the user does.
+		if pkg == "foxterm/internal/worktree" {
+			t.Errorf("MCP or the control socket uses %s", pkg)
+		}
+		// Nor read or change the shared drafts, which only people write.
+		if pkg == "foxterm/internal/shared" {
+			t.Errorf("MCP or the control socket uses %s", pkg)
+		}
 		// Nor choose the browser, which is a program that the app runs, or look at its profiles.
 		if pkg == "foxterm/internal/browser" {
 			t.Errorf("MCP or the control socket uses %s", pkg)
@@ -59,7 +67,8 @@ func TestDevicesCannotReachTheBrowser(t *testing.T) {
 		t.Fatalf("unexpected list: %s", out)
 	}
 	for pkg := range strings.Lines(string(out)) {
-		if pkg = strings.TrimSpace(pkg); pkg == "foxterm/internal/browser" || pkg == "foxterm/internal/settings" || pkg == "foxterm/internal/lsp" {
+		if pkg = strings.TrimSpace(pkg); pkg == "foxterm/internal/browser" || pkg == "foxterm/internal/settings" || pkg == "foxterm/internal/lsp" ||
+			pkg == "foxterm/internal/worktree" {
 			t.Errorf("remote access uses %s", pkg)
 		}
 	}
@@ -74,6 +83,23 @@ var aboutLanguage = regexp.MustCompile(`(?i)language.?(server|support)|(^|[^a-z]
 // aboutPorts matches "port" and "ports" as words, also in names such as add_port, and not "report".
 var aboutPorts = regexp.MustCompile(`(?i)(^|[^a-z])ports?([^a-z]|$)|forward`)
 
+// aboutPeople matches the names, descriptions, and arguments of tools that would tell who is connected.
+var aboutPeople = regexp.MustCompile(`(?i)presence|(^|[^a-z])(people|is typing|who is)([^a-z]|$)`)
+
+// aboutControl matches the names, descriptions, and arguments of tools that would take or give control of a
+// terminal.
+var aboutControl = regexp.MustCompile(`(?i)(take|give|keep|ask.?for).?control|control.?(ask|answer)`)
+
+// aboutSharedDraft matches the names, descriptions, and arguments of tools for the drafts that people write
+// together.
+var aboutSharedDraft = regexp.MustCompile(`(?i)shared.?draft|draft.?(open|push|close|send|ask)`)
+
+// aboutComments matches the names, descriptions, and arguments of tools for the comments that people write
+// on sessions.
+var aboutComments = regexp.MustCompile(`(?i)(^|[^a-z])comments?([^a-z]|$)`)
+
+// An agent must not learn who else is connected, or where they are. Package host has that, which the
+// code of agents does not use, see TestAgentsCannotReachRemoteAccess.
 func TestNoOperationForRemoteAccess(t *testing.T) {
 	_, socket, _ := compatApp(t, testHook(t))
 	h := newRemoteHarness(t, &computers{})
@@ -106,7 +132,21 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			"language", "languages", "language-status", "language-support", "allow-language", "turn-on-language", "enable-language",
 			"set-language", "lsp", "lsp-allow", "lsp-status", "definition", "hover", "diagnostics", "remote-language", "remote-allow-language",
 			// Nor sees which agent uses a browser, or stops it.
-			"uses", "browser-uses", "stop-browser", "stop-profile", "remote-browser-uses", "remote-stop-browser"} {
+			"uses", "browser-uses", "stop-browser", "stop-profile", "remote-browser-uses", "remote-stop-browser",
+			// The browser panel shows the pages of a profile, and types into them: only the window has it.
+			"panel", "browser-panel", "view", "screencast", "frames", "browser-input", "navigate", "remote-browser-panel",
+			// Who is connected and where, and who types, is only for the user.
+			"presence", "people", "typing", "set-place", "remote-presence", "remote-people", "agent-presence",
+			// So are the drafts that people write together.
+			"draft", "shared-draft", "draft-open", "draft-push", "draft-close", "open-draft", "push-draft", "close-draft",
+			"remote-draft-open", "remote-draft-push", "agent-draft-open", "agent-draft-push",
+			"draft-send", "draft-ask", "send-draft", "ask-to-send", "remote-draft-send", "remote-draft-ask", "agent-draft-send", "agent-draft-ask",
+			// And the comments that people write to each other.
+			"comment", "comments", "comment-counts", "comment-list", "comment-add", "comment-resolve", "comment-delete",
+			"list-comments", "add-comment", "resolve-comment", "delete-comment", "remote-comments", "agent-comment-list", "agent-comment-add",
+			// So is who may type into a terminal.
+			"control", "take-control", "control-ask", "control-answer", "ask-control", "answer-control", "give-control", "keep-control",
+			"remote-take-control", "remote-control-ask", "remote-control-answer", "agent-take-control", "agent-control-ask", "agent-control-answer"} {
 			if code, body := post(t, socket, op, []byte(`{"id":"x","remoteAccess":true}`)); code != 404 {
 				t.Errorf("%s: %d %s", op, code, body)
 			}
@@ -125,7 +165,7 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) {
+			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) || aboutPeople.Match(all) || aboutControl.Match(all) || aboutSharedDraft.Match(all) || aboutComments.Match(all) {
 				t.Errorf("%s: %s", tool.Name, all)
 			}
 			text := strings.ToLower(tool.Name + " " + tool.Description)

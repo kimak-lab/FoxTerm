@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { RemoteComputersService } from '../../../bindings/foxterm';
+	import { RemoteComputersService, WorktreeService } from '../../../bindings/foxterm';
+	import type { Repos } from '../../../bindings/foxterm/internal/worktree';
 	import KindIcon from '#lib/components/kind-icon.svelte';
 	import Picker from '#lib/components/picker.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -34,6 +36,24 @@
 	let error = $state('');
 	let busy = $state(false);
 
+	/** What a new worktree can be made from. Only for projects of this computer. */
+	let found = $state.raw<Repos>();
+	let inWorktree = $state(false);
+	let repo = $state('');
+	let branch = $state('');
+	const repos = $derived((found?.repos ?? []).map((r) => ({ value: r.path, label: r.name })));
+	if (!computer) {
+		// svelte-ignore state_referenced_locally
+		void WorktreeService.Repos(project.id).then(
+			(r) => {
+				found = r;
+				repo = r.repos?.[0]?.path ?? '';
+			},
+			// Without it, the terminal opens in the folder of the project as usual.
+			() => {}
+		);
+	}
+
 	function choose(v: string) {
 		if (!v) return;
 		kind = v;
@@ -56,7 +76,14 @@
 		busy = true;
 		error = '';
 		try {
-			const t = await projects.start({ projectId: project.id, kind: kind as Kind, name, model, permissionMode });
+			const options = { projectId: project.id, kind: kind as Kind, name, model, permissionMode };
+			let t;
+			if (inWorktree) {
+				t = await WorktreeService.Start({ ...options, cwd: '' }, repo, branch.trim());
+				projects.select(t);
+			} else {
+				t = await projects.start(options);
+			}
 			focusTerminal(t.id);
 			onclose();
 		} catch (e) {
@@ -68,7 +95,7 @@
 </script>
 
 <Dialog.Root open onOpenChange={(open) => !open && onclose()}>
-	<Dialog.Content class="sm:max-w-md" onCloseAutoFocus={(e) => e.preventDefault()}>
+	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-md" onCloseAutoFocus={(e) => e.preventDefault()}>
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
 				<Dialog.Title>New terminal in {project.name}{projects.on(project.id)}</Dialog.Title>
@@ -122,7 +149,46 @@
 						</Select.Root>
 					</Field.Field>
 				{/if}
-				{#if error}<Field.Error>{error}</Field.Error>{/if}
+				{#if repos.length || found?.problem}
+					<Field.Field>
+						<div class="flex items-center gap-2">
+							<Checkbox id="worktree" bind:checked={inWorktree} disabled={!repos.length} aria-describedby="worktree-help" />
+							<Field.Label for="worktree">In a new worktree</Field.Label>
+						</div>
+						<Field.Description id="worktree-help">
+							{#if !repos.length}
+								{found?.problem}
+							{:else}
+								A copy of the repository on its own branch, to work without touching your files.
+							{/if}
+						</Field.Description>
+					</Field.Field>
+				{/if}
+				{#if inWorktree}
+					{#if repos.length > 1}
+						<Field.Field>
+							<Field.Label for="repo">Repository</Field.Label>
+							<Select.Root type="single" items={repos} bind:value={repo}>
+								<Select.Trigger id="repo" class="w-full"><Select.Value /></Select.Trigger>
+								<Select.Content>
+									{#each repos as item (item.value)}
+										<Select.Item {...item} />
+									{/each}
+								</Select.Content>
+							</Select.Root>
+						</Field.Field>
+					{/if}
+					<Field.Field>
+						<Field.Label for="branch">New branch (optional)</Field.Label>
+						<Input id="branch" bind:value={branch} maxlength={200} spellcheck="false" placeholder="foxterm/{name || kind}" />
+					</Field.Field>
+					<ul class="text-muted-foreground list-disc pl-4 text-xs">
+						<li>Only committed files are in the new worktree. Hooks and filters of the repository are not run.</li>
+						<li>Only the files are separate. Ports, databases, and your login are shared, and the session runs with your account.</li>
+						<li>The files panel keeps showing the folder of the project.</li>
+					</ul>
+				{/if}
+				{#if error}<Field.Error class="wrap-anywhere">{error}</Field.Error>{/if}
 			</Field.Group>
 			<Dialog.Footer>
 				<Button variant="outline" onclick={onclose}>Cancel</Button>

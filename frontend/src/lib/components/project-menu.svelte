@@ -12,6 +12,8 @@
 		rename: (p: Project) => void;
 		changeFolder: (p: Project) => void;
 		openFolder: (p: Project) => void;
+		/** Shows the git worktrees of a project of this computer. */
+		worktrees: (p: Project) => void;
 		copyPath: (p: Project) => void;
 		remove: (p: Project) => void;
 	}
@@ -25,6 +27,7 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
+	import GitBranchIcon from '@lucide/svelte/icons/git-branch';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PinIcon from '@lucide/svelte/icons/pin';
 	import UnpinIcon from '@lucide/svelte/icons/pin-off';
@@ -92,6 +95,7 @@
 		<ContextMenu.Separator />
 		{#if !projects.computerOf(project.id)}
 			<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> Open folder</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => actions.worktrees(project)}><GitBranchIcon /> Worktrees…</ContextMenu.Item>
 		{/if}
 		<ContextMenu.Item onSelect={() => actions.copyPath(project)}><CopyIcon /> Copy path</ContextMenu.Item>
 		<ContextMenu.Separator />

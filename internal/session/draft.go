@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"crypto/rand"
 	"errors"
 	"strings"
@@ -13,7 +14,7 @@ import (
 // before and then declined could be sent with the next prompt, without the user seeing it. What the user
 // is shown is always all of the text that is sent.
 
-// MaxDraft is the longest text that an agent on another computer can send, in characters.
+// MaxDraft is the longest draft that can be sent, in characters.
 const MaxDraft = 20_000
 
 // enterTimeout is how long a CLI can take to report that it took a prompt. A later report is about
@@ -85,24 +86,134 @@ func (d *Delegated) writeLocked(text string, replace bool) (string, error) {
 	if next != "" && !replace && s.draft != "" {
 		next = s.draft + "\n" + next
 	}
-	if err := checkInput(s.spec.Kind, d.m.infoLocked(s).Status, next); err != nil {
+	if err := checkDraft(s.spec.Kind, d.m.infoLocked(s).Status, next); err != nil {
 		return "", err
-	}
-	switch {
-	case next == "/":
-		return "", errors.New("Type the whole command. The list of commands is not available from another computer.")
-	case !utf8.ValidString(next) || strings.ContainsAny(next, "\u2028\u2029") || DropHidden(next) != next:
-		return "", errors.New("The text contains characters that the user could not see.")
-	case strings.HasSuffix(next, `\`):
-		return "", errors.New("The text ends with a backslash, so Enter would only start a new line.")
-	case utf8.RuneCountInString(next) > MaxDraft:
-		return "", errors.New("The text would be longer than 20,000 characters. Nothing was added.")
 	}
 	s.draft, s.unsent = next, ""
 	if s.submission == declined {
 		s.submission = noSubmission
 	}
 	return next, nil
+}
+
+// checkDraft decides whether a text that was not typed at the keyboard may be typed into a session and
+// submitted: the draft of an agent on another computer, and a shared draft. The text has to be trimmed.
+func checkDraft(k Kind, status Status, text string) error {
+	if err := checkInput(k, status, text); err != nil {
+		return err
+	}
+	switch {
+	case text == "/":
+		return errors.New("Type the whole command. A draft cannot choose from the list of commands.")
+	case !utf8.ValidString(text) || strings.ContainsAny(text, "\u2028\u2029") || DropHidden(text) != text:
+		return errors.New("The text contains characters that the user could not see.")
+	case strings.HasSuffix(text, `\`):
+		return errors.New("The text ends with a backslash, so Enter would only start a new line.")
+	case utf8.RuneCountInString(text) > MaxDraft:
+		return errors.New("The text would be longer than 20,000 characters.")
+	}
+	return nil
+}
+
+// ErrLeftover means that the input of the CLI may hold text that FoxTerm cannot see, which would be sent
+// as well.
+var ErrLeftover = errors.New("There may be other text in the terminal, which would be sent as well. Clear it first.")
+
+// checkPersonSends says why a person cannot send a text now, in words for someone at the terminal.
+func checkPersonSends(status Status) error {
+	switch status {
+	case Permission:
+		return errors.New("The session is waiting for a permission decision. Answer it in the terminal first.")
+	case Question:
+		return errors.New("The session is showing a question. Answer it in the terminal first.")
+	case Confirm:
+		return errors.New("A question about sending is open for this session. Answer it first.")
+	case Working:
+		return errors.New("The session is still working. Send once it is done.")
+	case Starting:
+		return errors.New("The session is not ready. It may be waiting for an answer in the terminal.")
+	case Ended, Saved:
+		return errors.New("The session is not running.")
+	}
+	return nil
+}
+
+// SendShared types the text of a shared draft into a session and presses Enter, for someone who has seen
+// exactly this text. It goes through the same checks as the draft of an agent. Nothing is typed while the
+// session waits for an answer, or while another person has control of the terminal.
+//
+// take takes the text out of the draft, and fails if the draft is something else by now. It is only called
+// once nothing else stands in the way, with the lock of the Manager, so it must not use the Manager. empty
+// means that the sender has checked that the input of the CLI is empty.
+//
+// Without an error, the caller has to call deliver, which does the typing and returns why the text was not
+// sent after all, or "".
+func (m *Manager) SendShared(id string, by Seat, text string, empty bool, take func() error) (deliver func() Unsent, err error) {
+	s, err := m.running(id)
+	if err != nil {
+		return nil, err
+	}
+	// Not waited for: an agent can hold it for long, and the caller holds a lock of its own.
+	if !s.sending.TryLock() {
+		return nil, errors.New("Something is being typed into the terminal. Try again in a moment.")
+	}
+	// What an agent is typing is there first, so the input is then known to hold it.
+	defer s.sending.Unlock()
+	bracketed := s.term.mode(2004)
+	next, keys := strings.TrimSpace(text), ""
+	m.mu.Lock()
+	status := m.infoLocked(s).Status
+	switch {
+	case !s.spec.Kind.IsAgent():
+		err = errors.New("Only sessions of an AI CLI have a shared draft.")
+	case !s.mayLocked(by):
+		err = s.refusedLocked(by)
+	case next == "":
+		err = errors.New("There is no text to send.")
+	default:
+		err = checkPersonSends(status)
+	}
+	if err == nil {
+		err = checkDraft(s.spec.Kind, status, next)
+	}
+	if err == nil && s.leftover && !empty {
+		err = ErrLeftover
+	}
+	if err == nil {
+		keys, err = keysFor(next, bracketed)
+	}
+	if err == nil {
+		err = take()
+	}
+	var events []ControlEvent
+	if err == nil {
+		// Sending is typing.
+		events = m.claimLocked(s, by)
+		s.typingLocked()
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	// The others are told in deliver, so that this calls nothing while the caller holds its lock.
+	return func() (unsent Unsent) {
+		m.tell(events)
+		m.changed()
+		m.deliver(s, keys, &by, func(u Unsent) { unsent = u })
+		return unsent
+	}, nil
+}
+
+// SharedAsked records that someone waits for the shared draft of a session to be sent, or not anymore. Only
+// one text can wait at a time, so an agent on another computer cannot ask about its own one meanwhile.
+func (m *Manager) SharedAsked(id string, waiting bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		if s.id == id {
+			s.sharedAsked = waiting
+		}
+	}
 }
 
 // Ask asks the user whether to send the draft, and returns right away. Unlike Submit, it always asks.
@@ -129,7 +240,13 @@ func (d *Delegated) submit(ask bool) (i Info, asked bool, err error) {
 	if err == nil && s.draft == "" {
 		err = errors.New("There is no text to send.")
 	}
+	if err == nil && s.sharedAsked {
+		err = errors.New("The shared draft of this session is waiting to be sent. Try again once it was sent or cleared.")
+	}
 	ask = ask || s.leftover
+	if err == nil && !ask {
+		err = s.agentMayLocked()
+	}
 	text := ""
 	if err == nil && !ask {
 		text, err = keysFor(s.draft, bracketed)
@@ -152,7 +269,7 @@ func (d *Delegated) submit(ask bool) (i Info, asked bool, err error) {
 	}
 	m.changed()
 	if !ask {
-		m.deliver(s, text)
+		m.deliverDraft(s, text)
 		i = m.info(s)
 	}
 	return i, ask, nil
@@ -224,28 +341,39 @@ func (m *Manager) deliverLocked(s *session, a Answer, bracketed bool) error {
 	case !a.Shown:
 		return errors.New("This version of FoxTerm cannot show the text that would be sent. Update it on this computer.")
 	case s.leftover && !a.Empty:
-		return errors.New("There may be other text in the terminal, which would be sent as well. Clear it first.")
+		return ErrLeftover
 	}
 	text, err := keysFor(s.question.Text, bracketed)
 	if err != nil {
 		return err
 	}
 	s.deliveringLocked()
-	go m.deliver(s, text)
+	go m.deliverDraft(s, text)
 	return nil
 }
 
-// deliveringLocked ends the draft. The caller then calls deliver with it.
+// deliveringLocked ends the draft. The caller then calls deliverDraft with it.
 func (s *session) deliveringLocked() {
 	s.endDraftLocked()
+	s.typingLocked()
+}
+
+// typingLocked starts a delivery, during which what the user types waits. The caller then calls deliver.
+func (s *session) typingLocked() {
 	s.question = nil
 	s.submission, s.delivering, s.leftover = submitted, true, false
 	s.changedLocked()
 }
 
+// deliverDraft delivers the draft of an agent, which is told if it was not sent.
+func (m *Manager) deliverDraft(s *session, text string) {
+	m.deliver(s, text, nil, func(u Unsent) { s.unsent = cmp.Or(u, s.unsent) })
+}
+
 // deliver types a text and presses Enter. What the user types meanwhile comes after that, so that it
-// does not become part of the text.
-func (m *Manager) deliver(s *session, text string) {
+// does not become part of the text. by is the person who sends it, or nil for an agent. done is called
+// with why it was not sent, or "", with the lock of the Manager.
+func (m *Manager) deliver(s *session, text string, by *Seat, done func(Unsent)) {
 	s.sending.Lock()
 	defer s.sending.Unlock()
 	bracketed := s.term.mode(2004)
@@ -253,7 +381,8 @@ func (m *Manager) deliver(s *session, text string) {
 	step := func(fn func()) bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if s.dead || s.state.status() != Idle {
+		// Someone else can have taken control since the person chose to send.
+		if s.dead || s.state.status() != Idle || by != nil && !s.mayLocked(*by) {
 			return false
 		}
 		fn()
@@ -268,6 +397,9 @@ func (m *Manager) deliver(s *session, text string) {
 		time.Sleep(pasteDelay)
 		sent = step(func() {
 			m.submittedLocked(s)
+			if by != nil {
+				s.state.sentByAgent = false
+			}
 			s.input.push([]byte("\r"))
 		})
 	}
@@ -277,9 +409,11 @@ func (m *Manager) deliver(s *session, text string) {
 	m.update(s, func() {
 		switch {
 		case !typed:
-			s.unsent = Withdrawn
+			done(Withdrawn)
 		case !sent:
-			s.unsent = Incomplete
+			done(Incomplete)
+		default:
+			done("")
 		}
 		if !sent {
 			s.submission = noSubmission

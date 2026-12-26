@@ -5,11 +5,13 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"foxterm/internal/files"
 	"foxterm/internal/notify"
+	"foxterm/internal/remote/api"
 	"foxterm/internal/remote/client"
 	"foxterm/internal/session"
 )
@@ -21,7 +23,8 @@ type SessionService struct {
 	terminals *client.Terminals
 	visible   *notify.Visible
 	// looked is told when what the user sees has changed.
-	looked chan<- struct{}
+	looked   chan<- struct{}
+	presence *presence
 	// watcher looks at what the files panel shows.
 	watcher files.Watcher
 }
@@ -225,7 +228,14 @@ func (s *SessionService) Input(id, viewer, data, confirmID string) error {
 	if err != nil {
 		return err
 	}
-	return b.Input(id, viewer, data, confirmID)
+	if err := b.Input(id, viewer, data, confirmID); err != nil {
+		return err
+	}
+	// Another computer tells by itself who types there, from what arrives.
+	if !strings.Contains(id, ":") && session.Typed(data) {
+		s.presence.host.Typed(id)
+	}
+	return nil
 }
 
 // Answer answers an agent that asks to press Enter in the session, or to send a text.
@@ -246,7 +256,8 @@ func (s *SessionService) Resize(id, viewer string, cols, rows int) (bool, error)
 	return b.Resize(id, viewer, cols, rows)
 }
 
-// TakeControl gives the size of a terminal back to this window.
+// TakeControl gives the size of a terminal back to this window, and with it control of the typing. While
+// another person has that, only the owner of the computer that runs the terminal can take it.
 func (s *SessionService) TakeControl(id, viewer string) error {
 	b, err := s.terminals.Of(id)
 	if err != nil {
@@ -255,12 +266,125 @@ func (s *SessionService) TakeControl(id, viewer string) error {
 	return b.TakeControl(id, viewer)
 }
 
+// Controls returns who has control of terminals, by computer: "" for this one. Only what concerns the user
+// is in it. The "control" event has the same after every change.
+func (s *SessionService) Controls() map[string][]api.Control { return s.presence.controls() }
+
+// AskControl asks who has control of a terminal to give it to this window.
+func (s *SessionService) AskControl(id, viewer string) error {
+	b, err := s.terminals.Of(id)
+	if err != nil {
+		return err
+	}
+	return b.AskControl(id, viewer)
+}
+
+// AnswerControl gives control to who has asked for it, or keeps it. request is the one that was shown.
+func (s *SessionService) AnswerControl(id, viewer, request string, give bool) error {
+	b, err := s.terminals.Of(id)
+	if err != nil {
+		return err
+	}
+	return b.AnswerControl(id, viewer, request, give)
+}
+
+// OpenDraft opens the shared draft of a session of an AI CLI, of this computer or another one. The
+// "draft" event then has what changes, until CloseDraft, or until the connection with the other computer
+// ends. See api.DraftState for how to take the changes.
+func (s *SessionService) OpenDraft(a api.DraftOpenArgs) (api.DraftState, error) {
+	c, err := s.draftComputer(a.Terminal)
+	if err != nil {
+		return api.DraftState{}, err
+	}
+	if c == nil {
+		return s.presence.host.OpenDraft(a)
+	}
+	return c.OpenDraft(a)
+}
+
+// PushDraft sends changes of the draft. The changes are passed on as the JSON that they are.
+func (s *SessionService) PushDraft(a api.DraftPushArgs) error {
+	c, err := s.draftComputer(a.Terminal)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return s.presence.host.PushDraft(a)
+	}
+	return c.PushDraft(a)
+}
+
+// SendDraft types the shared draft of a session into its terminal and presses Enter, if it is still what
+// the user sees, see api.DraftSendArgs.
+func (s *SessionService) SendDraft(a api.DraftSendArgs) error {
+	c, err := s.draftComputer(a.Terminal)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return s.presence.host.SendDraft(a)
+	}
+	return c.SendDraft(a)
+}
+
+// AskToSendDraft asks those who may send the shared draft of a session to do so. Nothing is typed.
+func (s *SessionService) AskToSendDraft(a api.DraftAskArgs) error {
+	c, err := s.draftComputer(a.Terminal)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return s.presence.host.AskDraft(a)
+	}
+	return c.AskDraft(a)
+}
+
+// CloseDraft removes the cursor of this window from the draft of a terminal.
+func (s *SessionService) CloseDraft(terminal string) error {
+	c, err := s.draftComputer(terminal)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		s.presence.host.CloseDraft(terminal)
+		return nil
+	}
+	return c.CloseDraft(terminal)
+}
+
+// draftComputer returns the computer of a terminal, or nil if it is this one.
+func (s *SessionService) draftComputer(terminal string) (*client.Client, error) {
+	computer, _, ok := strings.Cut(terminal, ":")
+	if !ok {
+		return nil, nil
+	}
+	return s.presence.computers.Get(computer)
+}
+
 // SetShown records which terminals the page shows, by their IDs. The page calls it when they change.
 func (s *SessionService) SetShown(ids []string) {
 	if s.visible.SetShown(ids) {
 		wake(s.looked)
 	}
 }
+
+// SetPlace records where the user is, for others who are connected: the project on display and the
+// terminal that receives typing, or "" for none. scroll is how many lines that terminal is scrolled up from
+// its bottom, while someone follows the user, and 0 otherwise. With hidden set, others only learn that the
+// user is connected. The page calls it when this changes.
+func (s *SessionService) SetPlace(project, terminal string, scroll int, hidden bool) {
+	s.presence.at(project, terminal, scroll, hidden)
+}
+
+// SetFollow records whose view the window follows: a person of the computer in People, or nobody if person is
+// "". It changes nothing but who is told about it. There is none for agents.
+func (s *SessionService) SetFollow(computer, person string) {
+	s.presence.following(computer, person)
+}
+
+// People returns who is connected, by the computer whose projects they can be at: "" for this one.
+// The "presence" event has the same after every change.
+func (s *SessionService) People() map[string][]api.Someone { return s.presence.people() }
 
 // PickFolder opens a folder picker. The result is empty if it is cancelled.
 func (s *SessionService) PickFolder(current string) (string, error) {

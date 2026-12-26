@@ -133,6 +133,49 @@ func TestCallOfAnotherOrigin(t *testing.T) {
 	}
 }
 
+// The browser panel is a stream of Wails, which only the runtime of the page may open.
+func TestStreams(t *testing.T) {
+	var reached bool
+	handler := Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	for _, c := range []struct {
+		name, method, path, session, origin string
+		pass                                bool
+	}{
+		{"an image in the markup", "GET", "/wails/stream/poll", "", "", false},
+		{"a form, or a fetch without the header", "POST", "/wails/stream/send", "", "", false},
+		{"an encoded path", "GET", "/wails/%73tream/poll", "", "", false},
+		{"another path below it", "GET", "/wails/stream/else", "", "", false},
+		{"another method", "OPTIONS", "/wails/stream/send", "abc", "", false},
+		{"another site", "POST", "/wails/stream/send", "abc", "https://example.com", false},
+		{"a sandboxed frame", "POST", "/wails/stream/send", "abc", "null", false},
+		{"the runtime asks", "GET", "/wails/stream/poll", "abc", "", true},
+		{"the runtime sends", "POST", "/wails/stream/send", "abc", "", true},
+	} {
+		r := httptest.NewRequest(c.method, c.path, nil)
+		if c.session != "" {
+			r.Header.Set("x-wails-stream-session", c.session)
+		}
+		if c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		w := httptest.NewRecorder()
+		reached = false
+		handler.ServeHTTP(w, r)
+		if !serverBuild && (reached != c.pass || (w.Code == http.StatusForbidden) == c.pass) {
+			t.Errorf("%s: passed %v with status %d, want passed %v", c.name, reached, w.Code, c.pass)
+		}
+	}
+	// The page of the app, on every system.
+	for goos, origin := range map[string]string{"linux": "wails://localhost", "darwin": "wails://localhost", "windows": "http://wails.localhost"} {
+		r := httptest.NewRequest("POST", streamPath+"send", nil)
+		r.Header.Set(streamHeader, "abc")
+		r.Header.Set("Origin", origin)
+		if !fromStream(goos, false, r) {
+			t.Errorf("%s: the page of the app is refused", goos)
+		}
+	}
+}
+
 type fakeWrapper struct{ webview *int }
 
 func (*fakeWrapper) EmbeddedPolicy(func(string) bool) (func(), error) { return nil, nil }
@@ -237,5 +280,11 @@ func TestWailsAsExpected(t *testing.T) {
 	transport := source("pkg/application/transport_http.go")
 	if !strings.Contains(transport, `case "`+runtimePath+`":`) || !strings.Contains(transport, `"`+clientHeader+`"`) {
 		t.Error("Wails answers calls from the page differently")
+	}
+	// And the streams, on every path with this prefix.
+	streams := source("pkg/application/stream_transport.go")
+	if !strings.Contains(streams, `"`+streamPath+`"`) || !strings.Contains(streams, `"`+streamHeader+`"`) ||
+		!strings.Contains(source("pkg/application/application.go"), "strings.HasPrefix(path, streamPath)") {
+		t.Error("Wails serves its streams differently")
 	}
 }

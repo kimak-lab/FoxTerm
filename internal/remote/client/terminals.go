@@ -27,6 +27,8 @@ type Backend interface {
 	Answer(id, confirmID string, a session.Answer) error
 	Resize(id, viewer string, cols, rows int) (bool, error)
 	TakeControl(id, viewer string) error
+	AskControl(id, viewer string) error
+	AnswerControl(id, viewer, request string, give bool) error
 	ListFiles(ctx context.Context, projectID, path string) (files.Listing, error)
 	ReadFile(ctx context.Context, projectID, path string, reveal bool) (files.File, error)
 	FilesExist(ctx context.Context, projectID string, paths []string) ([]bool, error)
@@ -103,11 +105,17 @@ type local struct {
 	*session.Window
 }
 
-// Input also takes back control of the size, as on another computer: whoever types has it.
+// Input also takes back control of the size, as on another computer: whoever types has it. It is refused
+// while another person has control of the terminal.
 func (l local) Input(id, viewer, data, confirmID string) error {
-	// The terminal may have left the window since. What was typed still counts.
-	_ = l.TakeControl(id, viewer)
-	return l.Manager.Input(id, data, confirmID)
+	return l.InputFrom(id, session.Seat{}, viewer, data, confirmID)
+}
+
+func (l local) AskControl(id, viewer string) error { return l.Manager.AskControl(id, viewer) }
+
+// AnswerControl answers as the owner in the app window.
+func (l local) AnswerControl(id, _, request string, give bool) error {
+	return l.Manager.AnswerControl(id, session.Seat{}, request, give)
 }
 
 // The files of this computer are read right away, so there is nothing to cancel.

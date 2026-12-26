@@ -51,6 +51,17 @@ type Config struct {
 	OnCommand func(command string)
 	// OnProjects is told all projects of the host, with its IDs, each time the host sends them.
 	OnProjects func(projects []session.Project)
+	// OnPresence is called when People has changed.
+	OnPresence func()
+	// OnControl is called when Controls has changed.
+	OnControl func()
+	// OnControlNews is told what has happened to the control of a terminal for this computer, with its ID.
+	OnControlNews func(api.News)
+	// OnDraft is told, in order, what has changed in a shared draft that was opened, with the ID of the
+	// terminal.
+	OnDraft func(api.DraftState)
+	// OnComments is called when CommentCounts has changed.
+	OnComments func()
 }
 
 // Status is the state of the connection.
@@ -110,6 +121,17 @@ type Client struct {
 	// forward has the ports that are on, see forward.go. It has its own lock, which is taken before
 	// mu if both are.
 	forward *forwarder
+	// place is where the user is on the host, and people is who the host says is there, see presence.go.
+	// Both have the IDs of the host.
+	place  api.PresenceArgs
+	people []api.Someone
+	// controls is who the host says has control of terminals, with its IDs, see control.go.
+	controls []api.Control
+	// nextDraft is when changes of a shared draft can be sent again, see shared.go.
+	nextDraft time.Time
+	// comments is what the host says about the comments on its terminals, with its IDs, see comments.go. It
+	// is nil while offline, and for a host without them.
+	comments []api.CommentCount
 }
 
 // watch is a terminal that the app window shows. It stays the same when the connection is made again.
@@ -258,6 +280,11 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	c.mu.Lock()
 	c.fresh = false
 	c.mu.Unlock()
+	// Deferred before the next one, so that it runs after it: nothing puts the list of a lost connection
+	// back.
+	defer c.setPeople(nil)
+	defer c.setControls(nil)
+	defer c.setComments(nil)
 	read := make(chan struct{})
 	go func() { l.run(); close(read) }()
 	// Nothing of this connection may arrive after the next one has started.
@@ -276,6 +303,9 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 		return false, err
 	}
 	go l.keepAlive()
+	if slices.Contains(l.features, api.FeatureComments) {
+		l.tell(api.CommentCounts, nil) // the counts come as events from now on
+	}
 	if command != cfg.Host.Command && c.cfg.OnCommand != nil {
 		c.cfg.OnCommand(command)
 	}
@@ -286,6 +316,9 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	c.mu.Unlock()
 	c.cfg.OnChange()
 	c.forward.signal()
+	if slices.Contains(hello.Features, api.FeaturePresence) {
+		go c.present(l)
+	}
 	for _, w := range watches {
 		go func() {
 			if err := c.begin(ctx, l, w); err != nil && l.running() {
@@ -403,6 +436,31 @@ func (c *Client) event(name string, data []byte) {
 			Size: &session.Size{Cols: size.Cols, Rows: size.Rows, By: by}}
 		c.mu.Unlock()
 		c.cfg.OnOutput(o)
+	case api.PeopleChanged:
+		var list api.People
+		if json.Unmarshal(data, &list) == nil {
+			c.setPeople(cleanPeople(list.People))
+		}
+	case api.ControlChanged:
+		var list api.Controls
+		if json.Unmarshal(data, &list) == nil {
+			c.setControls(cleanControls(list.Terminals))
+		}
+	case api.CommentsChanged:
+		var list api.CommentCountList
+		if json.Unmarshal(data, &list) == nil {
+			c.setComments(cleanComments(list.Terminals))
+		}
+	case api.DraftChanged:
+		var draft api.DraftState
+		if json.Unmarshal(data, &draft) == nil {
+			c.draftChanged(draft)
+		}
+	case api.ControlNews:
+		var news api.News
+		if json.Unmarshal(data, &news) == nil {
+			c.controlNews(news)
+		}
 	case api.End:
 		var end api.OfWatch
 		if json.Unmarshal(data, &end) != nil {

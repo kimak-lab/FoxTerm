@@ -116,6 +116,9 @@ type BridgeConfig struct {
 	Profiles *Profiles
 	// Browser returns the browser to start, as the settings say now.
 	Browser func() (Browser, error)
+	// UserBrowser returns the browser to start for the panel with a profile that agents cannot use.
+	// It can be nil, for the same as Browser.
+	UserBrowser func() (Browser, error)
 	// Env is the environment of the app, for the browser.
 	Env []string
 	// Private are folders of FoxTerm whose files no agent may upload, besides the one that holds the
@@ -151,6 +154,10 @@ type Bridge struct {
 	host     string
 	sessions map[*Session]bool
 	browsers map[string]*controlled // by the ID of the profile
+	// panel is the one that the page of the app has connected, nil if there is none, and hidden means
+	// that the window of the app cannot be seen.
+	panel  *view
+	hidden bool
 	// checks are closed when the bridge is asked, as a proxy, for their host.
 	checks map[string]chan struct{}
 	wg     sync.WaitGroup
@@ -343,7 +350,7 @@ func (s *Session) Close() {
 	var closing *controlled
 	if browser := b.browsers[s.grant.profile]; browser != nil && browser.users[s] {
 		delete(browser.users, s)
-		if len(browser.users) == 0 && !browser.opened && !b.closed {
+		if len(browser.users) == 0 && !browser.opened && browser.panel == nil && !b.closed {
 			closing = browser
 			closing.retire()
 			b.wg.Add(1)
@@ -379,6 +386,7 @@ func (b *Bridge) end(s *Session, why string) {
 	var closing *controlled
 	if browser != nil && browser.last == s && (browser.client == nil || browser.client == c) && !b.closed {
 		closing = browser
+		closing.ended = endedText(why)
 		closing.retire()
 		b.wg.Add(1)
 	}
@@ -402,6 +410,7 @@ func (b *Bridge) Stop(profile string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if browser := b.browsers[profile]; browser != nil && !b.closed {
+		browser.ended = endedText(whyStopped)
 		browser.retire()
 		b.wg.Add(1)
 		go func() {
@@ -427,6 +436,11 @@ func (b *Bridge) endAll(profile, why string) {
 
 // Revoke ends every access to the profile and closes its browser, when the user takes the grant back.
 func (b *Bridge) Revoke(profile string) {
+	b.mu.Lock()
+	if browser := b.browsers[profile]; browser != nil {
+		browser.ended = endedText(whyRevoked)
+	}
+	b.mu.Unlock()
 	b.endAll(profile, whyRevoked)
 	b.CloseBrowser(profile)
 }
@@ -440,6 +454,9 @@ func (b *Bridge) CloseBrowser(profile string) {
 	var c *client
 	if browser != nil {
 		c = browser.client
+		if browser.ended == "" {
+			browser.ended = endedText(whyRevoked)
+		}
 	}
 	b.mu.Unlock()
 	if c != nil {
@@ -460,8 +477,12 @@ func (b *Bridge) CloseBrowsers() {
 	b.reconfigure()
 	b.mu.Lock()
 	profiles := make([]string, 0, len(b.browsers))
-	for profile := range b.browsers {
-		profiles = append(profiles, profile)
+	for profile, browser := range b.browsers {
+		// Those of profiles that agents cannot use have no list.
+		if !browser.private {
+			profiles = append(profiles, profile)
+			browser.ended = "The list of sites that agents may not open has changed. Load the page again."
+		}
 	}
 	b.mu.Unlock()
 	for _, profile := range profiles {
@@ -485,13 +506,14 @@ func (b *Bridge) Uses() []Use {
 
 // Controlled returns the profiles whose browser is running under the control of FoxTerm, whether an
 // agent is connected to it at this moment or not. A page that the user opens with one of them is in that
-// browser, where agents can see it.
+// browser, where agents can see it. A browser without a window, which the panel has started, is not
+// one: it is closed before a window opens (see UserOpens).
 func (b *Bridge) Controlled() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	profiles := []string{}
 	for profile, browser := range b.browsers {
-		if !browser.ending() {
+		if !browser.headless && !browser.ending() {
 			profiles = append(profiles, profile)
 		}
 	}
@@ -501,10 +523,25 @@ func (b *Bridge) Controlled() []string {
 
 // UserOpens runs open, which opens a window or a page of the user with the profile. If FoxTerm controls
 // the browser of the profile, the page goes into that browser, which then stays when the last session
-// that used it ends.
+// that used it ends. A browser without a window, which the panel has started, cannot show it: it is
+// closed first, unless an agent is using it at this moment.
 func (b *Bridge) UserOpens(profile string, open func() error) error {
+	// So that no browser is started for an agent or the panel between closing one and opening.
+	b.connecting.Lock()
+	defer b.connecting.Unlock()
 	b.mu.Lock()
 	browser := b.browsers[profile]
+	if browser != nil && browser.headless {
+		if browser.client != nil {
+			b.mu.Unlock()
+			return errors.New("An agent is using the browser of this profile, which has no window. Stop it first, or wait until it has finished.")
+		}
+		browser.ended = "This browser was closed to open the profile in a window."
+		b.mu.Unlock()
+		browser.close()
+		<-browser.done
+		return open()
+	}
 	var before bool
 	if browser != nil {
 		// Noted first, so that a session that ends meanwhile does not take the page with it.
@@ -520,12 +557,31 @@ func (b *Bridge) UserOpens(profile string, open func() error) error {
 	return err
 }
 
+// CloseShown closes the browser of a profile that has no window and that no agent is connected to, and
+// waits until it has ended. The panel has started it, and it would keep the profile from being deleted,
+// with no window for the user to close.
+func (b *Bridge) CloseShown(profile string) {
+	// So that the panel does not start another one meanwhile.
+	b.connecting.Lock()
+	defer b.connecting.Unlock()
+	b.mu.Lock()
+	browser := b.browsers[profile]
+	if browser == nil || !browser.headless || browser.client != nil {
+		b.mu.Unlock()
+		return
+	}
+	browser.ended = "This browser was closed to delete its profile."
+	b.mu.Unlock()
+	browser.close()
+	<-browser.done
+}
+
 // Close cuts every agent off, closes the browsers, and deletes the tokens. It returns when the browsers
 // have ended.
 func (b *Bridge) Close() {
 	b.mu.Lock()
 	b.closed = true
-	server := b.server
+	server, panel := b.server, b.panel
 	sessions := make([]*Session, 0, len(b.sessions))
 	for s := range b.sessions {
 		sessions = append(sessions, s)
@@ -536,6 +592,10 @@ func (b *Bridge) Close() {
 	}
 	for _, s := range sessions {
 		s.Close()
+	}
+	// The wait below is for it too.
+	if panel != nil {
+		_ = panel.conn.Close()
 	}
 	// A connection that was being set up has finished, and sees that the bridge is closed.
 	b.connecting.Lock()
@@ -688,6 +748,16 @@ func (b *Bridge) enforces(browser *controlled) error {
 	}
 	defer func() {
 		_, _ = browser.call("", "Target.closeTarget", map[string]any{"targetId": page.TargetID}, callTimeout)
+		// The answer comes before the tab is gone, and the panel must not take it for one of the user.
+		for range 200 {
+			browser.mu.Lock()
+			_, there := browser.pages[page.TargetID]
+			browser.mu.Unlock()
+			if !there {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
 	}()
 	if _, err := browser.call(page.SessionID, "Network.clearBrowserCache", nil, callTimeout); err != nil {
 		return err
@@ -761,9 +831,13 @@ func (b *Bridge) connect(s *Session, conn *websocket.Conn) (c *client, why strin
 		<-browser.done
 		browser = nil
 	}
+	// Its profile cannot change while it runs, so this cannot happen.
+	if browser != nil && browser.private {
+		return nil, whyNotAgent
+	}
 	if browser == nil {
 		var err error
-		if browser, err = b.launch(profile); errors.Is(err, ErrInUse) {
+		if browser, err = b.launch(profile, false); errors.Is(err, ErrInUse) {
 			return nil, whyOpen
 		} else if err != nil {
 			return nil, err.Error()
@@ -799,7 +873,7 @@ func (b *Bridge) connect(s *Session, conn *websocket.Conn) (c *client, why strin
 	}
 	b.mu.Lock()
 	// One that was started for a session that has ended meanwhile.
-	unused := why != "" && len(browser.users) == 0 && !browser.opened
+	unused := why != "" && len(browser.users) == 0 && !browser.opened && browser.panel == nil
 	b.mu.Unlock()
 	if why == whyStopped || why == whyRevoked || unused {
 		// It was stopped while the browser was starting.
@@ -812,25 +886,51 @@ func (b *Bridge) connect(s *Session, conn *websocket.Conn) (c *client, why strin
 	return c, ""
 }
 
-// launch starts the browser of a profile. The caller holds connecting.
-func (b *Bridge) launch(profile string) (*controlled, error) {
-	chosen, err := b.config.Browser()
+// launch starts the browser of a profile: for an agent, or with headless for the panel of the app. A
+// profile that agents can use gets the list of refused sites either way, because an agent can connect to
+// the browser later. The caller holds connecting.
+func (b *Bridge) launch(profile string, headless bool) (*controlled, error) {
+	p, ok := b.config.Profiles.Get(profile)
+	if !ok {
+		return nil, ErrNoProfile
+	}
+	private := headless && !p.CanAllowAgents()
+	choose, hold := b.config.Browser, b.config.Profiles.holdForAgents
+	if private {
+		hold = b.config.Profiles.holdForPanel
+		if b.config.UserBrowser != nil {
+			choose = b.config.UserBrowser
+		}
+	}
+	chosen, err := choose()
 	if err != nil {
 		return nil, err
 	}
 	// From here until the browser has ended, the profile cannot be changed or deleted.
-	folder, release, err := b.config.Profiles.holdForAgents(profile)
+	folder, release, err := hold(profile)
 	if err != nil {
 		return nil, err
 	}
 	var sites Sites
-	if b.config.Sites != nil {
+	if b.config.Sites != nil && !private {
 		sites = b.config.Sites()
 	}
 	b.mu.Lock()
+	// The listener refuses what a browser with a list asks of it as a proxy. One that agents have not
+	// opened it for yet needs it now.
+	if sites != nil {
+		if err := b.listen(); err != nil {
+			b.mu.Unlock()
+			release()
+			return nil, err
+		}
+	}
 	host := b.host
 	b.mu.Unlock()
 	options := []string{"--user-data-dir=" + folder, "--no-first-run", "--no-default-browser-check"}
+	if headless {
+		options = append(options, "--headless")
+	}
 	list, listed := sites.(*banList)
 	switch {
 	case listed && list.lost:
@@ -855,6 +955,7 @@ func (b *Bridge) launch(profile string) (*controlled, error) {
 			return nil, fmt.Errorf("%s does not use the list of sites that agents may not open, so FoxTerm does not give agents this browser. An extension or a policy that chooses its proxy can cause this. (%w)", chosen.Name, err)
 		}
 	}
+	browser.headless, browser.private = headless, private
 	b.mu.Lock()
 	b.browsers[profile] = browser
 	b.wg.Add(1)
@@ -900,6 +1001,12 @@ func (b *Bridge) drop(c *client) {
 }
 
 func (b *Bridge) changed() {
+	b.mu.Lock()
+	panel := b.panel
+	b.mu.Unlock()
+	if panel != nil {
+		panel.wake()
+	}
 	if b.config.OnChange != nil {
 		b.config.OnChange()
 	}

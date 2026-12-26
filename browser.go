@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -109,12 +110,47 @@ func (s *BrowserService) open() (*browser.Profiles, error) {
 	s.agents, _ = browser.NewBridge(browser.BridgeConfig{
 		Profiles: profiles,
 		Browser:  s.agentBrowser,
-		Env:      s.env,
-		Private:  []string{s.data},
-		Sites:    s.grants.Sites,
-		OnChange: func() { wake(s.changes) },
+		// For the panel, with a profile that agents cannot use: any browser that the user has chosen.
+		UserBrowser: func() (browser.Browser, error) { return s.selected() },
+		Env:         s.env,
+		Private:     []string{s.data},
+		Sites:       s.grants.Sites,
+		OnChange:    func() { wake(s.changes) },
 	})
 	return profiles, nil
+}
+
+// panelStream is the name of the stream of Wails that the browser panel of the page connects to. Only
+// the window of the app can open it: it is not a method of a service, and nothing that agents or other
+// computers reach has it.
+const panelStream = "browser-panel"
+
+// servePanel runs the browser panel of one connection of the page, until it ends.
+func (s *BrowserService) servePanel(conn browser.ViewConn) {
+	_, err := s.open()
+	s.mu.Lock()
+	agents := s.agents
+	s.mu.Unlock()
+	if agents == nil {
+		if err == nil {
+			err = errors.New("FoxTerm could not prepare the browser. Restart FoxTerm.")
+		}
+		text, _ := json.Marshal(map[string]string{"type": "closed", "text": err.Error()})
+		_ = conn.Send(append([]byte{0}, text...))
+		return
+	}
+	agents.ServeView(conn)
+}
+
+// windowShown is told whether the window of the app can be seen. The browser panel gets no pictures
+// while it cannot.
+func (s *BrowserService) windowShown(open bool) {
+	s.mu.Lock()
+	agents := s.agents
+	s.mu.Unlock()
+	if agents != nil {
+		agents.ViewWindow(open)
+	}
 }
 
 // agentBrowser returns the browser to start for agents, as the settings say now.
@@ -517,6 +553,13 @@ func (s *BrowserService) Delete(id string) (string, error) {
 	}
 	s.launching.Lock()
 	defer s.launching.Unlock()
+	s.mu.Lock()
+	agents := s.agents
+	s.mu.Unlock()
+	// A browser that only the panel shows has no window that the user could close first.
+	if agents != nil {
+		agents.CloseShown(id)
+	}
 	warning := ""
 	if err := profiles.Delete(id); errors.Is(err, browser.ErrLeftovers) {
 		warning = err.Error()

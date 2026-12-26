@@ -2,8 +2,10 @@ package host
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net"
 	"sync"
@@ -45,6 +47,22 @@ type conn struct {
 	since   time.Time
 	// portsOnly is what the client has said in its hello, see api.FeaturePortsOnly.
 	portsOnly bool
+	// presenceKnown means that the client has api.FeaturePresence, on a connection for terminals.
+	presenceKnown bool
+	// followKnown means that it also has api.FeatureFollow.
+	followKnown bool
+	// quiet and typist are about this device for others, see presence.go.
+	quiet  quiet
+	typist typist
+	people chan struct{} // the list of people may have changed
+	sent   []byte        // the last one, only for the goroutine that writes
+	// link tells this connection apart for control of the terminals, see session.Seat.
+	link         string
+	controlKnown bool          // the client has api.FeatureControl, on a connection for terminals
+	controls     chan struct{} // what the device is told about control may have changed
+	sentControls []byte        // the last one, only for the goroutine that writes
+	drafts       *draftReader  // the shared drafts that the device has open, see shared.go
+	comments     commentsFeed  // see comments.go
 
 	ctx     context.Context // ends with the connection
 	cancel  context.CancelFunc
@@ -56,14 +74,19 @@ type conn struct {
 	first chan func(*wire.Writer) error
 	later chan func(*wire.Writer) error
 
-	mu         sync.Mutex
-	watches    map[uint32]*watch
-	subscribed bool
-	refused    map[api.Code]bool // what is in the log already
-	read       map[string]bool   // sessions whose reading by an agent is in the log already
-	browsed    map[string]bool   // projects whose files the log says were looked at, see files.go
-	unread     int               // bytes of output without an ack
-	acked      *sync.Cond
+	mu           sync.Mutex
+	watches      map[uint32]*watch
+	subscribed   bool
+	place        api.PresenceArgs
+	asked        bool              // the client has asked for the list of people
+	queued       bool              // the list of people waits to be written
+	controlled   bool              // the list of who has control waits to be written
+	draftsQueued bool              // what has changed in shared drafts waits to be written
+	refused      map[api.Code]bool // what is in the log already
+	read         map[string]bool   // sessions whose reading by an agent is in the log already
+	browsed      map[string]bool   // projects whose files the log says were looked at, see files.go
+	unread       int               // bytes of output without an ack
+	acked        *sync.Cond
 
 	// The ports that are on for this connection, and their streams, see ports.go. Only the goroutine
 	// that reads sets mux, which is nil until the first port is turned on.
@@ -79,6 +102,7 @@ type conn struct {
 type watch struct {
 	terminal string
 	viewer   *session.Viewer
+	seat     session.Seat // of the viewer
 }
 
 func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
@@ -88,7 +112,11 @@ func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
 		first: make(chan func(*wire.Writer) error, maxRunning), later: make(chan func(*wire.Writer) error),
 		watches: map[uint32]*watch{}, refused: map[api.Code]bool{}, read: map[string]bool{}, browsed: map[string]bool{},
 		ports: map[api.PortArgs]onPort{}, streams: map[uint32]portStream{}, dialing: make(chan struct{}, maxDialing), portsChanged: make(chan struct{}, 1),
+		people: make(chan struct{}, 1), controls: make(chan struct{}, 1), link: rand.Text(),
 	}
+	c.drafts = newDraftReader(c.device)
+	c.comments.wake = make(chan struct{}, 1)
+	c.quiet = quiet{r: tls, changed: s.presenceChanged}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.done = c.ctx.Done()
 	c.acked = sync.NewCond(&c.mu)
@@ -143,7 +171,15 @@ func (c *conn) run() {
 	go c.write()
 	go c.sendProjects()
 	go c.watchPorts()
-	r := wire.NewReader(c.tls, wire.MaxToHost)
+	go c.sendPeople()
+	go c.sendControls()
+	go c.sendDrafts()
+	go c.sendComments()
+	var from io.Reader = c.tls
+	if c.presenceKnown {
+		from = &c.quiet // only such a client sends a sign of life often enough
+	}
+	r := wire.NewReader(from, wire.MaxToHost)
 	for {
 		_ = c.raw.SetReadDeadline(time.Now().Add(idleTimeout))
 		kind, body, err := r.Next()
@@ -351,7 +387,7 @@ func (c *conn) start(fn func()) {
 }
 
 func (c *conn) markChanged() {
-	for _, changed := range []chan struct{}{c.changed, c.portsChanged} {
+	for _, changed := range []chan struct{}{c.changed, c.portsChanged, c.controls, c.comments.wake} {
 		select {
 		case changed <- struct{}{}:
 		default:

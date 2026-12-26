@@ -1,19 +1,32 @@
 <script lang="ts">
 	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
+	import CommentIcon from '@lucide/svelte/icons/message-square';
 	import GripIcon from '@lucide/svelte/icons/grip-vertical';
 	import FitIcon from '@lucide/svelte/icons/scaling';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize-2';
 	import MinimizeIcon from '@lucide/svelte/icons/minimize-2';
+	import DraftIcon from '@lucide/svelte/icons/pen-line';
+	import BranchIcon from '@lucide/svelte/icons/git-branch';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { SessionService } from '../../../bindings/foxterm';
 	import type { Answer } from '../../../bindings/foxterm/internal/session';
 	import { browserUses } from '#lib/browser-uses.svelte.ts';
+	import { comments } from '#lib/comments.svelte.ts';
+	import { commentsLabel } from '#lib/comments.ts';
+	import { controlChoice, controlText } from '#lib/control.ts';
+	import { controls } from '#lib/control.svelte.ts';
+	import { closeDraft, openDrafts, showDraft } from '#lib/drafts.svelte.ts';
+	import Comments from '#lib/components/comments.svelte';
 	import KindIcon from '#lib/components/kind-icon.svelte';
+	import PersonBadge from '#lib/components/person-badge.svelte';
+	import SharedDraft from '#lib/components/shared-draft.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Side } from '#lib/layout.ts';
+	import { atTerminal, nameOf, typingText } from '#lib/people.ts';
+	import { presence } from '#lib/presence.svelte.ts';
 	import { agentLabel, Connection, errorText, Kind, needsYou, projects, Status, statusColor, statusLabel, type Info } from '#lib/projects.svelte.ts';
-	import { focusTerminal, setControlled, setQuestion, showTerminal, takeControl } from '#lib/terminal.ts';
+	import { answerControl, askControl, focusTerminal, setControlled, setQuestion, showTerminal, takeControl } from '#lib/terminal.ts';
 	import { cn } from '#lib/utils.js';
 	import SendQuestion from './send-question.svelte';
 
@@ -46,6 +59,26 @@
 	const active = $derived(projects.current?.name === t.name);
 	const maximized = $derived(projects.maximized?.name === t.name);
 	const openLabel = $derived(t.resumable ? 'Continue conversation' : 'Reopen');
+	/** Set while control of the typing concerns the user: another person has it, or asks for the user's. */
+	const control = $derived(offline ? undefined : controls.of(t.id));
+	const choice = $derived(control && controlChoice(control));
+	const news = $derived(controls.news(t.id));
+	/** A request about control is on its way. */
+	let asking = $state(false);
+	/** Others who look at this terminal or type in it. */
+	const here = $derived(atTerminal(presence.of(t.id), t.id));
+	const typing = $derived(typingText(presence.of(t.id), t.id));
+	const drafting = $derived(openDrafts.has(t.id));
+	/** The shared draft is for working with others, on sessions of an AI CLI. */
+	const draftable = $derived(t.kind !== Kind.Shell && (drafting || presence.hadCompany(t.id)));
+	const commenting = $derived(comments.open.has(t.id));
+	const unresolved = $derived(comments.of(t.id)?.open ?? 0);
+	/** A user who works alone, without comments, sees no button for them. */
+	const commentable = $derived(commenting || (comments.supported(t.id) && (!!comments.of(t.id) || presence.hadCompany(t.id))));
+	/** On another computer, whoever is not there can read the comment later, so it can always be written. */
+	const quotable = $derived(!commenting && comments.selected(t.id) && comments.supported(t.id) && (commentable || t.id.includes(':')));
+	/** How many badges a tile has room for. The rest is counted. */
+	const BADGES = 2;
 	const dropArea: Record<Side, string> = {
 		left: 'inset-y-0 left-0 w-1/2',
 		right: 'inset-y-0 right-0 w-1/2',
@@ -81,13 +114,19 @@
 		}
 	}
 
-	async function fit() {
+	const fit = () => act(() => takeControl(t.id));
+
+	/** Takes control, asks for it, or answers who has asked. Typing goes on in the terminal afterwards. */
+	async function act(what: () => Promise<unknown>) {
+		asking = true;
 		error = '';
 		try {
-			await takeControl(t.id);
+			await what();
 			focusTerminal(t.id);
 		} catch (e) {
 			error = errorText(e);
+		} finally {
+			asking = false;
 		}
 	}
 
@@ -112,7 +151,7 @@
 >
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<header
-		class={cn('bg-card flex h-8 shrink-0 items-center gap-1.5 border-b pr-1 pl-1 text-xs select-none', ongrab && 'cursor-grab touch-none')}
+		class={cn('bg-card @container flex h-8 shrink-0 items-center gap-1.5 border-b pr-1 pl-1 text-xs select-none', ongrab && 'cursor-grab touch-none')}
 		onpointerdown={(e) => {
 			if ((e.target as Element).closest('[data-action]')) return;
 			ongrab?.(e);
@@ -134,6 +173,13 @@
 		{/if}
 		<KindIcon kind={t.kind} named class="text-muted-foreground size-3.5 shrink-0" />
 		<h2 class="truncate font-medium">{t.name}</h2>
+		{#if t.worktree}
+			{const where = $derived(`In a git worktree on branch ${t.worktree?.branch}: ${t.cwd}`)}
+			<span class="text-muted-foreground flex min-w-0 shrink-[999] items-center gap-0.5" title={where}>
+				<BranchIcon class="size-3 shrink-0" /><span class="truncate" aria-hidden="true">{t.worktree.branch}</span>
+				<span class="sr-only">{where}</span>
+			</span>
+		{/if}
 		{#if t.origin}
 			{const origin = $derived(`opened by an agent on ${t.origin?.name}`)}
 			<span class="text-muted-foreground min-w-0 shrink-[999] truncate" title={origin}>· {origin}</span>
@@ -143,9 +189,53 @@
 				<BrowserInUseIcon class="size-3.5" /><span class="sr-only">Using the browser</span>
 			</span>
 		{/if}
-		<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
+		<!-- Always here, and it takes only the space that is free: who comes and goes, and who types, moves nothing
+		else. It is not announced, so that a screen reader does not interrupt for it. -->
+		<div class={cn('flex min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden px-0.5', here.length && 'min-w-6')}>
+			{#if typing}<span class="text-muted-foreground min-w-0 truncate" aria-hidden="true">{typing}</span>{/if}
+			{#if here.length}
+				<span class="flex shrink-0 -space-x-1">
+					{#each here.slice(0, BADGES) as person, i (person.id)}
+						<!-- A narrow tile only has room for the first one, who is the one typing if anyone does. -->
+						{const typingHere = $derived(person.typing === t.id)}
+						<PersonBadge {person} typing={typingHere} class={cn(typingHere && 'z-1', i && '@max-xs:hidden')} />
+					{/each}
+				</span>
+				{#if here.length > BADGES}<span class="text-muted-foreground shrink-0 @max-xs:hidden" aria-hidden="true">+{here.length - BADGES}</span>{/if}
+				<span class="sr-only">{typing ? `${typing}. ` : ''}Here: {here.map(nameOf).join(', ')}</span>
+			{/if}
+		</div>
+		<span class={cn('shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
 		<div data-action class="flex shrink-0">
-			{#if t.controller && !offline}
+			{#if commentable}
+				<Button
+					variant="ghost"
+					size={unresolved ? 'xs' : 'icon-xs'}
+					aria-label={commentsLabel(t.name, unresolved)}
+					aria-pressed={commenting}
+					title={commenting ? 'Close the comments' : 'Comments'}
+					class={commenting ? 'bg-muted' : ''}
+					onclick={() => (commenting ? comments.close(t.id) : comments.show(t))}
+				>
+					<CommentIcon />
+					{#if unresolved}<span aria-hidden="true">{unresolved}</span>{/if}
+				</Button>
+			{/if}
+			{#if draftable}
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label="Shared draft of {t.name}"
+					aria-pressed={drafting}
+					title={drafting ? 'Close the shared draft' : 'Write a prompt together'}
+					class={drafting ? 'bg-muted' : ''}
+					onclick={() => (drafting ? closeDraft(t.id) : showDraft(t.id))}
+				>
+					<DraftIcon />
+				</Button>
+			{/if}
+			<!-- While another person has control, the size is theirs too: only Take control below changes that. -->
+			{#if t.controller && !offline && !(control && !control.yours)}
 				<Button
 					variant="ghost"
 					size="icon-xs"
@@ -200,26 +290,67 @@
 		</div>
 	{/if}
 
-	{#if t.status === Status.Saved}
-		<Empty.Root class="min-h-0 gap-3 p-3">
-			<Empty.Header>
-				<Empty.Description>
-					{#if t.kind === Kind.Shell}
-						The shell starts fresh in the same folder.
-					{:else if t.resumable}
-						The last conversation can be continued.
-					{:else}
-						There is no conversation yet, so {agentLabel(t)} starts fresh.
-					{/if}
-				</Empty.Description>
-			</Empty.Header>
-			<Button size="sm" disabled={opening} onclick={open}>{openLabel}</Button>
-		</Empty.Root>
-	{:else}
-		{#key id}
-			<div class="min-h-0 flex-1 overflow-hidden py-1 pl-2" {@attach (node) => showTerminal(node, id, kind)}></div>
-		{/key}
-	{/if}
+	<div class="relative flex min-h-0 flex-1 flex-col">
+		{#if t.status === Status.Saved}
+			<Empty.Root class="min-h-0 gap-3 p-3">
+				<Empty.Header>
+					<Empty.Description>
+						{#if t.kind === Kind.Shell}
+							The shell starts fresh in the same folder.
+						{:else if t.resumable}
+							The last conversation can be continued.
+						{:else}
+							There is no conversation yet, so {agentLabel(t)} starts fresh.
+						{/if}
+					</Empty.Description>
+				</Empty.Header>
+				<Button size="sm" disabled={opening} onclick={open}>{openLabel}</Button>
+			</Empty.Root>
+		{:else}
+			{#key id}
+				<div class="min-h-0 flex-1 overflow-hidden py-1 pl-2" {@attach (node) => showTerminal(node, id, kind)}></div>
+			{/key}
+		{/if}
+		{#if drafting && t.kind !== Kind.Shell}
+			{#key id}<SharedDraft terminal={t} {offline} />{/key}
+		{/if}
+		{#if quotable}
+			<Button size="xs" class="absolute top-1 right-3 z-10 shadow-md" aria-label="Comment on the selected text of {t.name}" onclick={() => comments.show(t)}>
+				<CommentIcon /> Comment
+			</Button>
+		{/if}
+		{#if commenting}
+			{#key id}<Comments terminal={t} {offline} />{/key}
+		{/if}
+	</div>
+
+	<!-- Always here, so that a screen reader announces what appears in it. -->
+	<div class="shrink-0 text-xs" role="status">
+		{#if news}
+			<div class="bg-muted/50 flex items-center gap-2 border-t py-1 pr-1 pl-3">
+				<p class="min-w-0 flex-1 wrap-anywhere">{news}</p>
+				<Button variant="ghost" size="icon-xs" aria-label="Dismiss the message about {t.name}" title="Dismiss" onclick={() => controls.dismiss(t.id)}>
+					<XIcon />
+				</Button>
+			</div>
+		{/if}
+		{#if control}
+			<div class="flex flex-wrap items-center gap-2 border-t bg-amber-500/10 px-3 py-1.5">
+				<p class="min-w-0 flex-1 wrap-anywhere">{controlText(control)}</p>
+				{#if choice === 'answer'}
+					{const request = $derived(control.request ?? '')}
+					<Button variant="outline" size="xs" disabled={asking} aria-label="Keep control of {t.name}" onclick={() => act(() => answerControl(t.id, request, false))}>
+						Keep
+					</Button>
+					<Button size="xs" disabled={asking} aria-label="Give control of {t.name}" onclick={() => act(() => answerControl(t.id, request, true))}>Give</Button>
+				{:else if choice === 'take'}
+					<Button size="xs" disabled={asking} aria-label="Take control of {t.name}" onclick={fit}>Take control</Button>
+				{:else if choice === 'ask'}
+					<Button size="xs" disabled={asking} aria-label="Ask for control of {t.name}" onclick={() => act(() => askControl(t.id))}>Ask for control</Button>
+				{/if}
+			</div>
+		{/if}
+	</div>
 
 	{#if dropSide}
 		<div class={cn('bg-primary/20 border-primary pointer-events-none absolute z-10 rounded-lg border-2', dropArea[dropSide])}></div>

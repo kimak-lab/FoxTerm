@@ -39,6 +39,10 @@ type Event struct {
 	Terminal string `json:"terminal,omitempty"`
 	// Port is the number of a port that was turned on or off. What goes through it is not logged.
 	Port int `json:"port,omitempty"`
+	// Other is the other person in what happened between two, such as a move of control of a terminal.
+	Other string `json:"other,omitempty"`
+	// Writers has who has changed a shared draft since it was sent last, when it is sent.
+	Writers []string `json:"writers,omitempty"`
 	// Via is "agent" if an agent on the device did it, not its user.
 	Via string `json:"via,omitempty"`
 }

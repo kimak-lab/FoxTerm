@@ -52,6 +52,43 @@ func TestWaiting(t *testing.T) {
 	}
 }
 
+// The focus of the window on the host is not typing, so it leaves the size with whoever typed last.
+func TestFocusDoesNotTakeControl(t *testing.T) {
+	a := newApp(t)
+	a.useFakeShell()
+	p, err := a.manager.CreateProject("work", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := a.manager.Start(session.StartOptions{ProjectID: p.ID, Kind: session.Shell})
+	if err != nil {
+		t.Fatal(err)
+	}
+	window, err := a.manager.Watch(info.ID, session.WatchOptions{Local: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := a.manager.Watch(info.ID, session.WatchOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.manager.TakeControl(info.ID, other.ID()); err != nil {
+		t.Fatal(err)
+	}
+	here := local{Manager: a.manager}
+	for data, want := range map[string]string{"\x1b[I": other.ID(), "x": ""} {
+		if err := a.manager.TakeControl(info.ID, other.ID()); err != nil {
+			t.Fatal(err)
+		}
+		if err := here.Input(info.ID, window.ID(), data, ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := a.manager.Projects()[0].Terminals[0].Controller; got != want {
+			t.Errorf("after %q control is with %q", data, got)
+		}
+	}
+}
+
 // TestAnswerAgentFromHere sends the text of an agent from the window of the other computer.
 func TestAnswerAgentFromHere(t *testing.T) {
 	a := newApp(t)

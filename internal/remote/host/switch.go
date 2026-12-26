@@ -2,6 +2,7 @@ package host
 
 import (
 	"errors"
+	"log"
 	"net"
 	"os"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"foxterm/internal/remote/access"
 	"foxterm/internal/remote/api"
 	"foxterm/internal/session"
+	"foxterm/internal/shared"
 )
 
 // Switch turns remote access on and off. While it is off, there is no socket and no connection, and
@@ -18,13 +20,16 @@ type Switch struct {
 	cfg SwitchConfig
 
 	// setting keeps two changes apart.
-	setting sync.Mutex
+	setting  sync.Mutex
+	drafts   *drafts
+	comments *comments
 
 	mu       sync.Mutex
 	store    *access.Store
 	server   *Server
 	listener net.Listener
 	problem  string
+	window   Window // for the server, also the next one
 }
 
 type SwitchConfig struct {
@@ -37,9 +42,138 @@ type SwitchConfig struct {
 	Defaults func() api.Defaults
 	// OnChange is called when State has changed.
 	OnChange func()
+	// OnPresence is called when People may have changed.
+	OnPresence func()
+	// OnControl is called when Controls may have changed.
+	OnControl func()
+	// Identify is for the server, see Config.Identify.
+	Identify func(access.Device) session.Person
+	// OnDraft is told, in order, what the app window has not seen of the shared drafts that it has open.
+	OnDraft func(api.DraftState)
+	// OnNews is for the server, see Config.OnNews.
+	OnNews func(api.News)
+	// Comments is the file that keeps the comments, see shared.OpenComments, and OnComments is called when
+	// the app window may have to read them again.
+	Comments   string
+	OnComments func()
 }
 
-func NewSwitch(cfg SwitchConfig) *Switch { return &Switch{cfg: cfg} }
+func NewSwitch(cfg SwitchConfig) *Switch {
+	if cfg.OnPresence == nil {
+		cfg.OnPresence = func() {}
+	}
+	if cfg.OnControl == nil {
+		cfg.OnControl = func() {}
+	}
+	if cfg.OnComments == nil {
+		cfg.OnComments = func() {}
+	}
+	w := &Switch{cfg: cfg}
+	w.comments = newComments(cfg.Manager, shared.OpenComments(cfg.Comments), w.logIfAny)
+	// Also while remote access is off, the window has its drafts, and they stay.
+	w.drafts = newDrafts(cfg.Manager, w.logIfAny, cfg.OnDraft)
+	return w
+}
+
+// logIfAny writes to the log, if remote access was ever on.
+func (w *Switch) logIfAny(e access.Event) {
+	if store, err := w.open(false); err == nil && store != nil {
+		store.Log.Add(e)
+	}
+}
+
+// OpenDraft opens the shared draft of a terminal of this computer for the app window, which is then told
+// about changes with SwitchConfig.OnDraft. It works also while remote access is off.
+func (w *Switch) OpenDraft(a api.DraftOpenArgs) (api.DraftState, error) {
+	return w.drafts.openWindow(a)
+}
+
+// PushDraft takes changes of the app window.
+func (w *Switch) PushDraft(a api.DraftPushArgs) error { return w.drafts.pushWindow(a) }
+
+// SendDraft types a draft into its terminal for the app window, and presses Enter.
+func (w *Switch) SendDraft(a api.DraftSendArgs) error { return w.drafts.sendWindow(a) }
+
+// AskDraft asks those who may send a draft to do so, for the app window.
+func (w *Switch) AskDraft(a api.DraftAskArgs) error {
+	person := api.Person{ID: api.OwnerID}
+	project, added, err := w.drafts.ask(w.drafts.window, person, access.Event{Result: "ok", Person: string(access.Owner)}, a, everyProject)
+	if added {
+		w.mu.Lock()
+		server := w.server
+		w.mu.Unlock()
+		if server != nil {
+			server.sendAsked(a.Terminal, project, person, api.HostWindow)
+		}
+	}
+	return draftError(err)
+}
+
+// CloseDraft removes the cursor of the app window, which is not told about the draft anymore.
+func (w *Switch) CloseDraft(terminal string) { w.drafts.leave(w.drafts.window, terminal) }
+
+// The comments of this computer, for the app window. They work also while remote access is off.
+
+// CommentCounts returns the terminals that have comments.
+func (w *Switch) CommentCounts() []api.CommentCount { return w.comments.counts(everyProject).Terminals }
+
+// Comments returns the comments of a terminal.
+func (w *Switch) Comments(terminal string) (api.CommentThreads, error) {
+	return w.comments.list(terminal, w.comments.window())
+}
+
+// AddComment starts a thread, or replies to one.
+func (w *Switch) AddComment(a api.CommentAddArgs) error {
+	return w.commented(w.comments.add(a, w.comments.window()))
+}
+
+// ResolveComment marks a thread as done, or takes that back.
+func (w *Switch) ResolveComment(a api.CommentResolveArgs) error {
+	return w.commented(w.comments.resolve(a, w.comments.window()))
+}
+
+// DeleteComment removes a comment of anyone.
+func (w *Switch) DeleteComment(a api.CommentDeleteArgs) error {
+	return w.commented(w.comments.delete(a, w.comments.window()))
+}
+
+// commented tells everyone after a change of the app window here, or of the manager.
+func (w *Switch) commented(err error) error {
+	if err == nil {
+		if s, off := w.running(); off == nil {
+			s.commentsChanged()
+		}
+		w.cfg.OnComments()
+	}
+	return err
+}
+
+// TerminalRenamed keeps the comments of a terminal that has another name. It does nothing on nil, like
+// Changed.
+func (w *Switch) TerminalRenamed(projectID, from, to string) {
+	if w == nil {
+		return
+	}
+	if err := w.commented(w.comments.store.Rename(projectID, from, to)); err != nil {
+		log.Printf("the comments of %s did not follow its new name: %v", from, err)
+	}
+}
+
+// ProjectRemoved deletes the comments of a project that is removed. It does nothing on nil, like Changed.
+func (w *Switch) ProjectRemoved(projectID, name string) {
+	if w == nil {
+		return
+	}
+	terminals, err := w.comments.store.RemoveProject(projectID)
+	if err != nil {
+		log.Printf("cannot delete the comments of project %s: %v", name, err)
+		return
+	}
+	for _, terminal := range terminals {
+		w.logIfAny(access.Event{Event: "comment-delete", Result: "ok: project removed", Project: name, Terminal: terminal})
+	}
+	_ = w.commented(nil)
+}
 
 // Set turns remote access on or off. Turning it off ends all connections.
 func (w *Switch) Set(on bool) error {
@@ -70,6 +204,8 @@ func (w *Switch) set(on bool) error {
 		server.Close()
 		server.cfg.Access.Log.Add(access.Event{Event: "remote-access", Result: "off"})
 		w.cfg.OnChange()
+		w.cfg.OnPresence()
+		w.cfg.OnControl()
 		return nil
 	}
 	store, err := w.open(true)
@@ -79,10 +215,13 @@ func (w *Switch) set(on bool) error {
 	if listener, err = Listen(w.cfg.Socket); err != nil {
 		return err
 	}
-	server = New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange})
+	server = New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange,
+		OnPresence: w.cfg.OnPresence, OnControl: w.cfg.OnControl, OnNews: w.cfg.OnNews, Identify: w.cfg.Identify, drafts: w.drafts,
+		comments: w.comments, OnComments: w.cfg.OnComments})
 	store.Log.Add(access.Event{Event: "remote-access", Result: "on"})
 	w.mu.Lock()
 	w.server, w.listener = server, listener
+	server.SetWindow(w.window)
 	w.mu.Unlock()
 	go server.Serve(listener)
 	w.cfg.OnChange()
@@ -97,6 +236,52 @@ func (w *Switch) Close() {
 		w.listener.Close()
 		s.Close()
 	}
+	w.drafts.close()
+}
+
+// SetWindow records where the user of this computer is, see Server.SetWindow.
+func (w *Switch) SetWindow(window Window) {
+	w.mu.Lock()
+	w.window = window
+	server := w.server
+	w.mu.Unlock()
+	if server != nil {
+		server.SetWindow(window)
+	}
+}
+
+// Typed records that the user of this computer types in a terminal of it.
+func (w *Switch) Typed(terminal string) {
+	if s, err := w.running(); err == nil {
+		s.Typed(terminal)
+	}
+}
+
+// Controlled logs what has happened with control of a terminal, and tells who it concerns. It does nothing
+// on nil, like Changed.
+func (w *Switch) Controlled(e session.ControlEvent) {
+	if w == nil {
+		return
+	}
+	if s, err := w.running(); err == nil {
+		s.Controlled(e)
+	}
+}
+
+// Controls returns who has control, see Server.Controls. While remote access is off, there is nobody else.
+func (w *Switch) Controls() []api.Control {
+	if s, err := w.running(); err == nil {
+		return s.Controls()
+	}
+	return []api.Control{}
+}
+
+// People returns who is here, see Server.People. While remote access is off, there is nobody.
+func (w *Switch) People() []api.Someone {
+	if s, err := w.running(); err == nil {
+		return s.People()
+	}
+	return []api.Someone{}
 }
 
 // open returns the store. Without create, it is nil if remote access was never on.
@@ -136,6 +321,8 @@ func (w *Switch) Changed() {
 	}
 	if s, err := w.running(); err == nil {
 		s.Changed()
+	} else {
+		w.drafts.changed()
 	}
 }
 
@@ -223,7 +410,7 @@ func (w *Switch) anyway() (*Server, error) {
 	if store == nil {
 		return nil, errOff
 	}
-	return New(Config{Manager: w.cfg.Manager, Access: store, OnChange: w.cfg.OnChange}), nil
+	return New(Config{Manager: w.cfg.Manager, Access: store, OnChange: w.cfg.OnChange, drafts: w.drafts}), nil
 }
 
 // RemoveDevice takes all rights from a device and ends its connections.

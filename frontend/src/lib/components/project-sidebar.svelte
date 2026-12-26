@@ -10,6 +10,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import PeopleIcon from '@lucide/svelte/icons/users';
 	import { onDestroy, tick } from 'svelte';
 	import { browserUses } from '#lib/browser-uses.svelte.ts';
 	import KindIcon from '#lib/components/kind-icon.svelte';
@@ -19,6 +20,8 @@
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { drop, hit, step, type Place } from '#lib/order.ts';
+	import { inProject, nameOf } from '#lib/people.ts';
+	import { presence } from '#lib/presence.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import {
 		Connection,
@@ -191,6 +194,7 @@
 	{#each list as p, i (p.id)}
 		{const ports = $derived(projects.portsOn(p.id))}
 		{const using = $derived(browserUses.in(p).map((u) => u.info.name).join(', '))}
+		{const people = $derived(inProject(presence.of(p.id), p))}
 		{#if !p.pinned && list[i - 1]?.pinned}
 			<li role="separator" class="bg-sidebar-border mx-2 my-1 h-px"></li>
 		{/if}
@@ -224,6 +228,12 @@
 							{#if using}
 								<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Browser in use by {using}">
 									<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Browser in use by {using}</span>
+								</span>
+							{/if}
+							{#if people.length}
+								{const here = $derived(`${people.map(nameOf).join(', ')} ${people.length === 1 ? 'is' : 'are'} here`)}
+								<span class="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs" title={here}>
+									<PeopleIcon class="size-3.5!" /><span aria-hidden="true">{people.length}</span><span class="sr-only">{here}</span>
 								</span>
 							{/if}
 							{#if ports}

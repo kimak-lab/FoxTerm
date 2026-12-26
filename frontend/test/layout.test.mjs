@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fit, move, neighbour, rename, swap } from '../src/lib/layout.ts';
+import { carry, fit, keep, move, neighbour, rename, swap } from '../src/lib/layout.ts';
 
 const names = (rows) => rows.map((r) => r.tiles.map((t) => t.name).join(' ')).join(' | ');
 const sizes = (rows) => rows.map((r) => [Math.round(r.height), ...r.tiles.map((t) => Math.round(t.width))]);
@@ -61,4 +61,44 @@ test('swapping places does not change sizes', () => {
 	assert.deepEqual(swap(rows, 'a', 'b')[0].tiles, [{ name: 'b', width: 30 }, { name: 'a', width: 70 }]);
 	assert.equal(neighbour(rows, 'a', 1), 'b');
 	assert.equal(neighbour(rows, 'a', -1), undefined);
+});
+
+// What a window of another computer shows: what it has kept, and else what comes with the project.
+const shown = (kept, shared, terminals) => fit(kept['/p'] ?? shared, terminals);
+
+test('a window that sees a project for the first time keeps its layout', () => {
+	const first = [{ height: 100, tiles: [{ name: 'a', width: 30 }, { name: 'b', width: 70 }] }];
+	const arranged = [{ height: 60, tiles: [{ name: 'b', width: 50 }] }, { height: 40, tiles: [{ name: 'a', width: 50 }] }];
+	const rows = shown({}, first, ['a', 'b']);
+	const kept = keep({}, '/p', rows);
+	assert.equal(names(shown(kept, arranged, ['a', 'b'])), 'a b', 'arranged on the other computer');
+	assert.deepEqual(sizes(shown(kept, arranged, ['a', 'b'])), [[100, 30, 70]]);
+	rows[0].tiles[0].name = 'x';
+	assert.equal(names(kept['/p']), 'a b', 'what is kept does not change with what was shown');
+
+	assert.equal(keep(kept, '/p', shown({}, arranged, ['a', 'b'])), undefined, 'a layout that is kept stays');
+	assert.equal(keep({}, '/p', []), undefined, 'a project without terminals has nothing to keep');
+	const both = keep(kept, '/q', rows);
+	assert.deepEqual(Object.keys(both), ['/p', '/q']);
+});
+
+test('terminals that others open or close appear and disappear in a kept layout', () => {
+	const kept = keep({}, '/p', fit(null, ['a', 'b']));
+	const arranged = [{ height: 100, tiles: [{ name: 'c', width: 50 }, { name: 'a', width: 50 }] }];
+	assert.equal(names(shown(kept, arranged, ['a', 'b', 'c'])), 'a b | c');
+	assert.equal(names(shown(kept, arranged, ['b', 'c'])), 'b c');
+	assert.equal(names(shown(kept, arranged, [])), '');
+});
+
+test('a kept layout follows renamed terminals and a changed folder', () => {
+	const kept = { '/p': fit(null, ['a', 'b', 'c']), '/q': fit(null, ['z']) };
+	const renamed = carry(kept, '/p', '/p', new Map([['a', 'x']]));
+	assert.equal(names(renamed['/p']), 'x b | c');
+	assert.equal(names(renamed['/q']), 'z');
+	const moved = carry(kept, '/p', '/new', new Map());
+	assert.deepEqual(Object.keys(moved).sort(), ['/new', '/q']);
+	assert.equal(names(moved['/new']), 'a b | c');
+	assert.equal(carry(kept, '/p', '/p', new Map()), undefined);
+	assert.equal(carry(kept, '/none', '/new', new Map([['a', 'x']])), undefined);
+	assert.equal(names(kept['/p']), 'a b | c', 'the input is not modified');
 });

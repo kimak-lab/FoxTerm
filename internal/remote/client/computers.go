@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"foxterm/internal/remote/access"
+	"foxterm/internal/remote/api"
 	"foxterm/internal/session"
 )
 
@@ -26,6 +27,7 @@ type Computers struct {
 	hosts   *Hosts // nil if there was no list that could be read yet
 	ports   *Ports // nil until it is needed
 	clients map[string]*Client
+	place   place // where the user is, see presence.go
 }
 
 type ComputersConfig struct {
@@ -38,6 +40,16 @@ type ComputersConfig struct {
 	OnOutput func(session.Output)
 	// OnChange is called when List has changed.
 	OnChange func()
+	// OnPresence, if set, is called when People may have changed.
+	OnPresence func()
+	// OnControl, if set, is called when Controls may have changed, and OnControlNews with what has happened
+	// to the control of a terminal for this computer.
+	OnControl     func()
+	OnControlNews func(api.News)
+	// OnDraft, if set, is told what has changed in a shared draft that was opened, see Config.OnDraft.
+	OnDraft func(api.DraftState)
+	// OnComments, if set, is called when CommentCounts may have changed.
+	OnComments func()
 	// OnProjects, if set, is told all projects of a computer, with its IDs, each time it sends them, and
 	// none once it is removed.
 	OnProjects func(computer string, projects []session.Project)
@@ -226,7 +238,10 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 	}
 	one := Start(Config{
 		Host: h, Key: key, App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
-		OnCommand: func(command string) { _ = hosts.SetCommand(h.ID, command) },
+		OnPresence: c.cfg.OnPresence, OnControl: c.cfg.OnControl, OnControlNews: c.cfg.OnControlNews,
+		OnDraft:    c.cfg.OnDraft,
+		OnComments: c.cfg.OnComments,
+		OnCommand:  func(command string) { _ = hosts.SetCommand(h.ID, command) },
 		OnProjects: func(projects []session.Project) {
 			c.keepPorts(h.ID, projects)
 			c.onProjects(h.ID, projects)
@@ -234,6 +249,7 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 	})
 	c.mu.Lock()
 	c.clients[h.ID] = one
+	one.SetPresence(c.place.on(h.ID))
 	c.mu.Unlock()
 	return nil
 }

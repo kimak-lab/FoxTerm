@@ -34,11 +34,32 @@ const (
 	// FeatureFiles means that the app knows the operations for the files of a project. A client must not
 	// send them to a host without it.
 	FeatureFiles = "files"
+	// FeaturePresence means that the app knows Presence. A client says with it that it reports where its
+	// user is, and that it sends a sign of life every second. A host sends the list of people only to a
+	// client that has asked for it.
+	FeaturePresence = "presence"
+	// FeatureControl means that the app knows who has control of a terminal. A host tells a client with it,
+	// and takes its ControlAsk and ControlAnswer. A host keeps to the rules of control with every client.
+	FeatureControl = "control"
+	// FeatureFollow means that the app knows who follows the view of whom. A host takes Follow and Scroll in
+	// PresenceArgs with it. A client says with it that it shows its user who follows them, so that it can be
+	// followed.
+	FeatureFollow = "follow"
+	// FeatureDrafts means that the app knows the operations for the shared drafts of sessions. A client
+	// must not send them to a host without it. A host sends the event DraftChanged only for drafts that a
+	// client has opened.
+	FeatureDrafts = "drafts"
+	// FeatureDraftSend means that the app knows DraftSend and DraftAsk. A client must not send them to a
+	// host without it.
+	FeatureDraftSend = "draft-send"
+	// FeatureComments means that the app knows the operations for comments. A client must not send them to
+	// a host without it. A host sends the event CommentsChanged only to a client that has asked for it.
+	FeatureComments = "comments"
 )
 
 // Hello is what this app starts a connection with.
 func Hello(app string) wire.Hello {
-	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents, FeaturePorts, FeatureFiles}}
+	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents, FeaturePorts, FeatureFiles, FeaturePresence, FeatureControl, FeatureFollow, FeatureDrafts, FeatureDraftSend, FeatureComments}}
 }
 
 // PortsHello is what a client starts its connection for ports with.
@@ -118,6 +139,98 @@ const (
 // MaxFilesExist is how many paths FilesExist looks at in one request.
 const MaxFilesExist = 16
 
+// Presence says where the user of the client is, and has PresenceArgs. It is sent only when that
+// changes, and is not answered. The host then sends the event PeopleChanged, now and after every
+// change. There is none for agents.
+const Presence = "presence"
+
+// Operations for control of a terminal, which only matters between different persons: while one of them has
+// it, the host refuses what another one types, and "take-control" of one who is not the owner. There is
+// none for agents.
+const (
+	// ControlAsk has OfWatch, and asks who has control of the terminal of a watch to give it up.
+	ControlAsk = "control-ask"
+	// ControlAnswer has ControlAnswerArgs.
+	ControlAnswer = "control-answer"
+)
+
+// Operations for the shared draft of a session of an AI CLI: the text that everyone who may write there
+// sees and edits together before it is sent. The host is its authority, see package shared. Nothing of it
+// reaches the terminal, and there is no operation for agents.
+const (
+	// DraftOpen has DraftOpenArgs, and is answered with a DraftState. From then on, the event DraftChanged
+	// follows every change, until DraftClose or the end of the connection.
+	DraftOpen = "draft-open"
+	// DraftPush has DraftPushArgs. The answer is empty: the changes are confirmed by the event, which has
+	// them under the client ID of who sent them. The host ends the connection on changes that are not
+	// valid, or too many pushes.
+	DraftPush = "draft-push"
+	// DraftClose has OfTerminal.
+	DraftClose = "draft-close"
+	// DraftSend has DraftSendArgs, and types the draft into the terminal and presses Enter. It has its own
+	// right, because it is much more than writing. It is answered once that is done. What is in the draft
+	// reaches the AI only this way.
+	DraftSend = "draft-send"
+	// DraftAsk has DraftAskArgs, and asks those who may send the draft to do so. It sends nothing.
+	DraftAsk = "draft-ask"
+)
+
+// Operations for comments on the sessions of the host, which the host keeps. CommentCounts and CommentList
+// only read, and the others change the comments, which a role that can only watch must not. There is none
+// for agents, and nothing of a comment reaches a terminal.
+const (
+	// CommentCounts is answered empty. From then on, the event CommentsChanged has the counts, now and
+	// after every change.
+	CommentCounts = "comment-counts"
+	// CommentList has OfTerminal, and is answered with CommentThreads.
+	CommentList = "comment-list"
+	// CommentAdd has CommentAddArgs.
+	CommentAdd = "comment-add"
+	// CommentResolve has CommentResolveArgs.
+	CommentResolve = "comment-resolve"
+	// CommentDelete has CommentDeleteArgs.
+	CommentDelete = "comment-delete"
+)
+
+// OwnerID is the ID of the person who uses the host. Every approved device is one of theirs.
+const OwnerID = "owner"
+
+// Person is who someone is. Until there are guests, everyone is the owner, and only the devices
+// differ. The identities of guests fill this in.
+type Person struct {
+	// ID is the same on every device of a person.
+	ID string `json:"id"`
+	// Name is empty for the owner, whose devices are told apart by their names.
+	Name string `json:"name,omitempty"`
+}
+
+// Someone is a device with someone who is connected to the host, or the app window of the host. What
+// the receiver may not see is left out, also that there is something.
+type Someone struct {
+	// ID is the same for a device every time.
+	ID     string `json:"id"`
+	Person Person `json:"person"`
+	Device string `json:"device"`
+	// You is set for the receiver.
+	You bool `json:"you,omitempty"`
+	// Project is the one that is on display there, and Terminal the one that receives typing. Both are
+	// empty if it is not known, or the user hides it.
+	Project  string `json:"project,omitempty"`
+	Terminal string `json:"terminal,omitempty"`
+	// Typing is the terminal in which the user types now.
+	Typing string `json:"typing,omitempty"`
+	// CanFollow means that the receiver can follow the view of this one. It is not set for who follows the
+	// receiver, also through others, because the views would send each other round in circles.
+	CanFollow bool `json:"canFollow,omitempty"`
+	// Follows is set for who follows the view of the receiver.
+	Follows bool `json:"follows,omitempty"`
+	// Scroll is how many lines Terminal is scrolled up from its bottom, only for who follows this one.
+	Scroll int `json:"scroll,omitempty"`
+}
+
+// HostWindow is the ID of the app window of the host in Someone.
+const HostWindow = "host"
+
 // Request is a message from the client.
 type Request struct {
 	// ID is repeated in the answer. There is no answer if it is 0.
@@ -165,6 +278,14 @@ const (
 	// PortTurnedOff means that the user of the host has turned the port off, so it is not turned on
 	// again until the user of the client asks for it, see PortOnArgs.
 	PortTurnedOff Code = "port-turned-off"
+	// Behind means that an editor has to open the shared draft again, and DraftLong that the draft would
+	// become too long.
+	Behind    Code = "behind"
+	DraftLong Code = "draft-long"
+	// DraftChangedSince means that the draft is not what the sender saw, so nothing was sent.
+	DraftChangedSince Code = "draft-changed"
+	// Leftover means that the input of the CLI may hold other text, see DraftSendArgs.Empty.
+	Leftover Code = "leftover"
 )
 
 type Error struct {
@@ -183,9 +304,230 @@ const (
 	Size   = "size"
 	// End is the last event of a watch.
 	End = "end"
+	// PeopleChanged has People, the whole list that the receiver may see.
+	PeopleChanged = "people"
+	// ControlChanged has Controls, the whole list that concerns the receiver.
+	ControlChanged = "control"
+	// ControlNews has News, once.
+	ControlNews = "control-news"
+	// DraftChanged has a DraftState of a draft that the receiver has opened.
+	DraftChanged = "draft"
+	// CommentsChanged has CommentCountList, all of it that the receiver may see.
+	CommentsChanged = "comments"
 )
 
+// Control is a terminal that someone has control of, as the receiver may know it.
+type Control struct {
+	Terminal string `json:"terminal"`
+	// Holder has control. Its name is empty for the owner.
+	Holder Person `json:"holder"`
+	// Yours is set if the receiver is that person.
+	Yours bool `json:"yours,omitempty"`
+	// MayTake means that the receiver can take control without asking.
+	MayTake bool `json:"mayTake,omitempty"`
+	// Request is set for the holder while Asker waits for an answer, see ControlAnswerArgs.
+	Request string `json:"request,omitempty"`
+	Asker   Person `json:"asker,omitzero"`
+	// Asked is set for who waits for an answer.
+	Asked bool `json:"asked,omitempty"`
+}
+
+// The kinds of News.
+const (
+	// NewsTaken means that By has taken control from the receiver.
+	NewsTaken = "taken"
+	// NewsGiven and NewsKept are the answers of By to the receiver, who had asked.
+	NewsGiven = "given"
+	NewsKept  = "kept"
+	// NewsFree means that the receiver had asked, and can now type.
+	NewsFree = "free"
+	// NewsSendAsked means that By asks the receiver to send the shared draft of the terminal.
+	NewsSendAsked = "send-asked"
+)
+
+// News tells a device what has happened to its control of a terminal, or to what it asked.
+type News struct {
+	Terminal string `json:"terminal"`
+	Kind     string `json:"kind"`
+	// By is who did it. Its name is empty for the owner.
+	By Person `json:"by,omitzero"`
+}
+
 type (
+	// DraftOpenArgs opens the shared draft of a terminal. Draft, Version, and Client are of an editor that
+	// has had it open before, and wants to go on where it was.
+	DraftOpenArgs struct {
+		Terminal string `json:"terminal"`
+		Draft    string `json:"draft,omitempty"`
+		Version  int    `json:"version,omitempty"`
+		Client   string `json:"client,omitempty"`
+	}
+	// DraftPushArgs has the changes of an editor since Version, and where its cursor is after them.
+	DraftPushArgs struct {
+		Terminal string `json:"terminal"`
+		Draft    string `json:"draft"`
+		Client   string `json:"client"`
+		Version  int    `json:"version"`
+		// Changes is the JSON of one ChangeSet of CodeMirror for each update, and empty to only move the
+		// cursor. It is passed on as it is, all the way from the editor: in a Go string, half of a surrogate
+		// pair would silently become another text.
+		Changes []json.RawMessage `json:"changes"`
+		Cursor  *DraftSelection   `json:"cursor,omitempty"`
+	}
+	// DraftSelection is a selection, in UTF-16 code units as CodeMirror counts them.
+	DraftSelection struct {
+		Anchor int `json:"anchor"`
+		Head   int `json:"head"`
+	}
+	// DraftSendArgs sends the draft of a terminal. Version and Text are what the sender sees: the version of
+	// their editor, and all of its text. If the draft is anything else, nothing is sent.
+	DraftSendArgs struct {
+		Terminal string `json:"terminal"`
+		Draft    string `json:"draft"`
+		Version  int    `json:"version"`
+		Text     string `json:"text"`
+		// Empty means that the sender has checked that the input of the CLI is empty, which is asked with the
+		// error Leftover.
+		Empty bool `json:"empty,omitempty"`
+	}
+	DraftAskArgs struct {
+		Terminal string `json:"terminal"`
+		Draft    string `json:"draft"`
+	}
+	// DraftRequest is someone who waits for a draft to be sent.
+	DraftRequest struct {
+		// Who is the ID of the Someone who asked.
+		Who    string `json:"who"`
+		Person Person `json:"person"`
+		// You is set for the receiver.
+		You bool `json:"you,omitempty"`
+	}
+	// DraftState is what has happened to a draft since the receiver was told last, or all of it.
+	DraftState struct {
+		Terminal string `json:"terminal"`
+		// Draft is the ID of the draft. Another one than before means that it is another text.
+		Draft string `json:"draft"`
+		// Client is the ID of this editor, only in the answer to DraftOpen.
+		Client string `json:"client,omitempty"`
+		// Version is the one that the receiver has after this.
+		Version int `json:"version"`
+		// From is the version that Updates follow. The receiver skips the ones that it has, and opens the
+		// draft again if it does not have From yet.
+		From int `json:"from"`
+		// Updates have to be received one at a time, see package shared.
+		Updates []DraftUpdate `json:"updates"`
+		// Text, if set, replaces all that the receiver has, and there are no updates.
+		Text *string `json:"text,omitempty"`
+		// Cursors has the cursors of all other editors at Version.
+		Cursors []DraftCursor `json:"cursors"`
+		// Asks has who waits for the draft to be sent, all of them every time.
+		Asks []DraftRequest `json:"asks,omitempty"`
+	}
+	// DraftUpdate is one change of a draft. Client is the editor that made it, or "host".
+	DraftUpdate struct {
+		Client  string          `json:"client"`
+		Changes json.RawMessage `json:"changes"`
+	}
+	// DraftCursor is where another editor is.
+	DraftCursor struct {
+		Client string `json:"client"`
+		// Who is the ID of the Someone who has it, such as HostWindow.
+		Who    string `json:"who"`
+		Person Person `json:"person"`
+		DraftSelection
+	}
+	// CommentCount is a terminal that has comments.
+	CommentCount struct {
+		Terminal string `json:"terminal"`
+		// Open is how many threads are not resolved.
+		Open int `json:"open"`
+		// Version changes with every change of the comments of the terminal.
+		Version uint64 `json:"version"`
+	}
+	// CommentCountList is the data of CommentsChanged.
+	CommentCountList struct {
+		Terminals []CommentCount `json:"terminals"`
+	}
+	// CommentThreads answers CommentList, the oldest thread first.
+	CommentThreads struct {
+		Threads []CommentThread `json:"threads"`
+	}
+	// CommentThread is a comment and its replies.
+	CommentThread struct {
+		ID string `json:"id"`
+		// Quote is text of the terminal that the thread is about, or empty.
+		Quote      string         `json:"quote,omitempty"`
+		Resolved   bool           `json:"resolved,omitempty"`
+		ResolvedBy *CommentWriter `json:"resolvedBy,omitempty"`
+		Comments   []Comment      `json:"comments"`
+	}
+	// CommentWriter is who has done something with a comment.
+	CommentWriter struct {
+		// Person has the ID of who it is, and a name unless it is the owner.
+		Person Person `json:"person"`
+		// Device is the name of the device, or empty for the app window of the host.
+		Device string `json:"device,omitempty"`
+		// You is set for what was done on the device of the receiver.
+		You bool `json:"you,omitempty"`
+	}
+	// Comment is one text of a thread. All of it is untrusted text.
+	Comment struct {
+		ID     string        `json:"id"`
+		Author CommentWriter `json:"author"`
+		// At is when it was written, on the clock of the host and in milliseconds.
+		At   int64  `json:"at"`
+		Text string `json:"text"`
+		// Deleted is set for a first comment that was deleted while it had replies. It has no text.
+		Deleted bool `json:"deleted,omitempty"`
+		// MayDelete is set if the receiver can delete it: its own, or all of them for the owner.
+		MayDelete bool `json:"mayDelete,omitempty"`
+	}
+	// CommentAddArgs starts a thread, or replies to Thread, and then has no Quote. See package shared for
+	// the limits. The host ends the connection on text that is longer.
+	CommentAddArgs struct {
+		Terminal string `json:"terminal"`
+		Thread   string `json:"thread,omitempty"`
+		Quote    string `json:"quote,omitempty"`
+		Text     string `json:"text"`
+	}
+	CommentResolveArgs struct {
+		Terminal string `json:"terminal"`
+		Thread   string `json:"thread"`
+		Resolved bool   `json:"resolved"`
+	}
+	CommentDeleteArgs struct {
+		Terminal string `json:"terminal"`
+		Thread   string `json:"thread"`
+		Comment  string `json:"comment"`
+	}
+	// Controls is the data of ControlChanged.
+	Controls struct {
+		Terminals []Control `json:"terminals"`
+	}
+	// ControlAnswerArgs gives control of the terminal of a watch to who has asked, or keeps it. Request is
+	// the one in Control, so that the answer cannot go to someone who has asked since.
+	ControlAnswerArgs struct {
+		Watch   uint32 `json:"watch"`
+		Request string `json:"request"`
+		Give    bool   `json:"give"`
+	}
+	// PresenceArgs says where the user of a client is. Both IDs are empty if the user is on another
+	// computer, or has no terminals on display.
+	PresenceArgs struct {
+		Project  string `json:"project,omitempty"`
+		Terminal string `json:"terminal,omitempty"`
+		// Hide means that the user does not want others to see where they are.
+		Hide bool `json:"hide,omitempty"`
+		// Follow is the ID of the Someone on this computer whose view the user follows. Scroll is how many
+		// lines Terminal is scrolled up from its bottom, which only those who follow the user are told. Both
+		// are only sent to a host with FeatureFollow. Following changes nothing but what the user sees.
+		Follow string `json:"follow,omitempty"`
+		Scroll int    `json:"scroll,omitempty"`
+	}
+	// People is the data of PeopleChanged.
+	People struct {
+		People []Someone `json:"people"`
+	}
 	Pong struct {
 		// Now is the clock of the host, in milliseconds.
 		Now int64 `json:"now"`

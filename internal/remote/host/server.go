@@ -21,6 +21,7 @@ import (
 	"foxterm/internal/remote/api"
 	"foxterm/internal/remote/wire"
 	"foxterm/internal/session"
+	"foxterm/internal/shared"
 )
 
 const (
@@ -48,10 +49,26 @@ type Config struct {
 	Defaults func() api.Defaults
 	// OnChange is called when State has changed.
 	OnChange func()
+	// OnPresence is called when People may have changed.
+	OnPresence func()
+	// OnControl is called when Controls may have changed.
+	OnControl func()
+	// OnNews is told what the app window is asked to do, such as to send a shared draft. It can be nil.
+	OnNews func(api.News)
+	// Identify tells which person uses an approved device. It is nil until there are guests: then every
+	// device is one of the owner's.
+	Identify func(access.Device) session.Person
+	// drafts has the shared drafts, which the Switch keeps while there is no server.
+	drafts *drafts
+	// comments is like drafts, for the comments. OnComments is called when a device has changed them.
+	comments   *comments
+	OnComments func()
 }
 
 type Server struct {
-	cfg Config
+	cfg      Config
+	drafts   *drafts
+	comments *comments
 
 	mu        sync.Mutex
 	conns     []*conn
@@ -66,6 +83,13 @@ type Server struct {
 	files map[string]*deviceFiles
 	// revoked is closed, and replaced, when agents may lose access.
 	revoked chan struct{}
+	// window and typist are about the user of this computer for others, see presence.go.
+	window Window
+	typist typist
+	// follows has whose view someone follows, by the ID they have in api.Someone, see presence.go.
+	follows map[string]following
+	// sight limits which projects a device learns about others in. It is nil until there are guests.
+	sight func(device, project string) bool
 
 	// agents keeps what agents may use the same while something is done for one of them.
 	agents sync.RWMutex
@@ -81,7 +105,22 @@ func New(cfg Config) *Server {
 	if cfg.OnChange == nil {
 		cfg.OnChange = func() {}
 	}
-	return &Server{cfg: cfg, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]portBudget{}, turnedOff: map[turnedOff]bool{}, files: map[string]*deviceFiles{}}
+	if cfg.OnPresence == nil {
+		cfg.OnPresence = func() {}
+	}
+	if cfg.OnControl == nil {
+		cfg.OnControl = func() {}
+	}
+	if cfg.drafts == nil {
+		cfg.drafts = newDrafts(cfg.Manager, func(e access.Event) { cfg.Access.Log.Add(e) }, nil)
+	}
+	if cfg.OnComments == nil {
+		cfg.OnComments = func() {}
+	}
+	if cfg.comments == nil {
+		cfg.comments = newComments(cfg.Manager, shared.OpenComments(""), func(e access.Event) { cfg.Access.Log.Add(e) })
+	}
+	return &Server{cfg: cfg, drafts: cfg.drafts, comments: cfg.comments, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]portBudget{}, turnedOff: map[turnedOff]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}}
 }
 
 // Listen opens the socket for Serve. The caller has the single-instance lock, so a socket that exists
@@ -156,6 +195,9 @@ func (s *Server) handle(raw net.Conn) {
 
 	c := newConn(s, raw, tls, caller.From)
 	c.portsOnly = slices.Contains(client.Features, api.FeaturePortsOnly)
+	c.presenceKnown = !c.portsOnly && slices.Contains(client.Features, api.FeaturePresence)
+	c.followKnown = c.presenceKnown && slices.Contains(client.Features, api.FeatureFollow)
+	c.controlKnown = !c.portsOnly && slices.Contains(client.Features, api.FeatureControl)
 	if !s.add(c) {
 		return
 	}
@@ -217,6 +259,7 @@ func (s *Server) add(c *conn) bool {
 		})
 	}
 	s.cfg.OnChange()
+	s.presenceChanged()
 	return true
 }
 
@@ -228,11 +271,18 @@ func (s *Server) remove(c *conn) {
 		delete(s.ports, c.device)
 	}
 	s.dropFileRestsLocked(c)
+	if s.follows[c.device].conn == c {
+		delete(s.follows, c.device)
+	}
 	s.mu.Unlock()
+	s.drafts.drop(c.drafts)
+	// Nothing of this connection runs anymore that could take control again.
+	s.cfg.Manager.Disconnected(c.link)
 	if _, ok := s.cfg.Access.Device(c.device); ok {
 		s.cfg.Access.Log.Add(c.event("disconnect", c.okResult()))
 	}
 	s.cfg.OnChange()
+	s.presenceChanged()
 }
 
 // drop closes connections right away, without waiting for what is still being sent.
@@ -249,10 +299,12 @@ func (s *Server) drop(match func(*conn) bool) {
 
 // Changed tells the devices about new projects or terminals.
 func (s *Server) Changed() {
+	s.drafts.changed()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, c := range s.conns {
 		c.markChanged()
+		wake(c.people) // a project or terminal that someone is at may be gone
 	}
 }
 

@@ -114,6 +114,19 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 - "Stop all terminals and quit" in the tray menu stops all processes.
 - In a terminal: `Ctrl+Shift+C` copies and `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex. `Ctrl+Enter` in Claude Code sends the messages you have queued right away, which needs version 2.1.275 or newer.
 
+### Worktrees
+
+To try something in a new session without touching the files you work on, choose **In a new worktree** in the New terminal dialog. FoxTerm makes a [git worktree](https://git-scm.com/docs/git-worktree) of the repository on a new branch, by default `foxterm/<terminal name>`, and opens the terminal there. If the project has several repositories, you choose one. This needs Git 2.31 or newer, and is for projects on this computer.
+
+- Only committed files are in the new worktree. Uncommitted changes, new files, `.env`, `node_modules`, and the content of submodules are not copied, and nothing is installed. Git LFS files stay pointers until you run `git lfs pull` there.
+- While FoxTerm runs Git, no hook and no filter of the repository runs, and no hook of yours either. Filters that you set up for yourself, such as Git LFS, still apply.
+- A worktree only separates files. Ports, databases, and your login are shared, and the session runs with your account. It is not a sandbox.
+- The worktree is in the data folder of FoxTerm, so Claude Code does not read a `CLAUDE.md` in a folder above the repository, and paths to neighboring folders do not work there. The files panel keeps showing the folder of the project.
+- Closing a terminal keeps its worktree. To remove it, tick the box when you close the terminal, or choose **Worktrees…** in the menu of the project. FoxTerm first names the uncommitted, new, and ignored files, and the commits that would be lost, and asks again if something changed meanwhile. It refuses while a terminal runs in the worktree. It only removes worktrees that it made.
+- The branch is kept unless you choose to delete it, which FoxTerm asks separately.
+
+Agents cannot make or remove worktrees. A session that an agent starts in the folder of a worktree joins the project of the worktree.
+
 ### Settings
 
 Open **Settings** at the bottom of the sidebar. Changes are saved and applied right away.
@@ -182,6 +195,21 @@ FoxTerm installs and downloads no browser. On Windows, it uses Microsoft Edge if
 For a project on another computer, the browser still runs on yours, so `localhost` is yours. [Open a port of that computer](docs/remote-access.md#open-a-port-of-the-host) to reach a server there.
 
 Only Linux has been tested.
+
+#### The browser panel
+
+**Preview** in the header of a project shows a web page beside the terminals. It is a preview with limits, not a browser inside FoxTerm: Chrome or Brave runs without a window, sends pictures of the page, and takes your mouse and keys. The page itself never runs in the FoxTerm window. Choose the profile at the top of the panel. A profile for agents shows what its agents do, and you can click and type there too: **they see it**.
+
+While the page has the keyboard, all keys go to it, also `Tab`. Press `F6` or `Ctrl+L` to get back to the address field.
+
+**Open in window** opens the page in a real window of the browser. What you have typed in the page and not saved is lost. Use it for what a picture cannot do:
+
+- Sign in. Pages can tell that the browser has no window (`HeadlessChrome`), and some refuse to sign you in.
+- Drop-down lists (the arrow keys work), date and color pickers, file dialogs, the menus of the browser, tooltips, and drag-and-drop. The pointer does not change its shape over links or text.
+- Downloads, which the panel refuses, and questions of a page that ask you to type.
+- Input methods such as IBus or Windows IME: the text reaches the page when you finish it, but you do not see it while you compose it.
+
+The pictures are at 100% scale, so they are not sharp on a high-density screen, and at most about 30 a second. A page that moves all the time costs much CPU. No pictures are sent while the panel is hidden, but the page goes on running, and **its sound goes on playing**: close the panel to stop it. Closing the panel closes the browser, unless an agent or a window of yours is using it.
 
 #### Let agents use a browser
 
@@ -285,6 +313,8 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 | Windows | `%LOCALAPPDATA%\foxterm\` | `%APPDATA%\foxterm\` |
 
 The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log.
+
+`worktrees.json` lists the [worktrees](#worktrees) that FoxTerm made. They are in the folder `worktrees`: in `~/.config/foxterm/` on Linux, and in `%LOCALAPPDATA%\foxterm\` on Windows.
 
 Browser profiles, with their logins, are in the folder `browser`: in `~/.config/foxterm/` on Linux, and in `%LOCALAPPDATA%\foxterm\` on Windows.
 

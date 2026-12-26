@@ -77,7 +77,8 @@ On Windows, the file is `C:\ProgramData\ssh\ssh_host_ed25519_key.pub`. If your k
 The projects of the host now appear in the sidebar of the client, below its own. The client connects by itself from then on, also after an outage.
 
 - Everything that you do with a terminal of another computer says so, for example "Close terminal api on desktop?".
-- Whoever types in a terminal decides on its size. In the window of the other computer, a button in the title of the terminal fits it to that window again.
+- Whoever types in a terminal decides on its size. Looking at it or clicking in it does not count. In the window of the other computer, a button in the title of the terminal fits it to that window again.
+- Each computer arranges its own tiles. The client starts with the arrangement of the host, and arranging a project on either computer then leaves the other one as it is.
 - While there is no connection, nothing of what you type is sent, also not later. The host refuses what has been on its way for more than 5 seconds.
 - Agents on the client cannot see or control anything on the host, unless you [allow it there](#let-agents-use-another-computer).
 - While remote access is on, closing the window on the host only hides it. Quitting the app or updating it stops the terminals.
@@ -193,6 +194,32 @@ Change the choice under **Agents…** on the host. It applies right away: waitin
 - Removing the device takes everything away, not only the access for agents.
 
 If the host restarts, the sessions of agents are saved like all others. Agents see them, but only you can open them again.
+
+## See who else is there
+
+Everyone who is connected to a computer sees who else is, also on that computer itself. The header of a project lists them, each terminal shows who is looking at it and who is typing in it, and the project list marks the projects that others have open. A computer that stops answering leaves the list within a few seconds, without being disconnected.
+
+To have your window show what another person shows, open the list and choose **Follow** next to their name. Your window then shows the same project and terminal, scrolled as far, with a frame around it, and they see that you follow them. Typing, turning the wheel, Escape, a click, or **Stop** ends it, and your tiles are arranged as before. A key or a turn of the wheel that ends it does nothing else. Following never types and sends no size for a terminal, but a terminal that had your size and goes out of sight gets the size of its computer back, as always. If they are somewhere that your window cannot show, such as another computer, the settings, or with **Hide where I am** on, it says so and stays where it is. You cannot follow someone who follows you, also through others. Both computers need a version of FoxTerm with this.
+
+To keep your place to yourself, open the list and turn on **Hide where I am**. Others then only see that you are connected. The computer that runs the terminals passes on what you do there, so both computers need a version of FoxTerm with this. With an older one, the terminals work as before. Agents cannot read any of it.
+
+## Write a prompt together
+
+While someone else is connected to a computer, each of its Claude Code and Codex terminals has a button for a **shared draft**, also in the window of that computer. Everyone who opens it writes in the same text and sees the others type, with their names at their cursors. The draft is not in the terminal: nothing in it reaches the AI until someone chooses **Send**. Agents cannot read, change, or send it.
+
+**Send** types the draft into the terminal and presses Enter, with the Claude Code or Codex login of the computer that runs it. It sends exactly the text that you see, without blank space at its start and end: if the draft changed in the meantime, nothing is sent and you are asked to look again. Read all of it first, also what is scrolled out of view, because it can hold text of others. The draft is then empty for everyone, and you can type into the terminal as after typing it yourself. **Ask to send** tells the others that you want it sent.
+
+Nothing is sent while the session works, or waits for a permission or an answer, or while another person has control of the terminal. A draft is refused for the same things as the text of an agent: characters that do not show, the `!` prefix, commands that change permissions or the account, and a backslash at the end. If something was typed into the terminal before and not sent, FoxTerm asks you to check that its input is empty. While someone waits for a shared draft to be sent, agents on other computers cannot send their own text there, and the other way around. The access log of the computer that runs the terminal names who sent a draft and who wrote in it, but not the text.
+
+Undo takes back only what you wrote yourself. **Clear** empties the draft for everyone, and asks first if it has text of others. A draft holds up to 20,000 characters. The computer that runs the terminal keeps it in memory, so it is gone when the terminal is closed, or FoxTerm on that computer quits. While the connection is down, the draft is read-only. Text of yours that did not reach the computer before the draft was replaced is shown to you to copy. Both computers need a version of FoxTerm with this.
+
+## Leave comments
+
+Write a comment on a terminal, and others can read it later, also if you are not connected at the same time. While someone else is connected to a computer, its terminals have a button for **comments**, and afterwards the ones that have comments keep it, with the number of those that are not resolved. To comment on something in the terminal, select it and choose **Comment**, or **Quote selection** in the panel. Everyone can reply and **Resolve** a thread. You can delete your own comments, and the owner of the computer that runs the terminal can delete all of them.
+
+Comments are only text. Nothing of them is typed into a terminal or sent to Claude Code or Codex, and agents cannot read or write them. A web address in a comment shows where it leads, and opens in your browser.
+
+The computer that runs the terminals keeps the comments until they are deleted, in `comments.json` next to its `settings.json`, which only your user can read. They belong to a project and the name of a terminal: they stay when the terminal is opened again or renamed, and when FoxTerm restarts. Closing a terminal keeps them too, and a new terminal with the same name in the project shows them. Removing the project deletes them, also when an agent on that computer removes it. A comment has up to 4,000 characters and a quote 2,000, and the computer keeps at most 500 comments of a person and 200 on one terminal. The access log names who added, resolved, or deleted a comment, but not the text. Both computers need a version of FoxTerm with this.
 
 ## Open a port of the host
 

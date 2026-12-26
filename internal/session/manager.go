@@ -114,12 +114,25 @@ type Config struct {
 	OnChange func()
 	// OnAnswer is called when the user has answered an agent on another computer.
 	OnAnswer func(i Info, ok bool)
+	// OnControl is called when who has control of a terminal has changed, or has been asked for it, without
+	// the lock of the Manager. It can be nil.
+	OnControl func(ControlEvent)
 	// Browser gives the MCP server of the browser to an AI CLI session that is about to be opened, and
 	// that the user allows to use one. It returns nothing for any other, and an error that says why one
 	// that is allowed gets none; that one opens anyway. It is called without the lock of the Manager, so
 	// it may call it, and it is never called for a session that an agent on another computer opened. It
 	// can be nil.
 	Browser func(Info) (*MCPServer, error)
+	// Worktree returns the worktree of FoxTerm that has a folder, and whether the folder is where worktrees
+	// are made. It is called with the lock of the Manager, so it must not call it. It can be nil.
+	Worktree func(path string) (Worktree, bool)
+	// OnMoved is called when a project has got another folder, without the lock of the Manager. It can be
+	// nil.
+	OnMoved func(projectID, from, to string)
+	// OnRenamed and OnProjectRemoved, if set, are told before OnChange, for what is kept by the names of
+	// terminals or by the ID of a project. name is the name that the project had.
+	OnRenamed        func(projectID, from, to string)
+	OnProjectRemoved func(projectID, name string)
 }
 
 // StartOptions selects the project by ProjectID, or by Cwd if ProjectID is empty.
@@ -165,6 +178,8 @@ type Info struct {
 	Unsent Unsent `json:"unsent,omitempty"`
 	// BrowserError is why a session that the user allows to use a browser was opened without one, or "".
 	BrowserError string `json:"browserError,omitempty"`
+	// Worktree is the worktree of FoxTerm that the folder of the terminal is in, or nil.
+	Worktree *Worktree `json:"worktree,omitempty"`
 	// Turn is the last turn of an AI CLI that has ended, or nil before the first one. It is never set by a
 	// computer with an earlier version.
 	Turn *Turn `json:"turn,omitempty"`
@@ -237,6 +252,10 @@ type session struct {
 	// While a draft is delivered, held collects what the user types.
 	delivering bool
 	held       []byte
+	// sharedAsked means that someone waits for the shared draft to be sent, see SharedAsked.
+	sharedAsked bool
+	// hold is who has control of the typing, see control.go.
+	hold hold
 }
 
 type Manager struct {
@@ -245,6 +264,8 @@ type Manager struct {
 	projects []*project
 	sessions []*session
 	closed   bool
+	// held has the folders that are being removed.
+	held []string
 
 	// saving serializes file writes and guards stored.
 	saving sync.Mutex
@@ -301,6 +322,9 @@ func (m *Manager) infoLocked(s *session) Info {
 	if s.state.turn.Number > 0 {
 		turn := s.state.turn
 		i.Turn = &turn
+	}
+	if w, _ := m.worktreeAt(s.spec.Cwd); w.ID != "" {
+		i.Worktree = &w
 	}
 	if i.Status == Idle {
 		switch s.submission {
@@ -476,7 +500,10 @@ func (m *Manager) createLocked(o StartOptions, from *Origin, browser *preparedBr
 			return nil, ErrMoved // since the caller has checked the folder
 		}
 	} else {
-		p = m.projectAtLocked(o.Cwd)
+		var err error
+		if p, err = m.projectForLocked(o.Cwd); err != nil {
+			return nil, err
+		}
 	}
 	isNew := p == nil
 	if isNew {
@@ -534,12 +561,16 @@ func (m *Manager) Rename(address, name string) (Info, error) {
 		m.mu.Unlock()
 		return Info{}, errTerminalExists(name, s.project)
 	}
-	if s.spec.Name != name {
-		s.project.layout = renameTile(s.project.layout, s.spec.Name, name)
+	from := s.spec.Name
+	if from != name {
+		s.project.layout = renameTile(s.project.layout, from, name)
 		s.spec.Name = name
 	}
 	info := m.infoLocked(s)
 	m.mu.Unlock()
+	if from != name && m.cfg.OnRenamed != nil {
+		m.cfg.OnRenamed(info.ProjectID, from, name)
+	}
 	m.changed()
 	return info, nil
 }
@@ -629,6 +660,12 @@ func CheckAgent(kind Kind, model, permissionMode string) error {
 func (m *Manager) launchLocked(p *project, t spec, browser *preparedBrowser) (*session, error) {
 	if m.closed {
 		return nil, errors.New("The app is shutting down.")
+	}
+	if slices.ContainsFunc(m.held, func(dir string) bool { return folderHas(dir, t.Cwd) }) {
+		return nil, errHeld
+	}
+	if w, _ := m.worktreeAt(t.Cwd); w.ID != "" && checkFolder(t.Cwd) != nil {
+		return nil, fmt.Errorf("The folder of the worktree is gone: %s. Open Worktrees in the menu of the project to make it again.", t.Cwd)
 	}
 	if err := t.check(); err != nil {
 		return nil, err
@@ -727,6 +764,7 @@ func (m *Manager) run(s *session) {
 		m.update(s, func() {
 			s.dead = true
 			s.discardLocked()
+			s.releaseLocked()
 			if failed && !hungUp && s.spec.Kind.IsAgent() {
 				s.state.programFailed()
 			}
@@ -910,9 +948,14 @@ func (m *Manager) Type(name, text string) (Info, error) {
 		return Info{}, errors.New("The session does not accept text with several lines right now, because each line could be submitted.")
 	}
 	m.mu.Lock()
-	s.noteLocked(text)
-	s.input.push([]byte(text))
+	if err = s.agentMayLocked(); err == nil {
+		s.noteLocked(text)
+		s.input.push([]byte(text))
+	}
 	m.mu.Unlock()
+	if err != nil {
+		return Info{}, err
+	}
 	time.Sleep(pasteDelay)
 	return m.info(s), nil
 }
@@ -938,8 +981,15 @@ func (m *Manager) Submit(ctx context.Context, name string) (Info, error) {
 	}
 	if m.skipConfirm() {
 		defer s.sending.Unlock()
-		m.update(s, func() { m.submittedLocked(s) })
-		s.input.push([]byte("\r"))
+		m.update(s, func() {
+			if err = s.agentMayLocked(); err == nil {
+				m.submittedLocked(s)
+				s.input.push([]byte("\r"))
+			}
+		})
+		if err != nil {
+			return Info{}, err
+		}
 		return m.info(s), nil
 	}
 	m.update(s, func() { s.submission, s.confirmID = asking, rand.Text() })
@@ -956,23 +1006,35 @@ func (m *Manager) Confirm(id, confirmID string, ok bool) error {
 }
 
 // Answer answers Submit and Delegated.Ask. It is only available from the UI. confirmID is the one of
-// the question that the user saw.
+// the question that the user saw. It answers as the owner in the app window, see AnswerFrom.
 func (m *Manager) Answer(id, confirmID string, a Answer) error {
+	return m.AnswerFrom(id, Seat{}, confirmID, a)
+}
+
+// AnswerFrom is Answer of someone somewhere. An answer that presses Enter is typing, so it is refused while
+// another person has control.
+func (m *Manager) AnswerFrom(id string, by Seat, confirmID string, a Answer) error {
 	s, err := m.running(id)
 	if err != nil {
 		return err
 	}
 	bracketed := s.term.mode(2004)
 	m.mu.Lock()
+	var events []ControlEvent
 	asked := m.infoLocked(s)
 	switch open := asked.ConfirmID; {
 	case open == "":
 		err = errors.New("There is nothing to confirm anymore.")
 	case open != confirmID:
 		err = errQuestionChanged
+	case a.OK && !s.mayLocked(by):
+		err = s.refusedLocked(by)
 	case a.OK && s.question != nil:
-		err = m.deliverLocked(s, a, bracketed)
+		if err = m.deliverLocked(s, a, bracketed); err == nil {
+			events = m.claimLocked(s, by)
+		}
 	case a.OK:
+		events = m.claimLocked(s, by)
 		m.submittedLocked(s)
 		s.input.push([]byte("\r"))
 	default:
@@ -984,6 +1046,7 @@ func (m *Manager) Answer(id, confirmID string, a Answer) error {
 		s.changedLocked()
 	}
 	m.mu.Unlock()
+	m.tell(events)
 	if err != nil {
 		return err
 	}
@@ -1031,9 +1094,14 @@ func (m *Manager) Key(name string, names []string) (Info, error) {
 			seq = k.app
 		}
 		m.mu.Lock()
-		s.noteLocked(seq)
-		s.input.push([]byte(seq))
+		if err = s.agentMayLocked(); err == nil {
+			s.noteLocked(seq)
+			s.input.push([]byte(seq))
+		}
 		m.mu.Unlock()
+		if err != nil {
+			return Info{}, err
+		}
 		time.Sleep(keyDelay)
 	}
 	return m.info(s), nil
@@ -1095,23 +1163,71 @@ func (s *session) text(history int) string {
 	return s.term.text(history)
 }
 
-// Input forwards what the user types in the UI. It is not subject to the MCP guards, because
-// this is where the user answers permission dialogs.
+// Input is InputFrom of the owner in the app window of this computer, without a viewer that would decide on
+// the size.
+func (m *Manager) Input(id, data, confirmID string) error {
+	return m.InputFrom(id, Seat{}, "", data, confirmID)
+}
+
+// InputFrom forwards what someone types in the UI, at a viewer. It is not subject to the MCP guards,
+// because this is where the user answers permission dialogs.
+//
+// While another person has control of the terminal, nothing is written, also not later. Otherwise whoever
+// types has control, and their viewer decides on the size. What a terminal reports by itself gives
+// neither.
 //
 // Pressing Enter in the terminal answers the question of Submit too. confirmID is the one of the
 // question that the user saw while typing, or "". If that is not the current one, Enter would do
 // something else than the user meant, so nothing is typed. The question of Delegated.Ask is not
 // answered this way, because its text is not in the terminal.
-func (m *Manager) Input(id, data, confirmID string) error {
+func (m *Manager) InputFrom(id string, by Seat, viewer, data, confirmID string) error {
 	s, err := m.running(id)
 	if err != nil {
 		return err
 	}
+	// Nothing that a terminal reports has a line break, so one from another person is always typing.
+	keys := Typed(data) || !by.Person.Owner() && strings.ContainsAny(data, "\r\n")
+	var events []ControlEvent
+	changed, resized := false, false
+	// Before the locks, so that it runs without them.
+	defer func() {
+		if changed {
+			m.changed()
+		}
+		if resized {
+			m.cfg.OnChange()
+		}
+		m.tell(events)
+	}()
+	size, sizes := "", false
+	if keys && viewer != "" {
+		// A resize that has started must not end after control has changed.
+		s.resizing.Lock()
+		defer s.resizing.Unlock()
+		switch controller, _, err := s.term.control(viewer); {
+		case err == nil:
+			size, sizes = controller, true
+		case by.Connection != "":
+			return err
+		}
+		// The app window may not show the terminal anymore. What was typed there still counts.
+	}
 	bracketed := s.term.mode(2004)
+	// One lock for who may type and for writing it, so that nothing slips through while control moves.
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !s.mayLocked(by) {
+		if !keys {
+			return nil // a report of the terminal, which is dropped without a word
+		}
+		return s.refusedLocked(by)
+	}
+	if keys {
+		events = m.claimLocked(s, by)
+	}
 	if s.delivering {
 		s.held = append(s.held, data...)
-		m.mu.Unlock()
+		resized = sizes && s.term.setController(size)
 		return nil
 	}
 	typed, open := s.typed, ""
@@ -1119,11 +1235,10 @@ func (m *Manager) Input(id, data, confirmID string) error {
 	pressed := typed.enter(seen, bracketed)
 	if pressed && s.question == nil {
 		if open = m.infoLocked(s).ConfirmID; open != confirmID {
-			m.mu.Unlock()
 			return errQuestionChanged
 		}
 	}
-	changed := s.noteLocked(seen)
+	changed = s.noteLocked(seen)
 	if open != "" {
 		m.submittedLocked(s)
 		changed = true
@@ -1138,9 +1253,6 @@ func (m *Manager) Input(id, data, confirmID string) error {
 	}
 	s.typed = typed
 	s.input.push([]byte(data))
-	m.mu.Unlock()
-	if changed {
-		m.changed()
-	}
+	resized = sizes && s.term.setController(size)
 	return nil
 }

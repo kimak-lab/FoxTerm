@@ -77,9 +77,18 @@ type controlled struct {
 	// last is the session that connected last.
 	last *Session
 	// users are the sessions that have connected and have not ended, and opened means that the user has
-	// opened a page in the browser too. Both are guarded by Bridge.mu.
+	// opened a page in the browser too. panel is the one that shows the browser in the app, and ended
+	// says why FoxTerm has closed it, for the panel. All are guarded by Bridge.mu.
 	users  map[*Session]bool
 	opened bool
+	panel  *view
+	ended  string
+	// viewer is told what the browser says, for the panel. Guarded by mu.
+	viewer *view
+	// headless is a browser without a window, which the panel has started. private is one of a profile
+	// that agents cannot use: it has no list of refused sites, and no agent may connect to it. Neither
+	// changes.
+	headless, private bool
 	// closing is set as soon as the browser is to be closed, so that no agent connects to it any more.
 	closing bool
 
@@ -134,6 +143,24 @@ func startControlled(b Browser, options []string, env []string, sites Sites, lim
 		return nil, fmt.Errorf("FoxTerm cannot control %s. If a window of this profile is open, close it, then try again. (%w)", b.Name, err)
 	}
 	return c, nil
+}
+
+// post sends a command of FoxTerm itself without waiting for its answer, which is dropped.
+func (c *controlled) post(sessionID, method string, params map[string]any) {
+	c.mu.Lock()
+	c.nextID++
+	id := ownIDs + c.nextID
+	c.mu.Unlock()
+	message := map[string]any{"id": id, "method": method}
+	if params != nil {
+		message["params"] = params
+	}
+	if sessionID != "" {
+		message["sessionId"] = sessionID
+	}
+	if data, err := json.Marshal(message); err == nil {
+		_ = c.send(data, nil)
+	}
 }
 
 // send writes one message. from is the agent that it comes from, nil for FoxTerm itself: once an agent
@@ -243,8 +270,11 @@ func (c *controlled) read() {
 		}
 		c.observe(m)
 		left := c.navigation(m)
-		client := c.client
+		client, viewer := c.client, c.viewer
 		c.mu.Unlock()
+		if viewer != nil && m.ID == nil {
+			viewer.fromBrowser(m)
+		}
 		if left != "" && client != nil {
 			client.leaving(left)
 		}

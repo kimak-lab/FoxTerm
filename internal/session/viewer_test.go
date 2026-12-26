@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"foxterm/internal/pty"
 )
 
 // next returns the next update of a viewer, which must arrive soon.
@@ -237,5 +239,82 @@ func TestSizesAreInOrder(t *testing.T) {
 	// A viewer that starts later has the size from the screen.
 	if s := look(t, term); s.Cols != 25 || s.Rows != 5 {
 		t.Errorf("%dx%d", s.Cols, s.Rows)
+	}
+}
+
+// What one viewer does to look at a terminal must not change the size for the others.
+func TestLookingDoesNotChangeTheSize(t *testing.T) {
+	term := newTerminal(80, 24)
+	// The app window has control, and another computer watches.
+	window, far := term.watch(WatchOptions{Local: true}), term.watch(WatchOptions{})
+	m := &Manager{sessions: []*session{{id: "a", project: &project{}, term: term, pty: &pty.PTY{}}}, cfg: Config{OnChange: func() {}}}
+	for _, v := range []*Viewer{window, far} {
+		next(t, v)
+	}
+	term.write([]byte(strings.Repeat("line\r\n", 100)))
+	next(t, window)
+	next(t, far)
+	unchanged := func(after string) {
+		t.Helper()
+		nothing(t, window)
+		nothing(t, far)
+		term.mu.Lock()
+		defer term.mu.Unlock()
+		if term.cols != 80 || term.rows != 24 || term.controller != "" {
+			t.Errorf("after %s the size is %dx%d, and %q has control", after, term.cols, term.rows, term.controller)
+		}
+	}
+
+	// Scrolling up takes the lines above the screen, which only a new viewer gets.
+	other := term.watch(WatchOptions{History: AllHistory})
+	if u := next(t, other); u.Screen == nil || strings.Count(u.Screen.Data, "line") < 100 {
+		t.Fatalf("%+v", u)
+	}
+	unchanged("watching")
+	for _, viewer := range []*Viewer{far, other} {
+		if ok, err := m.Resize("a", viewer.ID(), 100, 40); ok || err != nil {
+			t.Error("a viewer without control changed the size", err)
+		}
+	}
+	unchanged("a resize without control")
+	other.Close()
+	unchanged("releasing a viewer")
+	far.Close()
+	nothing(t, window)
+	if s := look(t, term); s.Cols != 80 || s.Rows != 24 {
+		t.Errorf("%dx%d", s.Cols, s.Rows)
+	}
+}
+
+// Whoever had control gives it back without changing the size by itself. Only the app window can change it then.
+func TestReleasingControl(t *testing.T) {
+	term := newTerminal(80, 24)
+	window, far := term.watch(WatchOptions{Local: true}), term.watch(WatchOptions{})
+	m := &Manager{sessions: []*session{{id: "a", project: &project{}, term: term, pty: &pty.PTY{}}}, cfg: Config{OnChange: func() {}}}
+	next(t, window)
+	next(t, far)
+	if err := m.TakeControl("a", far.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := m.Resize("a", window.ID(), 100, 40); ok || err != nil {
+		t.Error("the app window changed the size without control", err)
+	}
+	nothing(t, window)
+	far.Close()
+	nothing(t, window)
+	if s := look(t, term); s.Cols != 80 || s.Rows != 24 || term.controlledBy() != "" {
+		t.Errorf("%dx%d, control is with %q", s.Cols, s.Rows, term.controlledBy())
+	}
+}
+
+func TestTyped(t *testing.T) {
+	for data, want := range map[string]bool{
+		"": false, "\x1b[I": false, "\x1b[O": false, "\x1b[<35;4;7M": false, "\x1b[<64;4;7M\x1b[<64;4;7M": false,
+		"a": true, "\r": true, "\x03": true, "\x1b": true, "\x1b[A": true, "\x1b\r": true, "\x1b[Ix": true,
+		pasteStart + pasteEnd: true,
+	} {
+		if Typed(data) != want {
+			t.Errorf("%q: got %v", data, !want)
+		}
 	}
 }

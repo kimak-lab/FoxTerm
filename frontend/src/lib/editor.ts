@@ -1,11 +1,12 @@
 /**
- * The CodeMirror setup of the file viewer. It is large, so it is only imported once a file is opened.
+ * The CodeMirror setups of the file viewer and of the shared draft. It is large, so it is only imported once
+ * a file or a draft is opened.
  */
-import { standardKeymap } from '@codemirror/commands';
+import { history, historyKeymap, standardKeymap } from '@codemirror/commands';
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { closeLintPanel, lintKeymap, openLintPanel, previousDiagnostic, setDiagnostics } from '@codemirror/lint';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState, StateEffect, StateField, Text } from '@codemirror/state';
+import { Compartment, EditorState, StateEffect, StateField, Text, Transaction } from '@codemirror/state';
 import {
 	closeHoverTooltips,
 	Decoration,
@@ -16,7 +17,10 @@ import {
 	hoverTooltip,
 	keymap,
 	lineNumbers,
+	placeholder,
 	showTooltip,
+	ViewPlugin,
+	WidgetType,
 	type Command,
 	type DecorationSet,
 	type Tooltip
@@ -26,6 +30,7 @@ import type { ITheme } from '@xterm/xterm';
 import { languageFor } from '#lib/languages.ts';
 import { appendText, positionOf, rangeOf, severityOf, type Position, type Problem } from '#lib/lsp.ts';
 import { visibleName } from '#lib/names.ts';
+import { peers, type DraftCursor } from '#lib/shared-draft.ts';
 import { darkTheme, lightTheme } from '#lib/terminal.ts';
 import { canColor, codePoint, HIDDEN_CHARS, keptLine, lineHunks, textChanges, textLines } from '#lib/viewer.ts';
 
@@ -453,3 +458,141 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 		}
 	};
 }
+
+/** How another writer of a shared draft looks: the name, and the color classes of their badge. */
+export interface PeerLook {
+	name: string;
+	color: string;
+	selection: string;
+}
+
+/** The cursor of another writer, with their name over it. */
+class Caret extends WidgetType {
+	constructor(
+		readonly name: string,
+		readonly color: string
+	) {
+		super();
+	}
+
+	eq(other: Caret) {
+		return other.name === this.name && other.color === this.color;
+	}
+
+	toDOM() {
+		const caret = document.createElement('span');
+		caret.className = 'cm-peer';
+		// The header of the draft has the names for screen readers.
+		caret.setAttribute('aria-hidden', 'true');
+		const bar = caret.appendChild(document.createElement('span'));
+		bar.className = `cm-peer-bar ${this.color}`;
+		const name = caret.appendChild(document.createElement('span'));
+		name.className = `cm-peer-name ${this.color}`;
+		name.textContent = visibleName(this.name);
+		return caret;
+	}
+}
+
+function peerCursors(view: EditorView, look: (cursor: DraftCursor) => PeerLook) {
+	const ranges = [];
+	for (const cursor of view.state.field(peers, false) ?? []) {
+		const { name, color, selection } = look(cursor);
+		const from = Math.min(cursor.anchor, cursor.head);
+		const to = Math.max(cursor.anchor, cursor.head);
+		if (to > from) ranges.push(Decoration.mark({ class: selection }).range(from, to));
+		ranges.push(Decoration.widget({ widget: new Caret(name, color), side: -1 }).range(cursor.head));
+	}
+	return Decoration.set(ranges, true);
+}
+
+const draftLook = EditorView.theme({
+	'&': { height: 'auto', minHeight: '0', backgroundColor: 'var(--background)' },
+	'.cm-scroller': { maxHeight: '10rem' },
+	// Room for the name over a cursor in the first line.
+	'.cm-content': { minHeight: '3.5rem', padding: '14px 0 4px' },
+	'.cm-line': { padding: '0 8px' },
+	'.cm-placeholder': { color: 'var(--muted-foreground)' },
+	'.cm-peer': { position: 'relative', display: 'inline-block', width: '0', height: '1.2em', verticalAlign: 'text-bottom' },
+	'.cm-peer-bar': { position: 'absolute', top: '0', bottom: '0', left: '-1px', width: '2px' },
+	'.cm-peer-name': {
+		position: 'absolute',
+		bottom: '100%',
+		left: '-1px',
+		maxWidth: '10rem',
+		overflow: 'hidden',
+		textOverflow: 'ellipsis',
+		whiteSpace: 'nowrap',
+		padding: '0 3px',
+		borderRadius: '3px 3px 3px 0',
+		fontFamily: "'Geist Variable', sans-serif",
+		fontSize: '9px',
+		lineHeight: '12px',
+		color: 'white',
+		pointerEvents: 'none',
+		userSelect: 'none',
+		unicodeBidi: 'isolate'
+	}
+});
+
+export interface DraftOptions {
+	/** What the editor is called, and the ID of what is said about it. */
+	label: string;
+	describedBy: string;
+	look(cursor: DraftCursor): PeerLook;
+	/** The user has changed the text, or moved the cursor. */
+	edited(): void;
+	/** An input method is done. */
+	composed(): void;
+	/** Escape. */
+	close(): void;
+}
+
+/** The setup of the editor of a shared draft, and what makes it read-only. See DraftLink for its state. */
+export function draftSetup({ label, describedBy, look: peer, edited, composed, close }: DraftOptions) {
+	return {
+		extensions: [
+			history(),
+			drawSelection(),
+			highlightSpecialChars({ specialChars: HIDDEN_CHARS, render: mark }),
+			EditorView.lineWrapping,
+			placeholder('Write a prompt together'),
+			keymap.of([{ key: 'Escape', run: () => (close(), true) }, ...historyKeymap, ...standardKeymap]),
+			ViewPlugin.define(
+				(view) => ({
+					decorations: peerCursors(view, peer),
+					update(u) {
+						this.decorations = peerCursors(u.view, peer);
+					}
+				}),
+				{ decorations: (plugin) => plugin.decorations }
+			),
+			EditorView.updateListener.of((u) => {
+				if (u.transactions.some((tr) => !tr.annotation(Transaction.remote) && (tr.docChanged || tr.selection))) edited();
+			}),
+			// The editor takes in what the input method made a moment after the event.
+			EditorView.domEventHandlers({ compositionend: () => void setTimeout(composed, 60) }),
+			// Also while read-only, so that the keyboard still reaches the text to read and copy it. It is not only
+			// then, because an editor that loses the attribute loses the focus.
+			EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': label, 'aria-describedby': describedBy, spellcheck: 'true' }),
+			look,
+			draftLook
+		],
+		lock: (readOnly: boolean) =>
+			readOnly
+				? [
+						EditorState.readOnly.of(true),
+						EditorView.editable.of(false),
+						EditorView.contentAttributes.of({ 'aria-readonly': 'true' })
+					]
+				: []
+	};
+}
+
+/** An editor without a state, which the link to the draft gives it. */
+export const createDraftView = () => new EditorView();
+
+/** Whether an input method is putting a character together. */
+export const composing = (view: EditorView) => view.composing || view.compositionStarted;
+
+/** Draws the cursors of the others again, because their names have changed. */
+export const redraw = (view: EditorView) => view.dispatch({});

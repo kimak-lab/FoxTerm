@@ -72,6 +72,26 @@ func ofTerminal(a api.OfTerminal) (string, string) { return "", a.Terminal }
 func ofProject(a api.ProjectArgs) (string, string) { return a.ProjectID, "" }
 
 var ops = map[string]op{
+	// Stale reports count too: a client only sends one when something changes.
+	api.Presence: {ordered: true, late: true, run: with((*conn).presence)},
+
+	// In order, so that changes are applied as they were typed, and nothing that follows a connection
+	// that is cut off is done.
+	api.DraftOpen:  {ordered: true, late: true, run: (*conn).draftOpen},
+	api.DraftPush:  {ordered: true, run: (*conn).draftPush},
+	api.DraftClose: {ordered: true, late: true, run: with((*conn).draftClose)},
+	// Not late: the sender has seen what there was then.
+	api.DraftSend: {ordered: true, run: (*conn).draftSend},
+	api.DraftAsk:  {ordered: true, run: (*conn).draftAsk},
+
+	// The counts come as an event, so that older ones cannot arrive after newer ones. The others save a
+	// file, so they run side by side with what is typed.
+	api.CommentCounts:  {ordered: true, late: true, run: with((*conn).commentCounts)},
+	api.CommentList:    {late: true, run: with((*conn).commentList)},
+	api.CommentAdd:     {run: with((*conn).commentAdd)},
+	api.CommentResolve: {run: with((*conn).commentResolve)},
+	api.CommentDelete:  {run: with((*conn).commentDelete)},
+
 	// The list comes as an event, so that an older one cannot arrive after a newer one.
 	"projects": {late: true, run: with(func(c *conn, _ struct{}) (any, error) {
 		c.mu.Lock()
@@ -93,11 +113,16 @@ var ops = map[string]op{
 		if w == nil {
 			return nil, errNotWatched
 		}
-		// Whoever types decides on the size.
-		if err := c.server.cfg.Manager.TakeControl(w.terminal, w.viewer.ID()); err != nil {
+		// Refused while another person has control. Otherwise whoever types has it, and decides on the size.
+		// Looking at a terminal or clicking it is not typing.
+		if err := c.server.cfg.Manager.InputFrom(w.terminal, w.seat, w.viewer.ID(), a.Data, a.ConfirmID); err != nil {
 			return nil, err
 		}
-		return struct{}{}, c.server.cfg.Manager.Input(w.terminal, a.Data, a.ConfirmID)
+		// The host tells who types from what arrives, so no client can make it up.
+		if c.presenceKnown && session.Typed(a.Data) {
+			c.typist.typed(w.terminal, c.server.presenceChanged)
+		}
+		return struct{}{}, nil
 	})},
 	"resize": {ordered: true, run: with(func(c *conn, a api.SizeArgs) (any, error) {
 		w := c.watched(a.Watch)
@@ -113,11 +138,28 @@ var ops = map[string]op{
 		}
 		return struct{}{}, c.server.cfg.Manager.TakeControl(w.terminal, w.viewer.ID())
 	})},
-	"confirm": {ordered: true, run: logged("confirm",
-		func(a api.ConfirmArgs) (string, string) { return "", a.Terminal },
-		func(m *session.Manager, a api.ConfirmArgs) (any, error) {
-			return struct{}{}, m.Answer(a.Terminal, a.ConfirmID, session.Answer{OK: a.OK, Shown: a.Shown, Empty: a.Empty})
-		})},
+	api.ControlAsk: {ordered: true, run: with(func(c *conn, a api.OfWatch) (any, error) {
+		w := c.watched(a.Watch)
+		if w == nil {
+			return nil, errNotWatched
+		}
+		return struct{}{}, c.server.cfg.Manager.AskControl(w.terminal, w.viewer.ID())
+	})},
+	api.ControlAnswer: {ordered: true, run: with(func(c *conn, a api.ControlAnswerArgs) (any, error) {
+		w := c.watched(a.Watch)
+		if w == nil {
+			return nil, errNotWatched
+		}
+		return struct{}{}, c.server.cfg.Manager.AnswerControl(w.terminal, w.seat, a.Request, a.Give)
+	})},
+	// Answering is typing, so it is refused while another person has control.
+	"confirm": {ordered: true, run: func(c *conn, req api.Request) (any, error) {
+		return logged("confirm",
+			func(a api.ConfirmArgs) (string, string) { return "", a.Terminal },
+			func(m *session.Manager, a api.ConfirmArgs) (any, error) {
+				return struct{}{}, m.AnswerFrom(a.Terminal, c.seat(), a.ConfirmID, session.Answer{OK: a.OK, Shown: a.Shown, Empty: a.Empty})
+			})(c, req)
+	}},
 
 	"start": {run: logged("start",
 		func(a api.StartArgs) (string, string) { return a.ProjectID, "" },
@@ -200,11 +242,11 @@ func (c *conn) watch(a api.WatchArgs) (any, error) {
 	if len(c.watches) >= maxWatches {
 		return nil, errors.New("Too many terminals are shown at the same time.")
 	}
-	viewer, err := c.server.cfg.Manager.Watch(a.Terminal, session.WatchOptions{History: history})
+	viewer, err := c.server.cfg.Manager.Watch(a.Terminal, session.WatchOptions{History: history, Seat: c.seat()})
 	if err != nil {
 		return nil, err
 	}
-	w := &watch{terminal: a.Terminal, viewer: viewer}
+	w := &watch{terminal: a.Terminal, viewer: viewer, seat: c.seat()}
 	c.watches[a.Watch] = w
 	c.server.work.Go(func() { c.logWatch("watch", w) })
 	c.server.work.Go(func() { c.follow(a.Watch, w) })

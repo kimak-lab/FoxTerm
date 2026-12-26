@@ -174,6 +174,24 @@ func TestRights(t *testing.T) {
 		}
 	}
 
+	comments := []string{"comment-counts", "comment-list", "comment-add", "comment-resolve", "comment-delete"}
+	for _, op := range comments {
+		if err := s.Can(d.ID, op); err != nil {
+			t.Errorf("%q: %v", op, err)
+		}
+		if err := s.Can(DeviceID(newDevice(t)), op); !errors.Is(err, ErrUnknownDevice) {
+			t.Errorf("%q of an unknown device: %v", op, err)
+		}
+		if err := s.Can(d.ID, AgentPrefix+op); !errors.Is(err, ErrNoRight) {
+			t.Errorf("%q of agents: %v", op, err)
+		}
+	}
+	for _, op := range rights[Owner] {
+		if strings.HasPrefix(op, AgentPrefix) && strings.Contains(op, "comment") {
+			t.Errorf("agents have an operation for comments: %q", op)
+		}
+	}
+
 	reading := []string{"files-list", "files-read", "files-more", "files-exist"}
 	for _, op := range reading {
 		if err := s.Can(d.ID, op); err != nil {
@@ -192,6 +210,54 @@ func TestRights(t *testing.T) {
 		}
 	}
 
+	for _, op := range []string{"control-ask", "control-answer"} {
+		if err := s.Can(d.ID, op); err != nil {
+			t.Errorf("%q: %v", op, err)
+		}
+		if err := s.Can(DeviceID(newDevice(t)), op); !errors.Is(err, ErrUnknownDevice) {
+			t.Errorf("%q of an unknown device: %v", op, err)
+		}
+		// Agents have no operation that takes or gives control.
+		if err := s.Can(d.ID, AgentPrefix+op); !errors.Is(err, ErrNoRight) {
+			t.Errorf("%q of agents: %v", op, err)
+		}
+	}
+	for _, op := range rights[Owner] {
+		if strings.HasPrefix(op, AgentPrefix) && strings.Contains(op, "control") {
+			t.Errorf("agents have an operation for control: %q", op)
+		}
+	}
+
+	drafts := []string{"draft-open", "draft-push", "draft-close", "draft-send", "draft-ask"}
+	for _, op := range drafts {
+		if err := s.Can(d.ID, op); err != nil {
+			t.Errorf("%q: %v", op, err)
+		}
+		if err := s.Can(DeviceID(newDevice(t)), op); !errors.Is(err, ErrUnknownDevice) {
+			t.Errorf("%q of an unknown device: %v", op, err)
+		}
+		// Agents have no operation for the shared draft. "agent-draft" is the text of the agent itself.
+		if err := s.Can(d.ID, AgentPrefix+op); !errors.Is(err, ErrNoRight) {
+			t.Errorf("%q of agents: %v", op, err)
+		}
+	}
+
+	if err := s.Can(d.ID, "presence"); err != nil {
+		t.Error(err)
+	}
+	if err := s.Can(DeviceID(newDevice(t)), "presence"); !errors.Is(err, ErrUnknownDevice) {
+		t.Error("presence of an unknown device:", err)
+	}
+	// Agents learn nothing about who is where.
+	for _, op := range rights[Owner] {
+		if strings.HasPrefix(op, AgentPrefix) && strings.Contains(op, "presence") {
+			t.Errorf("agents have an operation for presence: %q", op)
+		}
+	}
+	if err := s.Can(d.ID, AgentPrefix+"presence"); !errors.Is(err, ErrNoRight) {
+		t.Error("presence of agents:", err)
+	}
+
 	// A role from a later version, and one that is missing, have no rights here.
 	for _, role := range []Role{"viewer", ""} {
 		d.Role = role
@@ -199,7 +265,7 @@ func TestRights(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(folder, devicesFile), body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		for _, op := range slices.Concat([]string{"projects"}, ports, reading) {
+		for _, op := range slices.Concat([]string{"projects", "presence"}, ports, reading, drafts) {
 			if err := open(t, folder).Can(d.ID, op); !errors.Is(err, ErrNoRight) {
 				t.Errorf("role %q, %q: %v", role, op, err)
 			}

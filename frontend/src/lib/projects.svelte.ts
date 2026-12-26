@@ -3,7 +3,7 @@ import { SvelteMap } from 'svelte/reactivity';
 import { RemoteComputersService, SessionService } from '../../bindings/foxterm';
 import { Status as Connection, type State as Computer } from '../../bindings/foxterm/internal/remote/client';
 import { Kind, Status, type Info, type Project, type StartOptions } from '../../bindings/foxterm/internal/session';
-import { fit, rename, type Row } from '#lib/layout.ts';
+import { carry, fit, keep, rename, type Kept, type Row } from '#lib/layout.ts';
 import { place, type Place } from '#lib/order.ts';
 import { turnedOn } from '#lib/ports.ts';
 
@@ -76,12 +76,16 @@ const SAVE_DELAY = 300;
  */
 const layoutsKey = (computerId: string) => `layouts-${computerId}`;
 
-function storedLayouts(computerId: string): Record<string, Row[]> {
+function storedLayouts(computerId: string): Kept {
 	try {
 		return JSON.parse(localStorage.getItem(layoutsKey(computerId)) ?? '{}');
 	} catch {
 		return {};
 	}
+}
+
+function storeLayouts(computerId: string, layouts: Kept | undefined) {
+	if (layouts) localStorage.setItem(layoutsKey(computerId), JSON.stringify(layouts));
 }
 
 class Projects {
@@ -99,6 +103,8 @@ class Projects {
 	#layouts = new SvelteMap<string, Row[]>();
 	#saves = new Map<string, ReturnType<typeof setTimeout>>();
 	#moving = false;
+	/** Set while the window follows someone: what it shows then is not what the user has chosen to see. */
+	visiting = $state(false);
 
 	/** The project on display. */
 	project = $derived(this.list.find((p) => p.id === this.#projectId) ?? this.list[0]);
@@ -161,6 +167,7 @@ class Projects {
 		void RemoteComputersService.List().then((list) => {
 			if (!freshComputers) this.computers = list ?? [];
 		});
+		$effect(() => this.#keepLayout());
 		return () => offs.forEach((off) => off());
 	}
 
@@ -177,12 +184,15 @@ class Projects {
 	/** This window refers to terminals by name, so it has to follow renames in a new list. */
 	#follow(list: Project[]) {
 		const before = new Map(this.list.flatMap((p) => (p.terminals ?? []).map((t) => [t.id, t.name] as const)));
+		const folders = new Map(this.list.map((p) => [p.id, p.path]));
 		for (const p of list) {
 			const names = new Map<string, string>();
 			for (const t of p.terminals ?? []) {
 				const old = before.get(t.id);
 				if (old && old !== t.name) names.set(old, t.name);
 			}
+			const computer = this.computerOf(p.id);
+			if (computer) storeLayouts(computer.id, carry(storedLayouts(computer.id), folders.get(p.id) ?? p.path, p.path, names));
 			if (!names.size) continue;
 			const rows = this.#layouts.get(p.id);
 			if (rows) this.#layouts.set(p.id, rename(rows, names));
@@ -191,6 +201,15 @@ class Projects {
 				this.#maximized = names.get(this.#maximized ?? '') ?? this.#maximized;
 			}
 		}
+	}
+
+	/**
+	 * Keeps the layout that a project of another computer is shown with for the first time. Without it, the tiles of
+	 * this window would move when the user arranges that project on the other computer.
+	 */
+	#keepLayout() {
+		const { computer, project, rows, visiting } = this;
+		if (computer && project && !visiting) storeLayouts(computer.id, keep(storedLayouts(computer.id), project.path, rows));
 	}
 
 	show(projectId: string) {
@@ -208,6 +227,11 @@ class Projects {
 	toggleMaximized(t: Info) {
 		this.select(t);
 		this.#maximized = this.#maximized ? undefined : t.name;
+	}
+
+	/** Puts a terminal of the project on display over the grid, or none. */
+	maximize(name: string | undefined) {
+		this.#maximized = name;
 	}
 
 	/** Moves a project in the list, on screen right away. Does nothing while an earlier move is being saved. */
@@ -259,7 +283,7 @@ class Projects {
 		const computer = this.computerOf(id);
 		if (!computer) return void SessionService.SetLayout(id, rows).catch(() => {});
 		const p = computer.projects?.find((p) => p.id === id);
-		if (p) localStorage.setItem(layoutsKey(computer.id), JSON.stringify({ ...storedLayouts(computer.id), [p.path]: rows }));
+		if (p) storeLayouts(computer.id, { ...storedLayouts(computer.id), [p.path]: rows });
 	}
 
 	async removeComputer(id: string) {

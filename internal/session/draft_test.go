@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -942,4 +943,174 @@ func TestSendNow(t *testing.T) {
 			t.Error("the prompt that was sent still counts as typed")
 		}
 	})
+}
+
+// taken is a shared draft that SendShared can take. It counts how often it did.
+type taken int
+
+func (n *taken) take() error { *n++; return nil }
+
+// share sends a text like a shared draft, and returns the error. Nothing may be typed or taken then.
+func (d *Delegated) share(t *testing.T, text string, empty bool) error {
+	t.Helper()
+	var n taken
+	deliver, err := d.m.SendShared("a", Seat{}, text, empty, n.take)
+	if err != nil {
+		if got := d.typed(); got != "" || n != 0 {
+			t.Fatalf("typed %q and took %d times, with %v", got, n, err)
+		}
+		return err
+	}
+	if unsent := deliver(); unsent != "" || n != 1 {
+		t.Fatal(unsent, n)
+	}
+	return nil
+}
+
+// A shared draft is held to what the draft of an agent is held to.
+func TestSharedDraftIsCheckedLikeADraft(t *testing.T) {
+	t.Parallel()
+	for _, text := range []string{
+		"", "  \n ", "!rm -rf .", "  !ls", "/permissions", "/config x", "/perm", "/", "hidden\u200btext", "back\u202eward",
+		"a\u2028b", "bell\a", "end\x1b[201~\r", "carriage\rreturn", "one\x9btwo", "bad\xffbytes", `ends with \`, strings.Repeat("é", MaxDraft+1),
+	} {
+		m, d := newDelegated(t)
+		if _, err := d.Write(text, false); err == nil && strings.TrimSpace(text) != "" {
+			t.Errorf("an agent can write %q", text)
+		}
+		if d.share(t, text, true) == nil {
+			t.Errorf("a shared draft can send %q", text)
+		}
+		if d.typed() != "" || m.info(d.s).Status != Idle {
+			t.Errorf("%q changed the session", text)
+		}
+	}
+
+	_, d := newDelegated(t)
+	// Exactly the text, without the space around it, like the draft of an agent.
+	if err := d.share(t, " fix 😀\n\ttwo \n", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.typed(); got != pasted("fix 😀\n\ttwo") {
+		t.Fatalf("typed %q", got)
+	}
+	if i := d.Info(); i.Status != Working || d.s.state.sentByAgent {
+		t.Fatal(i.Status, d.s.state.sentByAgent)
+	}
+	if err := d.share(t, "again", false); err == nil {
+		t.Fatal("sent while the session works")
+	}
+}
+
+func TestSharedDraftIsSentOnlyWhileTheSessionWaits(t *testing.T) {
+	t.Parallel()
+	for name, prepare := range map[string]func(*Manager, *Delegated){
+		"permission": func(m *Manager, _ *Delegated) { _ = m.Hook("a", Event{Name: "PermissionRequest", Tool: "Bash"}) },
+		"question": func(m *Manager, _ *Delegated) {
+			_ = m.Hook("a", Event{Name: "PermissionRequest", Tool: toolQuestion})
+		},
+		"working": func(m *Manager, _ *Delegated) { _ = m.Hook("a", Event{Name: "UserPromptSubmit"}) },
+		"starting": func(_ *Manager, d *Delegated) {
+			d.s.state = newState(d.s.spec)
+		},
+		"ended": func(_ *Manager, d *Delegated) { d.s.dead = true },
+		"the text of an agent is waiting": func(_ *Manager, d *Delegated) {
+			d.write(t, "from the agent")
+			d.ask(t)
+		},
+		"another person has control": func(m *Manager, _ *Delegated) {
+			if err := m.InputFrom("a", Seat{Person: Person{ID: "rani", Name: "Rani"}}, "", "x", ""); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"an agent is typing": func(_ *Manager, d *Delegated) { d.s.sending.Lock() },
+	} {
+		m, d := newDelegated(t)
+		prepare(m, d)
+		d.typed()
+		if err := d.share(t, "go on", true); err == nil {
+			t.Error("sent:", name)
+		} else if name == "another person has control" && !strings.Contains(err.Error(), "Rani has control") {
+			t.Error(err)
+		}
+	}
+
+	// A dialog that opens after the text was typed gets no Enter.
+	m, d := newDelegated(t)
+	var n taken
+	deliver, err := m.SendShared("a", Seat{}, "go on", false, n.take)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan Unsent)
+	go func() { done <- deliver() }()
+	time.Sleep(pasteDelay / 3)
+	_ = m.Hook("a", Event{Name: "PermissionRequest", Tool: "Bash"})
+	if unsent := <-done; unsent != Incomplete {
+		t.Fatal(unsent)
+	}
+	if got := d.typed(); got != pasteStart+"go on"+pasteEnd {
+		t.Fatalf("typed %q", got)
+	}
+	// The user was not told anything on behalf of an agent.
+	if i := d.Info(); i.Unsent != "" {
+		t.Error(i.Unsent)
+	}
+
+	// Neither does a session that another person has taken control of meanwhile.
+	m, d = newDelegated(t)
+	rani := Seat{Person: Person{ID: "rani", Name: "Rani"}}
+	if deliver, err = m.SendShared("a", rani, "go on", false, n.take); err != nil {
+		t.Fatal(err)
+	}
+	go func() { done <- deliver() }()
+	time.Sleep(pasteDelay / 3)
+	m.mu.Lock()
+	m.claimLocked(d.s, Seat{})
+	m.mu.Unlock()
+	if unsent := <-done; unsent != Incomplete || strings.Contains(d.typed(), "\r") {
+		t.Fatal(unsent)
+	}
+}
+
+// Text that was typed before would be sent with the draft, so the sender has to say that there is none. A
+// draft of an agent that was not asked about yet stays, and waits while a shared one does.
+func TestSharedDraftAndOtherText(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	d.write(t, "from the agent")
+	if err := m.Input("a", "typed before", ""); err != nil {
+		t.Fatal(err)
+	}
+	d.typed()
+	if err := d.share(t, "go on", false); !errors.Is(err, ErrLeftover) {
+		t.Fatal(err)
+	}
+	if err := d.share(t, "go on", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.typed(); got != pasted("go on") {
+		t.Fatalf("typed %q", got)
+	}
+	if d.Draft() != "from the agent" {
+		t.Fatalf("the draft of the agent is %q", d.Draft())
+	}
+	_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+	_ = m.Hook("a", Event{Name: "Stop"})
+
+	// The take can fail, and nothing happens then.
+	if _, err := m.SendShared("a", Seat{}, "go on", true, func() error { return errors.New("changed") }); err == nil || d.typed() != "" || d.Info().Status != Idle {
+		t.Fatal(err)
+	}
+
+	m.SharedAsked("a", true)
+	if _, err := d.Ask(); err == nil || d.typed() != "" {
+		t.Fatal("the agent asked while a shared draft waits")
+	}
+	if _, _, err := d.Send(); err == nil || d.typed() != "" {
+		t.Fatal("the agent sent while a shared draft waits")
+	}
+	m.SharedAsked("a", false)
+	d.ask(t)
+	d.expect(t, Answer{OK: true, Shown: true, Empty: true}, "from the agent")
 }

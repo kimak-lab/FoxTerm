@@ -148,12 +148,14 @@ func (m *Manager) UpdateProject(name, newName, path string) (Project, error) {
 		m.mu.Unlock()
 		return Project{}, err
 	}
+	from := p.path
 	if path != p.path {
 		m.leaveFolderLocked(p)
 	}
 	p.name, p.path = newName, path
 	out := m.projectLocked(p)
 	m.mu.Unlock()
+	m.moveProject(out.ID, from, path)
 	m.changed()
 	return out, nil
 }
@@ -203,14 +205,22 @@ func (m *Manager) ChangeProjectFolder(id, path string) (Project, error) {
 			}
 		}
 	}
+	from := p.path
 	if path != p.path {
 		m.leaveFolderLocked(p)
 	}
 	p.path = path
 	out := m.projectLocked(p)
 	m.mu.Unlock()
+	m.moveProject(out.ID, from, path)
 	m.changed()
 	return out, nil
+}
+
+func (m *Manager) moveProject(id, from, to string) {
+	if from != to && m.cfg.OnMoved != nil {
+		m.cfg.OnMoved(id, from, to)
+	}
 }
 
 // moved returns the counterpart in the folder to of a path inside the folder from. A path outside
@@ -282,10 +292,18 @@ func (m *Manager) DeleteProject(name string) error {
 		m.mu.Unlock()
 		return err
 	}
+	id := m.projects[i].id
 	m.projects = slices.Delete(m.projects, i, i+1)
 	m.mu.Unlock()
+	m.removedProject(id, name)
 	m.changed()
 	return nil
+}
+
+func (m *Manager) removedProject(id, name string) {
+	if m.cfg.OnProjectRemoved != nil {
+		m.cfg.OnProjectRemoved(id, name)
+	}
 }
 
 func (m *Manager) projectIndexLocked(name string) (int, error) {
@@ -333,8 +351,10 @@ func (m *Manager) RemoveProject(id string) error {
 			}
 		}
 		if len(open) == 0 {
+			name := m.projects[i].name
 			m.projects = slices.Delete(m.projects, i, i+1)
 			m.mu.Unlock()
+			m.removedProject(id, name)
 			m.changed()
 			return nil
 		}

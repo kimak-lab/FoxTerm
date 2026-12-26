@@ -6,9 +6,11 @@ import '@xterm/xterm/css/xterm.css';
 import { untrack } from 'svelte';
 import { SessionService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
+import { controls } from '#lib/control.svelte.ts';
 import { sendsAltBackspace, sendsQueued } from '#lib/keys.ts';
 import { loopbackLink, type LoopbackLink } from '#lib/links.ts';
 import { filesPanel } from '#lib/files.svelte.ts';
+import { linesUp, scrollLine } from '#lib/follow.ts';
 import { pathLinks, type PathTarget } from '#lib/paths.ts';
 import { Connection, projects } from '#lib/projects.svelte.ts';
 import { settings } from '#lib/settings.svelte.ts';
@@ -98,8 +100,18 @@ export function setPortOpener(open: typeof openPort) {
 	openPort = open;
 }
 
-/** Opens a link that was clicked in a terminal. */
-const openLink = (id: string) => (_: MouseEvent, url: string) => {
+/** Told whether a terminal has text selected, when that changes. */
+let onSelected: (id: string, selected: boolean) => void = () => {};
+
+export function setSelectionListener(fn: typeof onSelected) {
+	onSelected = fn;
+}
+
+/** The text that is selected in a terminal, or "". */
+export const selectedText = (id: string) => views.get(id)?.selection() ?? '';
+
+/** Opens a link that was clicked in a terminal, or in what is written about it. */
+export const openLink = (id: string) => (_: MouseEvent, url: string) => {
 	if (!/^https?:\/\//i.test(url)) return;
 	const link = isRemote(id) ? loopbackLink(url) : undefined;
 	if (link) openPort(id, link);
@@ -153,19 +165,66 @@ function silenceReplies(term: Terminal) {
 	}
 }
 
+/** How many pixels at the bottom of a terminal something lies over, such as its shared draft. */
+const covers = new Map<string, number>();
+
+/** Keeps the cursor of a terminal in view above what lies over it. The terminal keeps its size. */
+export function coverTerminal(id: string, pixels: number) {
+	if (pixels > 0) covers.set(id, pixels);
+	else covers.delete(id);
+	views.get(id)?.lift();
+}
+
 interface View {
 	host: HTMLElement;
+	/** Moves the terminal up as far as what lies over it needs. */
+	lift: () => void;
 	focus: () => void;
+	selection: () => string;
 	restyle: (options: ITerminalOptions) => void;
 	/** Fits the terminal to its tile. */
 	refit: () => void;
+	/** Scrolls to where the followed one is. */
+	place: () => void;
 	takeControl: () => Promise<unknown>;
+	askControl: () => Promise<unknown>;
+	answerControl: (request: string, give: boolean) => Promise<unknown>;
 	dispose: () => void;
 }
 
 const views = new Map<string, View>();
 /** The terminals whose size another viewer decides on. */
 const controlled = new Set<string>();
+
+/**
+ * Set while this window follows someone. It then sends no size, so a terminal keeps the size that it has, and no
+ * terminal takes the focus by itself.
+ */
+let watching = false;
+/** The followed terminal, and how many lines it is scrolled up. */
+let wanted: { id: string; lines: number } | undefined;
+/** Told how far a terminal is scrolled up from its bottom, in lines, when that changes. */
+let onScrolled: (id: string, lines: number) => void = () => {};
+
+export function setScrollListener(fn: typeof onScrolled) {
+	onScrolled = fn;
+}
+
+export function setWatching(value: boolean) {
+	watching = value;
+	wanted = undefined;
+	if (value) last = requested = undefined;
+	for (const [id, view] of views) {
+		scrollable(view.host, value || controlled.has(id));
+		if (!value) view.refit();
+	}
+}
+
+/** Scrolls a followed terminal, now or once it is shown. */
+export function scrollTerminal(id: string, lines: number) {
+	wanted = { id, lines };
+	views.get(id)?.place();
+}
 
 /** A terminal with a size from elsewhere can be larger than its tile. */
 function scrollable(host: HTMLElement, value: boolean) {
@@ -177,12 +236,22 @@ export function setControlled(id: string, value: boolean) {
 	if (value) controlled.add(id);
 	else if (controlled.delete(id)) views.get(id)?.refit();
 	const view = views.get(id);
-	if (view) scrollable(view.host, value);
+	if (view) scrollable(view.host, watching || value);
 }
 
-/** Lets this window decide on the size of a terminal. */
+/** Lets this window decide on the size of a terminal, which also gives it control of the typing. */
 export async function takeControl(id: string) {
 	await views.get(id)?.takeControl();
+}
+
+/** Asks who has control of a terminal to give it to this window. */
+export async function askControl(id: string) {
+	await views.get(id)?.askControl();
+}
+
+/** Gives control to who has asked for it, or keeps it. request is the one that was shown. */
+export async function answerControl(id: string, request: string, give: boolean) {
+	await views.get(id)?.answerControl(request, give);
 }
 
 /** The IDs of the questions of agents that are shown with the terminals. */
@@ -222,7 +291,7 @@ export function showTerminal(element: HTMLElement, id: string, kind: Kind) {
 	let view = views.get(id);
 	if (view) {
 		element.append(view.host);
-		if (lostFocus(id)) view.focus();
+		if (!watching && lostFocus(id)) view.focus();
 	} else {
 		const host = document.createElement('div');
 		host.className = 'h-full';
@@ -230,7 +299,7 @@ export function showTerminal(element: HTMLElement, id: string, kind: Kind) {
 		element.append(host);
 		view = createView(host, id, kind);
 		views.set(id, view);
-		scrollable(host, controlled.has(id));
+		scrollable(host, watching || controlled.has(id));
 	}
 	const shown = view;
 	return () => {
@@ -251,6 +320,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		linkHandler: { activate: openLink(id) }
 	});
 	const fit = new FitAddon();
+	term.onSelectionChange(() => onSelected(id, term.hasSelection()));
 	term.loadAddon(fit);
 	term.loadAddon(new WebLinksAddon(openLink(id)));
 	// After the one for addresses, which comes first where the two overlap.
@@ -311,11 +381,52 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	const refit = () => {
 		clearTimeout(resizing);
 		resizing = setTimeout(() => {
-			if (host.clientWidth && host.clientHeight && !controlled.has(id)) fit.fit();
+			if (!host.clientWidth || !host.clientHeight) return;
+			if (!controlled.has(id) && !watching) fit.fit();
+			else showCursor();
+			lift();
 		}, 60);
 	};
+	function lift() {
+		const covered = covers.get(id) ?? 0;
+		let shift = 0;
+		// Not while the user looks at what is higher up.
+		if (covered && term.buffer.active.viewportY >= term.buffer.active.baseY) {
+			const row = (host.querySelector<HTMLElement>('.xterm-screen')?.clientHeight ?? 0) / term.rows;
+			const bottom = (term.buffer.active.cursorY + 2) * row - host.scrollTop;
+			shift = Math.max(0, Math.min(covered, bottom - (host.clientHeight - covered)));
+		}
+		host.style.transform = shift ? `translateY(${-shift}px)` : '';
+	}
+	/** What is said about control takes room below a terminal whose size is from elsewhere. Its last lines,
+	 * with what is typed and asked there, stay in view. */
+	function showCursor() {
+		if (!watching && (!controlled.has(id) || (!controls.of(id) && !controls.news(id)))) return;
+		const row = host.scrollHeight / term.rows;
+		const bottom = Math.min(host.scrollHeight, (term.buffer.active.cursorY + 2) * row);
+		// Higher up, the followed one sees the line at the top, so that one has to be in view.
+		if (watching && linesUp(term.buffer.active.baseY, term.buffer.active.viewportY)) host.scrollTop = 0;
+		else if (bottom > host.scrollTop + host.clientHeight) host.scrollTop = bottom - host.clientHeight;
+	}
+	let placing = 0;
+	let settling: ReturnType<typeof setTimeout> | undefined;
+	function place() {
+		if (!ready || wanted?.id !== id) return;
+		cancelAnimationFrame(placing);
+		// In the next frame, because xterm only then knows how far it can scroll after new output.
+		placing = requestAnimationFrame(() => {
+			if (closed || wanted?.id !== id) return;
+			term.scrollToLine(scrollLine(term.buffer.active.baseY, wanted.lines));
+			showCursor();
+		});
+	}
+	let scrolled = 0;
+	function tellScrolled() {
+		const lines = linesUp(term.buffer.active.baseY, term.buffer.active.viewportY);
+		if (lines !== scrolled) onScrolled(id, (scrolled = lines));
+	}
 	async function resize(cols: number, rows: number) {
-		if (following || !viewer) return;
+		if (following || watching || !viewer) return;
 		try {
 			// Another viewer may have taken control just now.
 			if (!(await SessionService.Resize(id, viewer, cols, rows)) && !closed) follow();
@@ -324,6 +435,22 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		}
 	}
 	const observer = new ResizeObserver(refit);
+	term.onScroll(() => {
+		tellScrolled();
+		lift();
+	});
+	term.onWriteParsed(() => {
+		tellScrolled();
+		lift();
+		// Higher up, the output can be behind what the followed one has said. Once it has paused, because until then
+		// the position that was said can be the older of the two.
+		if (wanted?.id === id && wanted.lines) {
+			clearTimeout(settling);
+			settling = setTimeout(place, 200);
+		} else {
+			showCursor();
+		}
+	});
 	let ready = false;
 
 	let attaching: ReturnType<typeof setTimeout> | undefined;
@@ -340,7 +467,8 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 				term.onResize(({ cols, rows }) => void resize(cols, rows));
 				observer.observe(host);
 				ready = true;
-				if (requested === id || lostFocus(id)) term.focus();
+				place();
+				if (!watching && (requested === id || lostFocus(id))) term.focus();
 				if (requested === id) requested = undefined;
 			});
 			order.start(viewer, screen.seq);
@@ -355,7 +483,9 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 
 	return {
 		host,
+		lift,
 		focus: () => term.focus(),
+		selection: () => term.getSelection(),
 		restyle(options) {
 			term.options = options;
 			if (ready) refit(); // the size of a character may have changed
@@ -363,14 +493,21 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		refit: () => {
 			if (ready) refit();
 		},
+		place,
 		takeControl: async () => viewer && SessionService.TakeControl(id, viewer),
+		askControl: async () => viewer && SessionService.AskControl(id, viewer),
+		answerControl: async (request, give) => viewer && SessionService.AnswerControl(id, viewer, request, give),
 		dispose() {
 			closed = true;
 			off();
 			clearTimeout(attaching);
 			clearTimeout(resizing);
+			cancelAnimationFrame(placing);
+			clearTimeout(settling);
 			observer.disconnect();
 			term.dispose();
+			onSelected(id, false);
+			if (scrolled) onScrolled(id, 0);
 			if (viewer) void SessionService.Detach(viewer);
 		}
 	};

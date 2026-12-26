@@ -27,6 +27,8 @@ type WatchOptions struct {
 	Buffer int
 	// Local is for the app window on this computer.
 	Local bool
+	// Seat is who watches, and from where.
+	Seat Seat
 }
 
 // Size is the size of a terminal. Output after it is meant for that size.
@@ -193,22 +195,34 @@ func (m *Manager) Watch(id string, o WatchOptions) (*Viewer, error) {
 	return s.term.watch(o), nil
 }
 
-// control returns the ID that a viewer has control with. It is "" for every viewer in the app window,
-// so that control does not depend on whether the window shows the terminal right now.
-func (t *terminal) control(viewer string) (string, error) {
+// control returns the ID that a viewer decides on the size with, and who it is. The ID is "" for every viewer
+// in the app window, so that this does not depend on whether the window shows the terminal right now.
+func (t *terminal) control(viewer string) (string, Seat, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	i := slices.IndexFunc(t.viewers, func(v *Viewer) bool { return v.id == viewer })
 	if i < 0 {
-		return "", errors.New("The terminal is no longer shown here.")
+		return "", Seat{}, errors.New("The terminal is no longer shown here.")
 	}
-	if t.viewers[i].options.Local {
-		return "", nil
+	options := t.viewers[i].options
+	if options.Local {
+		return "", options.Seat, nil
 	}
-	return viewer, nil
+	return viewer, options.Seat, nil
 }
 
-// TakeControl lets a viewer decide on the size of a terminal. The app window has control until then.
+// setController reports whether the size is decided by someone else now.
+func (t *terminal) setController(id string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	changed := t.controller != id
+	t.controller = id
+	return changed
+}
+
+// TakeControl lets a viewer decide on the size of a terminal, which the app window does until then. It also
+// gives the viewer control of the typing. While another person has that, only the owner of this computer
+// can take it.
 func (m *Manager) TakeControl(id, viewer string) error {
 	s, err := m.running(id)
 	if err != nil {
@@ -217,22 +231,30 @@ func (m *Manager) TakeControl(id, viewer string) error {
 	// A resize that has started must not end after control has changed.
 	s.resizing.Lock()
 	defer s.resizing.Unlock()
-	controller, err := s.term.control(viewer)
+	controller, by, err := s.term.control(viewer)
 	if err != nil {
 		return err
 	}
-	s.term.mu.Lock()
-	changed := s.term.controller != controller
-	s.term.controller = controller
-	s.term.mu.Unlock()
+	m.mu.Lock()
+	var events []ControlEvent
+	changed := false
+	if !s.mayLocked(by) && !by.Person.Owner() {
+		err = s.refusedLocked(by)
+	} else {
+		events = m.claimLocked(s, by)
+		changed = s.term.setController(controller)
+	}
+	m.mu.Unlock()
 	if changed {
 		m.cfg.OnChange()
 	}
-	return nil
+	m.tell(events)
+	return err
 }
 
 // Resize changes the size of a terminal for its program and all viewers. It returns false, and does
-// nothing, if another viewer has control.
+// nothing, if another viewer has control, or if another person than the owner has and the viewer is not
+// theirs.
 func (m *Manager) Resize(id, viewer string, cols, rows int) (bool, error) {
 	s, err := m.running(id)
 	if err != nil {
@@ -240,9 +262,17 @@ func (m *Manager) Resize(id, viewer string, cols, rows int) (bool, error) {
 	}
 	s.resizing.Lock()
 	defer s.resizing.Unlock()
-	controller, err := s.term.control(viewer)
+	controller, by, err := s.term.control(viewer)
 	if err != nil {
 		return false, err
+	}
+	if !by.Person.Owner() {
+		m.mu.Lock()
+		may := s.mayLocked(by)
+		m.mu.Unlock()
+		if !may {
+			return false, nil
+		}
 	}
 	size := Size{Cols: min(max(cols, 20), 500), Rows: min(max(rows, 5), 300), By: viewer}
 	if !s.term.resize(controller, size) {

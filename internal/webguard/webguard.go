@@ -1,6 +1,6 @@
 // Package webguard closes what the Content Security Policy of the page cannot.
 //
-// The page calls Go on a path of its own address. In desktop builds, Wails 3.2.0 answers such a call
+// The page calls Go on paths of its own address. In desktop builds, Wails 3.2.0 answers such a call
 // with any method and from any page, and reads the call from the address if there is no body. So markup
 // alone, such as an image, could call every method of the app. Middleware only lets through what the
 // runtime of Wails sends.
@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"runtime"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -20,6 +21,10 @@ import (
 const (
 	// runtimePath is where Wails answers calls from the page.
 	runtimePath = "/wails/runtime"
+	// streamPath is what every path of the streams of Wails starts with. The browser panel is one.
+	streamPath = "/wails/stream/"
+	// streamHeader names the page that opens a stream. The runtime of Wails always sends it.
+	streamHeader = "x-wails-stream-session"
 	// clientHeader names the page that calls. The runtime of Wails always sends it, and no markup can.
 	clientHeader = "x-wails-client-id"
 )
@@ -28,7 +33,8 @@ const (
 // page.
 func Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == runtimePath && !fromRuntime(runtime.GOOS, serverBuild, r) {
+		if r.URL.Path == runtimePath && !fromRuntime(runtime.GOOS, serverBuild, r) ||
+			strings.HasPrefix(r.URL.Path, streamPath) && !fromStream(runtime.GOOS, serverBuild, r) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -46,6 +52,17 @@ func fromRuntime(goos string, server bool, r *http.Request) bool {
 	// reached over real HTTP, and Wails checks the origin there.
 	origin := r.Header.Get("Origin")
 	return server || origin == "" || own(goos, origin)
+}
+
+// fromStream is fromRuntime for the streams, which the runtime asks for with GET and POST. A server
+// build opens them as WebSockets, which cannot set headers, and Wails checks their origin.
+func fromStream(goos string, server bool, r *http.Request) bool {
+	if server {
+		return true
+	}
+	origin := r.Header.Get("Origin")
+	return (r.Method == http.MethodGet || r.Method == http.MethodPost) && r.Header.Get(streamHeader) != "" &&
+		(origin == "" || own(goos, origin))
 }
 
 // own reports whether an address, or an origin, belongs to the pages of the app on a system. The port

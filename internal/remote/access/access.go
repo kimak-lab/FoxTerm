@@ -43,6 +43,22 @@ var rights = map[Role][]string{
 		"start", "open", "remove",
 		"create-project", "rename-project", "change-folder", "move-project", "remove-project",
 		"models", "defaults", "list-folder",
+		// This tells others where the user of the device is, and the device where they are. There is none
+		// for agents.
+		"presence",
+		// Ask who has control of a terminal for it, and answer that. A role that can only watch must not get
+		// them, and there is none for agents.
+		"control-ask", "control-answer",
+		// See the shared draft of a session, and write in it. A role that can only watch gets "draft-open"
+		// and "draft-close", but not "draft-push". There is none for agents.
+		"draft-open", "draft-push", "draft-close",
+		// Type the shared draft into the terminal and press Enter, and ask for that. A role that only writes in
+		// drafts gets "draft-ask", but not "draft-send". There is none for agents.
+		"draft-send", "draft-ask",
+		// Read the comments on sessions, and write them: add, resolve, and delete. A role that can only watch
+		// gets "comment-counts" and "comment-list", but not the others. There is none for agents.
+		"comment-counts", "comment-list",
+		"comment-add", "comment-resolve", "comment-delete",
 		// These read the folders and files of projects. There is none for agents, and a role that only
 		// sees terminals must not get them: a whole project is much more than a screen.
 		"files-list", "files-read", "files-more", "files-exist",

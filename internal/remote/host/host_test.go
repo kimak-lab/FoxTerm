@@ -66,10 +66,11 @@ func newAppWith(t *testing.T, folder, store string) *app {
 	}
 	a.manager, err = session.NewManager(session.Config{
 		Options: session.Options{Claude: exe, Codex: exe}, Hook: []string{exe, "hook"}, Socket: filepath.Join(dir, "s"),
-		Env:      append(os.Environ(), anyShell, fakecli.FastExit, fakecli.Shell),
-		OnChange: func() { a.server.Changed() },
-		OnAnswer: func(i session.Info, ok bool) { a.server.Answered(i, ok) },
-		Store:    store,
+		Env:       append(os.Environ(), anyShell, fakecli.FastExit, fakecli.Shell),
+		OnChange:  func() { a.server.Changed() },
+		OnAnswer:  func(i session.Info, ok bool) { a.server.Answered(i, ok) },
+		OnControl: func(e session.ControlEvent) { a.server.Controlled(e) },
+		Store:     store,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +386,19 @@ func (a *app) everything(project session.Project, terminal string) map[string]an
 	return map[string]any{
 		"port-on": port, "port-off": port, "port-open": api.PortOpenArgs{Stream: 1, PortArgs: port},
 		"port-window": api.PortWindowArgs{Stream: 1, Bytes: 1}, "port-close": api.PortStreamArgs{Stream: 1},
-		"projects": struct{}{}, "watch": api.WatchArgs{Watch: 1, Terminal: terminal}, "unwatch": api.OfWatch{Watch: 1},
+		"presence":       api.PresenceArgs{Project: project.ID, Terminal: terminal},
+		"control-ask":    api.OfWatch{Watch: 1},
+		"control-answer": api.ControlAnswerArgs{Watch: 1, Request: "x", Give: true},
+		"draft-open":     api.DraftOpenArgs{Terminal: terminal},
+		"draft-push":     api.DraftPushArgs{Terminal: terminal, Draft: "x", Client: "x", Changes: []json.RawMessage{[]byte(`[[0,"x"]]`)}},
+		"draft-close":    api.OfTerminal{Terminal: terminal},
+		"draft-send":     api.DraftSendArgs{Terminal: terminal, Draft: "x", Text: "x", Empty: true},
+		"draft-ask":      api.DraftAskArgs{Terminal: terminal, Draft: "x"},
+		"comment-counts": struct{}{}, "comment-list": api.OfTerminal{Terminal: terminal},
+		"comment-add":     api.CommentAddArgs{Terminal: terminal, Text: "x"},
+		"comment-resolve": api.CommentResolveArgs{Terminal: terminal, Thread: "x", Resolved: true},
+		"comment-delete":  api.CommentDeleteArgs{Terminal: terminal, Thread: "x", Comment: "x"},
+		"projects":        struct{}{}, "watch": api.WatchArgs{Watch: 1, Terminal: terminal}, "unwatch": api.OfWatch{Watch: 1},
 		"input": api.InputArgs{Watch: 1, Data: "x\r"}, "resize": api.SizeArgs{Watch: 1, Cols: 80, Rows: 30},
 		"take-control": api.OfWatch{Watch: 1}, "confirm": api.ConfirmArgs{Terminal: terminal, OK: true},
 		"start": api.StartArgs{ProjectID: project.ID, Kind: session.Shell}, "open": api.OfTerminal{Terminal: terminal},
@@ -801,6 +814,21 @@ func TestOwnerFromElsewhere(t *testing.T) {
 	if !resized {
 		t.Error("the size was not changed")
 	}
+
+	// What the terminal of a device sends by itself is not typing, so it does not take control back.
+	window, err := a.manager.Watch(cli.ID, session.WatchOptions{Local: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.manager.TakeControl(cli.ID, window.ID()); err != nil {
+		t.Fatal(err)
+	}
+	d.must("input", api.InputArgs{Watch: 9, Data: "\x1b[I"}, nil)
+	d.must("input", api.InputArgs{Watch: 9, Data: "\x1b[<35;4;7M\x1b[O"}, nil)
+	if _, i := a.status(cli.ID); i.Controller != "" {
+		t.Errorf("control is with %q", i.Controller)
+	}
+	window.Close()
 
 	// An agent that asks to press Enter gets one answer, for the question that was shown.
 	if _, err := a.manager.Type("far/claude", secret); err != nil {

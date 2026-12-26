@@ -61,6 +61,29 @@ export function rename(rows: readonly Row[], names: ReadonlyMap<string, string>)
 	}));
 }
 
+/** The layouts that a window keeps for the projects of another computer, by folder. */
+export type Kept = Readonly<Record<string, Row[]>>;
+
+/**
+ * Keeps the layout that a project is first shown with, so that the tiles of this window do not move when the other
+ * computer is arranged again. Undefined if there is nothing new to keep.
+ */
+export function keep(kept: Kept, folder: string, shown: readonly Row[]): Kept | undefined {
+	if (kept[folder] || !shown.length) return;
+	return { ...kept, [folder]: copy(shown) };
+}
+
+/**
+ * Takes what is kept for a project along when the other computer renames terminals or changes its folder. Undefined
+ * if nothing changes.
+ */
+export function carry(kept: Kept, from: string, to: string, names: ReadonlyMap<string, string>): Kept | undefined {
+	const rows = kept[from];
+	if (!rows || (from === to && !names.size)) return;
+	const { [from]: _, ...others } = kept;
+	return { ...others, [to]: rename(rows, names) };
+}
+
 /** Swaps two terminals without changing the sizes of their places. */
 export function swap(rows: readonly Row[], a: string, b: string): Row[] {
 	const out = copy(rows);

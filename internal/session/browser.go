@@ -139,7 +139,7 @@ func (m *Manager) previewLocked(o StartOptions) (Info, bool) {
 			p = m.projects[i]
 		}
 	} else {
-		p = m.projectAtLocked(o.Cwd)
+		p, _ = m.projectForLocked(o.Cwd) // createLocked reports the error
 	}
 	if p == nil {
 		return Info{}, false

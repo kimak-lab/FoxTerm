@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -25,6 +27,7 @@ import (
 	"foxterm/internal/session"
 	"foxterm/internal/settings"
 	"foxterm/internal/webguard"
+	"foxterm/internal/worktree"
 )
 
 const title = "FoxTerm"
@@ -76,19 +79,36 @@ func runApp() error {
 	env := os.Environ()
 	changed, remoteChanged, computersChanged := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	looked := make(chan struct{}, 1) // what the user sees has changed
+	peopleChanged := make(chan struct{}, 1)
+	controlChanged := make(chan struct{}, 1) // who has control of a terminal
+	commentsChanged := make(chan struct{}, 1)
 	chosen := make(chan struct{}, 1) // what the user wants to be told about may have changed
+	worktrees, err := openWorktrees(store, env)
+	if err != nil {
+		return err
+	}
 	manager, err := session.NewManager(session.Config{
-		Options: sessionOptions(prefs.Get()),
-		Hook:    []string{exe, "hook"},
-		Socket:  socket,
-		Env:     env,
-		Store:   store,
-		Browser: browsers.sessionBrowser,
+		Options:  sessionOptions(prefs.Get()),
+		Hook:     []string{exe, "hook"},
+		Socket:   socket,
+		Env:      env,
+		Store:    store,
+		Browser:  browsers.sessionBrowser,
+		Worktree: worktrees.Lookup,
+		OnMoved: func(projectID, from, to string) {
+			worktrees.Moved(context.Background(), projectID, from, to)
+		},
+		// The comments follow the names of terminals, and go with their project.
+		OnRenamed:        func(projectID, from, to string) { remote.TerminalRenamed(projectID, from, to) },
+		OnProjectRemoved: func(projectID, name string) { remote.ProjectRemoved(projectID, name) },
 		OnChange: func() {
 			wake(changed)
+			wake(commentsChanged) // a terminal that is reopened has another ID
+			wake(controlChanged)  // a terminal that has ended is not anyone's anymore
 			remote.Changed()
 		},
-		OnAnswer: func(i session.Info, ok bool) { remote.Answered(i, ok) },
+		OnAnswer:  func(i session.Info, ok bool) { remote.Answered(i, ok) },
+		OnControl: func(e session.ControlEvent) { remote.Controlled(e) },
 	})
 	if err != nil {
 		return err
@@ -98,18 +118,30 @@ func runApp() error {
 	remoteFolder := remoteFolder(store)
 	remote = host.NewSwitch(host.SwitchConfig{
 		Folder: remoteFolder, Socket: remoteSocket, Manager: manager, App: version,
-		Defaults: func() api.Defaults { return remoteDefaults(prefs.get()) },
-		OnChange: func() { wake(remoteChanged) },
+		Defaults:   func() api.Defaults { return remoteDefaults(prefs.get()) },
+		OnChange:   func() { wake(remoteChanged) },
+		OnPresence: func() { wake(peopleChanged) },
+		OnControl:  func() { wake(controlChanged) },
+		OnDraft:    func(d api.DraftState) { app.Event.Emit("draft", d) },
+		OnNews:     func(n api.News) { app.Event.Emit("control-news", n) },
+		Comments:   filepath.Join(filepath.Dir(store), "comments.json"),
+		OnComments: func() { wake(commentsChanged) },
 	})
 
 	output := func(o session.Output) { app.Event.Emit("output", o) }
 	computers := client.NewComputers(client.ComputersConfig{
 		Folder: remoteFolder, App: version, Open: client.SSH{Env: os.Environ()}.Open,
 		OnOutput: output, OnChange: func() { wake(computersChanged) },
-		OnProjects: prefs.keepMuted,
+		OnProjects:    prefs.keepMuted,
+		OnPresence:    func() { wake(peopleChanged) },
+		OnControl:     func() { wake(controlChanged) },
+		OnControlNews: func(n api.News) { app.Event.Emit("control-news", n) },
+		OnDraft:       func(d api.DraftState) { app.Event.Emit("draft", d) },
+		OnComments:    func() { wake(commentsChanged) },
 	})
 	terminals := client.NewTerminals(manager, session.NewWindow(manager, output), computers)
 	visible := &notify.Visible{}
+	people := &presence{host: remote, computers: computers}
 	notices := newNotifier(wailsDesktop{notifications.New()}, func() settings.Notifications { return prefs.get().Notifications })
 	updates := &UpdateService{enabled: func() bool { return prefs.get().CheckUpdates }}
 	app = application.New(application.Options{
@@ -117,7 +149,8 @@ func runApp() error {
 		Description: "Control your AI CLIs from one window",
 		Icon:        icon,
 		Services: []application.Service{
-			application.NewService(&SessionService{manager: manager, terminals: terminals, visible: visible, looked: looked}),
+			application.NewService(&SessionService{manager: manager, terminals: terminals, visible: visible, looked: looked, presence: people}),
+			application.NewService(&WorktreeService{sessions: worktree.Sessions{Store: worktrees, Manager: manager}}),
 			application.NewService(prefs),
 			application.NewService(updates),
 			application.NewService(&RemoteAccessService{host: remote}),
@@ -140,6 +173,7 @@ func runApp() error {
 		Windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(filepath.Dir(store), "webview")},
 	})
 	setMenu(app)
+	app.HandleStream(panelStream, func(c *application.StreamConn) { browsers.servePanel(c) })
 	if version != devVersion {
 		if err := updates.setup(app); err != nil {
 			return err
@@ -177,9 +211,13 @@ func runApp() error {
 	look := func() {
 		looking.Lock()
 		defer looking.Unlock()
-		if visible.SetFocused(window.IsFocused() && window.IsVisible() && !window.IsMinimised()) {
+		open := window.IsVisible() && !window.IsMinimised()
+		if visible.SetFocused(window.IsFocused() && open) {
 			wake(looked)
 		}
+		// Others still see where the user is while the window only lacks the focus.
+		people.windowOpen(open)
+		browsers.windowShown(open)
 	}
 	for _, event := range []events.WindowEventType{
 		events.Common.WindowFocus, events.Common.WindowLostFocus,
@@ -251,6 +289,42 @@ func runApp() error {
 				if next := rules.Update(time.Now(), state); !next.IsZero() {
 					due.Reset(time.Until(next))
 				}
+			}
+		}()
+		go func() {
+			// On its own, because the lists can change often. Only a change is passed on, at most ten
+			// times a second.
+			var told []byte
+			for range peopleChanged {
+				list := people.people()
+				if body, err := json.Marshal(list); err == nil && !bytes.Equal(body, told) {
+					told = body
+					app.Event.Emit("presence", list)
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+		}()
+		go func() {
+			// On its own, so that a request for control arrives at once. Only a change is passed on.
+			var told []byte
+			for range controlChanged {
+				list := people.controls()
+				if body, err := json.Marshal(list); err == nil && !bytes.Equal(body, told) {
+					told = body
+					app.Event.Emit("control", list)
+				}
+			}
+		}()
+		go func() {
+			// Only a change is passed on, at most ten times a second.
+			var told []byte
+			for range commentsChanged {
+				list := people.commentCounts()
+				if body, err := json.Marshal(list); err == nil && !bytes.Equal(body, told) {
+					told = body
+					app.Event.Emit("comments", list)
+				}
+				time.Sleep(100 * time.Millisecond)
 			}
 		}()
 		go func() {

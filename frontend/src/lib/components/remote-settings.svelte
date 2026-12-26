@@ -252,7 +252,7 @@
 								<span class="text-muted-foreground">{date(e.time)}</span>
 								{e.event}: {e.result}
 								<span class="text-muted-foreground">
-									{[e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project, e.port && `port ${e.port}`]
+									{[e.other && `${e.person} and ${e.other}`, e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project, e.port && `port ${e.port}`]
 										.filter(Boolean)
 										.join(' · ')}
 								</span>
