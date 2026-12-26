@@ -45,8 +45,16 @@ func Run(in io.Reader, out io.Writer, o Options) error {
 		_, _ = io.Copy(conn, in)
 		conn.Close()
 	}()
+	// Not on the goroutine of the caller, which can be locked to its thread: Wails does that to the main
+	// goroutine in an init. Each time a locked goroutine goes on after waiting, threads have to be
+	// switched, which made what the app sends several times slower, and typing slower too.
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = io.Copy(out, conn)
+	}()
 	// The app ends the connection. Reading in cannot be interrupted, but this process exits now.
-	_, _ = io.Copy(out, conn)
+	<-done
 	return nil
 }
 

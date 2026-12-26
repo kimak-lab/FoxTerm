@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -248,5 +249,43 @@ func TestEndOfInput(t *testing.T) {
 	}
 	if s := <-got; s != greet {
 		t.Errorf("%q", s)
+	}
+}
+
+// goroutines notes which goroutines write to it.
+type goroutines []string
+
+func (g *goroutines) Write(p []byte) (int, error) {
+	stack := make([]byte, 64)
+	id, _, _ := strings.Cut(string(stack[:runtime.Stack(stack, false)]), " [")
+	*g = append(*g, id)
+	return len(p), nil
+}
+
+// The real program locks the goroutine that calls Run to its thread, which makes copying on it slow.
+func TestCopiesOnAnotherGoroutine(t *testing.T) {
+	_, folder := where(t)
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l := listen(t, filepath.Join(folder, "remote.sock"))
+	go func() {
+		conn, err := l.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = bufio.NewReader(conn).ReadString('\n')
+		_, _ = io.WriteString(conn, "ok\nfrom the app")
+	}()
+	in, end := io.Pipe() // stays open, as it does with ssh
+	defer end.Close()
+	var out goroutines
+	if err := Run(in, &out, Options{Remote: filepath.Join(folder, "remote.sock"), SSH: ssh}); err != nil {
+		t.Fatal(err)
+	}
+	// The first write is the status.
+	if len(out) < 2 || out[1] == out[0] {
+		t.Error("the bytes of the app were written by", out)
 	}
 }
