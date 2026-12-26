@@ -1,4 +1,6 @@
 <script lang="ts">
+	import BellOffIcon from '@lucide/svelte/icons/bell-off';
+	import CableIcon from '@lucide/svelte/icons/cable';
 	import LaptopIcon from '@lucide/svelte/icons/laptop';
 	import UpdateIcon from '@lucide/svelte/icons/circle-arrow-up';
 	import ChevronIcon from '@lucide/svelte/icons/chevron-right';
@@ -15,6 +17,7 @@
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { drop, hit, step, type Place } from '#lib/order.ts';
+	import { settings } from '#lib/settings.svelte.ts';
 	import {
 		Connection,
 		connectionLabel,
@@ -48,6 +51,8 @@
 	let { settingsOpen = $bindable(), onnewproject, actions, onaddcomputer, onconnect, onlogin, onremovecomputer, onupdate }: Props = $props();
 
 	const waiting = (p: Project) => p.terminals?.filter(needsYou).length ?? 0;
+
+	const portsOnLabel = (count: number) => `${count} ${count === 1 ? 'port' : 'ports'} on`;
 
 	function show(p: Project) {
 		settingsOpen = false;
@@ -182,6 +187,7 @@
 
 {#snippet rows(list: Project[])}
 	{#each list as p, i (p.id)}
+		{const ports = $derived(projects.portsOn(p.id))}
 		{#if !p.pinned && list[i - 1]?.pinned}
 			<li role="separator" class="bg-sidebar-border mx-2 my-1 h-px"></li>
 		{/if}
@@ -207,6 +213,16 @@
 						>
 							{#if p.pinned}<PinIcon /><span class="sr-only">Pinned</span>{:else}<FolderIcon />{/if}
 							<span class="truncate">{p.name}</span>
+							{#if settings.muted(p.id)}
+								<span class="text-muted-foreground shrink-0" title="Notifications muted">
+									<BellOffIcon class="size-3.5!" /><span class="sr-only">Notifications muted</span>
+								</span>
+							{/if}
+							{#if ports}
+								<span class="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs" title={portsOnLabel(ports)}>
+									<CableIcon class="size-3.5!" /><span aria-hidden="true">{ports}</span><span class="sr-only">{portsOnLabel(ports)}</span>
+								</span>
+							{/if}
 							{#if waiting(p)}
 								<span class="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
 							{/if}

@@ -5,6 +5,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"foxterm/internal/files"
+	"foxterm/internal/notify"
 	"foxterm/internal/remote/client"
 	"foxterm/internal/session"
 )
@@ -14,6 +16,9 @@ import (
 type SessionService struct {
 	manager   *session.Manager
 	terminals *client.Terminals
+	visible   *notify.Visible
+	// looked is told when what the user sees has changed.
+	looked chan<- struct{}
 }
 
 // Projects returns the projects of this computer. RemoteComputersService has the ones of others.
@@ -63,6 +68,26 @@ func (s *SessionService) OpenProjectFolder(id string) error {
 		return err
 	}
 	return application.Get().Env.OpenFileManager(path, false)
+}
+
+// ListFolder returns the content of one folder of a project of this computer. path is relative to
+// the folder of the project and separated by "/", and is empty for that folder itself.
+func (s *SessionService) ListFolder(projectID, path string) (files.Listing, error) {
+	dir, err := s.manager.ProjectFolder(projectID)
+	if err != nil {
+		return files.Listing{}, err
+	}
+	return files.List(dir, path)
+}
+
+// ReadFile returns one file of a project of this computer. A file with a secret name has no text
+// unless reveal is true, which the UI may only send after the user asked to see the file.
+func (s *SessionService) ReadFile(projectID, path string, reveal bool) (files.File, error) {
+	dir, err := s.manager.ProjectFolder(projectID)
+	if err != nil {
+		return files.File{}, err
+	}
+	return files.Read(dir, path, reveal)
 }
 
 // SetLayout saves how the terminals of a project of this computer are arranged on screen. The window
@@ -156,6 +181,13 @@ func (s *SessionService) TakeControl(id, viewer string) error {
 		return err
 	}
 	return b.TakeControl(id, viewer)
+}
+
+// SetShown records which terminals the page shows, by their IDs. The page calls it when they change.
+func (s *SessionService) SetShown(ids []string) {
+	if s.visible.SetShown(ids) {
+		wake(s.looked)
+	}
 }
 
 // PickFolder opens a folder picker. The result is empty if it is cancelled.

@@ -476,15 +476,19 @@ func TestHostRestarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "a current list", func() bool { return c.State().Fresh && find(c.Projects(), "shell").ID == shell.ID })
 	a.stop()
 	eventually(t, "offline", func() bool { return c.State().Status == Waiting })
+	if s := c.State(); s.Fresh || len(s.Projects) == 0 {
+		t.Error("the last list is taken for a current one, or is gone", s.Fresh, len(s.Projects))
+	}
 	b := startApp(t, folder, store)
 	mu.Lock()
 	current = b
 	mu.Unlock()
 	c.Retry()
 	eventually(t, "online with the saved terminal", func() bool {
-		return isOnline(c)() && find(c.Projects(), "shell").Status == session.Saved
+		return c.State().Fresh && find(c.Projects(), "shell").Status == session.Saved
 	})
 	eventually(t, "the old terminal is forgotten", func() bool { return c.watched(shown.Viewer) == nil })
 	if find(c.Projects(), "shell").ID == shell.ID {
@@ -542,6 +546,7 @@ func TestStrangeMessages(t *testing.T) {
 	s := newScreen()
 	w := &watch{terminal: "t", id: "h1:v", number: 1}
 	c := &Client{cfg: Config{OnOutput: s.add, OnChange: func() {}}, prefix: "h1:", watches: []*watch{w}}
+	c.forward = newForwarder(c) // as Start does
 	for _, size := range []string{`{"watch":1,"cols":2000000000,"rows":-5}`, `{"watch":1}`} {
 		c.event("size", []byte(size))
 		if got := s.size["h1:v"]; got.Cols < 1 || got.Cols > maxCols || got.Rows < 1 || got.Rows > maxRows {

@@ -1,5 +1,6 @@
 // Package wire is how two computers with FoxTerm talk to each other: TLS between the two apps, and
-// in it frames with JSON or terminal output. It knows nothing about what the messages mean.
+// in it frames with JSON, terminal output, or the bytes of streams. It knows nothing about what the
+// messages mean.
 //
 // The connection can be anything that carries bytes, such as the input and output of ssh.
 package wire
@@ -20,7 +21,13 @@ type Kind byte
 const (
 	JSON   Kind = 0
 	Output Kind = 1
+	// Stream has bytes of one of the TCP connections that a connection carries, see Mux. Only a
+	// connection for streams has these frames, because earlier versions refuse them.
+	Stream Kind = 2
 )
+
+// MaxStreamData is how many bytes of a stream one frame has at most.
+const MaxStreamData = 32 << 10
 
 // The host accepts less than it sends, because screens are larger than anything it is asked.
 const (
@@ -33,12 +40,17 @@ const header = 5
 
 // Reader reads frames. It must not be used by several goroutines at once.
 type Reader struct {
-	r   io.Reader
-	max int
+	r       io.Reader
+	max     int
+	streams bool
 }
 
 // NewReader returns a reader that refuses frames with a body of more than max bytes.
-func NewReader(r io.Reader, max int) *Reader { return &Reader{r, max} }
+func NewReader(r io.Reader, max int) *Reader { return &Reader{r: r, max: max} }
+
+// AllowStreams makes the reader accept Stream frames from now on. Without it, they are refused like
+// other kinds that it does not know. It is called by the goroutine that reads.
+func (r *Reader) AllowStreams() { r.streams = true }
 
 // Next returns the next frame. The error is io.EOF only if the connection ended between two frames.
 func (r *Reader) Next() (Kind, []byte, error) {
@@ -50,7 +62,7 @@ func (r *Reader) Next() (Kind, []byte, error) {
 	if uint64(size) > uint64(r.max) {
 		return 0, nil, fmt.Errorf("a frame has %d bytes, more than the limit of %d", size, r.max)
 	}
-	if kind != JSON && kind != Output {
+	if kind != JSON && kind != Output && (kind != Stream || !r.streams) {
 		return 0, nil, fmt.Errorf("unknown kind of frame: %d", kind)
 	}
 	// Memory is only used for what really arrives, not for what the header promises.
@@ -105,6 +117,23 @@ func (w *Writer) JSON(v any) error {
 // Output writes output of a terminal. watch says which of the terminals that the client watches.
 func (w *Writer) Output(watch uint32, data []byte) error {
 	return w.write(Output, binary.BigEndian.AppendUint32(nil, watch), data)
+}
+
+// Stream writes bytes of a stream. No bytes means that there will be no more of them. The writer does
+// not keep data.
+func (w *Writer) Stream(id uint32, data []byte) error {
+	if len(data) > MaxStreamData {
+		return fmt.Errorf("a frame of a stream would have %d bytes, more than the limit of %d", len(data), MaxStreamData)
+	}
+	return w.write(Stream, binary.BigEndian.AppendUint32(nil, id), data)
+}
+
+// ParseStream splits the body of a stream frame.
+func ParseStream(body []byte) (id uint32, data []byte, err error) {
+	if len(body) < 4 || len(body) > 4+MaxStreamData {
+		return 0, nil, fmt.Errorf("a frame of a stream has %d bytes", len(body))
+	}
+	return binary.BigEndian.Uint32(body), body[4:], nil
 }
 
 // ParseOutput splits the body of an output frame.

@@ -5,6 +5,7 @@ import { Status as Connection, type State as Computer } from '../../bindings/fox
 import { Kind, Status, type Info, type Project, type StartOptions } from '../../bindings/foxterm/internal/session';
 import { fit, rename, type Row } from '#lib/layout.ts';
 import { place, type Place } from '#lib/order.ts';
+import { turnedOn } from '#lib/ports.ts';
 
 export { Connection, Kind, Status, type Computer, type Info, type Project };
 
@@ -123,6 +124,16 @@ class Projects {
 	on(id: string) {
 		const computer = this.computerOf(id);
 		return computer ? ` on ${computer.name}` : '';
+	}
+
+	/** The ports of a project of another computer that are on, or that were turned off for a reason. */
+	portStates(projectId: string) {
+		return this.computerOf(projectId)?.ports?.filter((p) => p.projectId === projectId) ?? [];
+	}
+
+	/** How many ports of a project the user has turned on. */
+	portsOn(projectId: string) {
+		return this.portStates(projectId).filter(turnedOn).length;
 	}
 
 	/** The projects of the same computer. */

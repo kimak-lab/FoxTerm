@@ -1,17 +1,21 @@
 <script lang="ts">
+	import CableIcon from '@lucide/svelte/icons/cable';
 	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
 	import GridIcon from '@lucide/svelte/icons/layout-grid';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { Clipboard } from '@wailsio/runtime';
+	import { Clipboard, Events } from '@wailsio/runtime';
+	import { tick } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { RemoteComputersService, SessionService } from '../../bindings/foxterm';
 	import AddComputer from '#lib/components/add-computer.svelte';
 	import ChangeFolder from '#lib/components/change-folder.svelte';
 	import Confirm, { type Question } from '#lib/components/confirm.svelte';
 	import NewProject from '#lib/components/new-project.svelte';
 	import NewTerminal from '#lib/components/new-terminal.svelte';
+	import Ports from '#lib/components/ports.svelte';
 	import type { ProjectActions } from '#lib/components/project-menu.svelte';
 	import ProjectSidebar from '#lib/components/project-sidebar.svelte';
 	import RenameProject from '#lib/components/rename-project.svelte';
@@ -34,11 +38,13 @@
 		type Info,
 		type Project
 	} from '#lib/projects.svelte.ts';
+	import { openTarget, type Target } from '#lib/open.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { sidebarWidth } from '#lib/sidebar.svelte.ts';
 	import { focusTerminal, restyleTerminals } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
+	import { reporter, visibleTerminals } from '#lib/visible.ts';
 	import type { Update } from '../../bindings/foxterm';
 
 	let settingsOpen = $state(false);
@@ -48,6 +54,8 @@
 	let creatingIn = $state.raw<Project>();
 	let renaming = $state.raw<Project>();
 	let relocating = $state.raw<Project>();
+	/** The project of another computer whose ports are shown. */
+	let portsOf = $state<string>();
 	let question = $state.raw<Question>();
 	let updating = $state.raw<Update>();
 	let error = $state('');
@@ -55,11 +63,35 @@
 	const project = $derived(projects.project);
 	const saved = $derived(savedTerminals(project));
 	const computer = $derived(projects.computer);
+	const portsProject = $derived(projects.list.find((p) => p.id === portsOf));
 
 	$effect(() => projects.connect());
 	$effect(() => updates.connect());
 	$effect(() => settings.connect());
 	$effect(() => restyleTerminals());
+
+	// The app needs to know what the user can see, to tell them only about the rest.
+	const onScreen = new SvelteSet<string>();
+	const report = reporter((ids) => SessionService.SetShown(ids));
+	$effect(() => report(visibleTerminals({ settingsOpen, terminals: projects.terminals, maximized: projects.maximized, onScreen })));
+
+	// The user has clicked a notification.
+	$effect(() => Events.On('open-terminal', (e: { data: Target }) => void openNotified(e.data)));
+
+	async function openNotified(target: Target) {
+		const t = openTarget<Info>(target, {
+			projects: projects.list,
+			closeSettings: () => (settingsOpen = false),
+			show: (id) => projects.show(id),
+			select: (t) => projects.select(t)
+		});
+		if (!t) return;
+		// As in the sidebar, or what is typed next would still go to the terminal that had the focus.
+		focusTerminal(t.id);
+		// A grid with many rows scrolls, and focusing does not.
+		await tick();
+		document.querySelector(`[data-tile="${CSS.escape(t.name)}"]`)?.scrollIntoView({ block: 'nearest' });
+	}
 
 	function newProject(on?: Computer) {
 		settingsOpen = false;
@@ -141,6 +173,7 @@
 		newTerminal,
 		openAll,
 		move: (p, to) => attempt(() => projects.move(p.id, to)),
+		mute: (p, on) => attempt(() => settings.mute(p, on)),
 		rename: (p) => (renaming = p),
 		changeFolder: (p) => (relocating = p),
 		openFolder: (p) => attempt(() => SessionService.OpenProjectFolder(p.id)),
@@ -178,6 +211,11 @@
 				{#if projects.terminals.length > 1}
 					<Button variant="ghost" size="sm" title="Even out into two columns" onclick={() => projects.even()}><GridIcon /> <span class="max-lg:sr-only">Tidy up</span></Button>
 				{/if}
+				{#if computer}
+					<Button variant="outline" size="sm" title="Ports of {project.name} on {computer.name}" onclick={() => (portsOf = project.id)}>
+						<CableIcon /> <span class="max-lg:sr-only">Ports</span>
+					</Button>
+				{/if}
 				<Button size="sm" onclick={() => (creatingIn = project)}><PlusIcon /> <span class="max-lg:sr-only">New terminal</span></Button>
 				<Button variant="ghost" size="icon-sm" aria-label="Remove project {project.name}" title="Remove project" onclick={() => askRemove(project)}>
 					<TrashIcon />
@@ -202,7 +240,7 @@
 			{#if settingsOpen}
 				<SettingsPage onupdate={update} />
 			{:else if projects.terminals.length}
-				<TerminalGrid onclose={askClose} />
+				<TerminalGrid onclose={askClose} {onScreen} />
 			{:else}
 				<Empty.Root class="h-full">
 					<Empty.Header>
@@ -241,5 +279,6 @@
 {#if creatingIn}<NewTerminal project={creatingIn} onclose={() => (creatingIn = undefined)} />{/if}
 {#if renaming}<RenameProject project={renaming} onclose={() => (renaming = undefined)} />{/if}
 {#if relocating}<ChangeFolder project={relocating} onclose={() => (relocating = undefined)} />{/if}
+{#if portsProject}<Ports project={portsProject} onclose={() => (portsOf = undefined)} />{/if}
 {#if updating}<UpdateDialog update={updating} onclose={() => (updating = undefined)} />{/if}
 {#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

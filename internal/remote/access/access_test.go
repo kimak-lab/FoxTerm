@@ -155,6 +155,25 @@ func TestRights(t *testing.T) {
 		}
 	}
 
+	ports := []string{"port-on", "port-off", "port-open", "port-window", "port-close"}
+	for _, op := range ports {
+		if err := s.Can(d.ID, op); err != nil {
+			t.Errorf("%q: %v", op, err)
+		}
+		if err := s.Can(DeviceID(newDevice(t)), op); !errors.Is(err, ErrUnknownDevice) {
+			t.Errorf("%q of an unknown device: %v", op, err)
+		}
+		// Agents on a device have their own operations, and none of them is for ports.
+		if err := s.Can(d.ID, AgentPrefix+op); !errors.Is(err, ErrNoRight) {
+			t.Errorf("%q of agents: %v", op, err)
+		}
+	}
+	for _, op := range rights[Owner] {
+		if strings.HasPrefix(op, AgentPrefix) && strings.Contains(op, "port") {
+			t.Errorf("agents have an operation for ports: %q", op)
+		}
+	}
+
 	// A role from a later version, and one that is missing, have no rights here.
 	for _, role := range []Role{"viewer", ""} {
 		d.Role = role
@@ -162,8 +181,10 @@ func TestRights(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(folder, devicesFile), body, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := open(t, folder).Can(d.ID, "projects"); !errors.Is(err, ErrNoRight) {
-			t.Errorf("role %q: %v", role, err)
+		for _, op := range append([]string{"projects"}, ports...) {
+			if err := open(t, folder).Can(d.ID, op); !errors.Is(err, ErrNoRight) {
+				t.Errorf("role %q, %q: %v", role, op, err)
+			}
 		}
 	}
 }

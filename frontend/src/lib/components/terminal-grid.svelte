@@ -1,12 +1,20 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
+	import type { SvelteSet } from 'svelte/reactivity';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import { move, neighbour, swap, type Side } from '#lib/layout.ts';
 	import { projects, type Info } from '#lib/projects.svelte.ts';
 	import { focusTerminal } from '#lib/terminal.ts';
+	import { isOnScreen } from '#lib/visible.ts';
 	import TerminalTile from './terminal-tile.svelte';
 
-	let { onclose }: { onclose: (t: Info) => void } = $props();
+	interface Props {
+		onclose: (t: Info) => void;
+		/** Gets the names of the tiles that are not scrolled out of sight. */
+		onScreen: SvelteSet<string>;
+	}
+
+	let { onclose, onScreen }: Props = $props();
 
 	/** Distance before a press counts as a drag, so that a plain click stays a click. */
 	const DRAG_START = 5;
@@ -107,6 +115,23 @@
 		);
 	}
 
+	/** A grid with many rows scrolls, so a tile can be out of sight. */
+	const watch = (name: string) => (node: HTMLElement) => {
+		const observer = new IntersectionObserver(
+			(entries) => {
+				const e = entries.at(-1)!;
+				if (isOnScreen(e.intersectionRect.height, e.boundingClientRect.height, e.rootBounds?.height ?? 0)) onScreen.add(name);
+				else onScreen.delete(name);
+			},
+			{ root: node.closest('[data-scroll]'), threshold: Array.from({ length: 101 }, (_, i) => i / 100) }
+		);
+		observer.observe(node);
+		return () => {
+			observer.disconnect();
+			onScreen.delete(name);
+		};
+	};
+
 	async function step(name: string, by: -1 | 1) {
 		const other = neighbour(projects.rows, name, by);
 		if (!other) return;
@@ -121,7 +146,7 @@
 		<TerminalTile terminal={projects.maximized} onclose={() => onclose(projects.maximized!)} />
 	</div>
 {:else}
-	<div class="h-full overflow-y-auto p-2">
+	<div class="h-full overflow-y-auto p-2" data-scroll>
 		{#key shape}
 			{const initial = untrack(() => projects.rows)}
 			<div class="h-full" style:min-height="{initial.length * MIN_ROW_HEIGHT}px">
@@ -135,14 +160,16 @@
 									{#if j}<Resizable.Handle class="mx-1 bg-transparent" withHandle />{/if}
 									<Resizable.Pane defaultSize={tile.width} minSize={15} order={j}>
 										{#if t}
-											<TerminalTile
-												terminal={t}
-												onclose={() => onclose(t)}
-												ongrab={(e) => grab(e, tile.name)}
-												onstep={(by) => step(tile.name, by)}
-												dragging={drag?.name === tile.name}
-												dropSide={drag?.over === tile.name ? drag.side : undefined}
-											/>
+											<div class="h-full" {@attach watch(tile.name)}>
+												<TerminalTile
+													terminal={t}
+													onclose={() => onclose(t)}
+													ongrab={(e) => grab(e, tile.name)}
+													onstep={(by) => step(tile.name, by)}
+													dragging={drag?.name === tile.name}
+													dropSide={drag?.over === tile.name ? drag.side : undefined}
+												/>
+											</div>
 										{/if}
 									</Resizable.Pane>
 								{/each}

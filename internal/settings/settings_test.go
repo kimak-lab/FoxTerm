@@ -1,8 +1,10 @@
 package settings
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -21,7 +23,7 @@ func load(t *testing.T, body string) (Settings, string, error) {
 
 func TestMissingFileGivesDefaults(t *testing.T) {
 	s, err := Load(filepath.Join(t.TempDir(), "settings.json"))
-	if err != nil || s != Default() {
+	if err != nil || !reflect.DeepEqual(s, Default()) {
 		t.Fatal(s, err)
 	}
 	if err := s.Check(Settings{}); err != nil {
@@ -41,6 +43,40 @@ func TestRemoteAccessIsOffByDefault(t *testing.T) {
 	}
 }
 
+func TestNotificationsAreOnByDefault(t *testing.T) {
+	all := Notifications{Enabled: true, Permission: true, Question: true, Send: true, Finished: true, Failed: true}
+	if got := Default().Notifications; !reflect.DeepEqual(got, all) {
+		t.Errorf("default %+v", got)
+	}
+	// Also for a file that was written before there were notifications, or that only has some of them.
+	for _, body := range []string{`{}`, `{"theme":"light"}`, `{"notifications":null}`, `{"notifications":{}}`} {
+		if s, _, err := load(t, body); err != nil || !reflect.DeepEqual(s.Notifications, all) {
+			t.Errorf("%s: %+v (%v)", body, s.Notifications, err)
+		}
+	}
+	// Details and sound are off, also in a file that does not have them: the choices above are all on.
+	want := all
+	want.Finished, want.Details, want.Sound = false, true, true
+	if s, _, err := load(t, `{"notifications":{"finished":false,"details":true,"sound":true,"unknown":1}}`); err != nil || !reflect.DeepEqual(s.Notifications, want) {
+		t.Errorf("got %+v (%v)", s.Notifications, err)
+	}
+	// A value of the wrong type spoils the file, as for other settings.
+	for _, body := range []string{`{"notifications":true}`, `{"notifications":{"enabled":"no"}}`} {
+		if s, _, err := load(t, body); err == nil || !reflect.DeepEqual(s, Default()) {
+			t.Errorf("%s: %+v (%v)", body, s, err)
+		}
+	}
+}
+
+// An invalid choice for one computer does not take the others with it.
+func TestInvalidChoiceOfSessionsIsDropped(t *testing.T) {
+	s, _, err := load(t, `{"notifications":{"computers":{"a":"off","b":"some","c":"agents","d":null}}}`)
+	want := map[string]OtherSessions{"a": NoSessions, "c": AgentSessions}
+	if err != nil || !maps.Equal(s.Notifications.Computers, want) {
+		t.Errorf("%v (%v)", s.Notifications.Computers, err)
+	}
+}
+
 func TestMissingAndInvalidValuesGetDefaults(t *testing.T) {
 	got, _, err := load(t, `{"theme":"light","fontSize":500,"scrollback":2000,"font":"a\", b",
 		"kind":"vim","claude":{"model":"opus"},"codex":{"permissionMode":"plan"},"programs":{"claude":"/gone"}}`)
@@ -51,7 +87,7 @@ func TestMissingAndInvalidValuesGetDefaults(t *testing.T) {
 	want.Theme, want.Scrollback, want.Claude.Model = Light, 2000, "opus"
 	// A program that is gone is kept: opening a terminal says what is wrong.
 	want.Programs.Claude = "/gone"
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
@@ -59,7 +95,7 @@ func TestMissingAndInvalidValuesGetDefaults(t *testing.T) {
 func TestCorruptFileIsKept(t *testing.T) {
 	for _, body := range []string{"{corrupt", `{"theme":"light","fontSize":"big"}`} {
 		s, path, err := load(t, body)
-		if err == nil || s != Default() {
+		if err == nil || !reflect.DeepEqual(s, Default()) {
 			t.Errorf("%s: %+v %v", body, s, err)
 		}
 		if b, err := os.ReadFile(path + ".corrupt"); string(b) != body {
@@ -76,6 +112,9 @@ func TestSaveAndLoad(t *testing.T) {
 	want := Settings{
 		Theme: System, Font: "Fira Code", FontSize: 16, Scrollback: 50_000, Kind: session.Shell,
 		Claude: Agent{"opus", session.DefaultMode}, Codex: Agent{"", session.AutoMode}, Programs: Programs{Shell: exe},
+		Notifications: Notifications{Enabled: true, Send: true, Details: true, Sound: true,
+			Muted:     []MutedProject{{ID: "one", Name: "playground"}, {ID: "pc:two", Name: "api"}},
+			Computers: map[string]OtherSessions{"pc": AgentSessions, "other": NoSessions}},
 	}
 	if err := want.Check(Default()); err != nil {
 		t.Fatal(err)
@@ -84,7 +123,7 @@ func TestSaveAndLoad(t *testing.T) {
 	if err := want.Save(path); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := Load(path); err != nil || got != want {
+	if got, err := Load(path); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v (%v)", got, want, err)
 	}
 }
@@ -106,6 +145,7 @@ func TestCheck(t *testing.T) {
 		"missing program":  func(s *Settings) { s.Programs.Codex = file + "x" },
 		"not executable":   func(s *Settings) { s.Programs.Shell = file },
 		"folder":           func(s *Settings) { s.Programs.Shell = filepath.Dir(file) },
+		"other sessions":   func(s *Settings) { s.Notifications.Computers = map[string]OtherSessions{"pc": "some"} },
 	} {
 		s := Default()
 		change(&s)

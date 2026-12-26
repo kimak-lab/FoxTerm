@@ -61,6 +61,16 @@ type conn struct {
 	read       map[string]bool   // sessions whose reading by an agent is in the log already
 	unread     int               // bytes of output without an ack
 	acked      *sync.Cond
+
+	// The ports that are on for this connection, and their streams, see ports.go. Only the goroutine
+	// that reads sets mux, which is nil until the first port is turned on.
+	mux     *wire.Mux
+	ports   map[api.PortArgs]onPort
+	streams map[uint32]portStream
+	dialing chan struct{}
+	// portsChanged is like changed, for the ports.
+	portsChanged chan struct{}
+	portFailed   bool // a failure to turn a port on is in the log already
 }
 
 type watch struct {
@@ -74,6 +84,7 @@ func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
 		running: make(chan struct{}, maxRunning), agents: make(chan struct{}, maxAgentRunning), changed: make(chan struct{}, 1),
 		first: make(chan func(*wire.Writer) error, maxRunning), later: make(chan func(*wire.Writer) error),
 		watches: map[uint32]*watch{}, refused: map[api.Code]bool{}, read: map[string]bool{},
+		ports: map[api.PortArgs]onPort{}, streams: map[uint32]portStream{}, dialing: make(chan struct{}, maxDialing), portsChanged: make(chan struct{}, 1),
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.done = c.ctx.Done()
@@ -87,7 +98,11 @@ func (c *conn) close() {
 	c.raw.Close()
 	c.mu.Lock()
 	c.acked.Broadcast()
+	mux := c.mux
 	c.mu.Unlock()
+	if mux != nil {
+		mux.Close() // resets the connections to the ports at once
+	}
 }
 
 // event starts an entry of the log about this device.
@@ -101,9 +116,13 @@ func (c *conn) event(name, result string) access.Event {
 
 // run handles requests until the connection ends.
 func (c *conn) run() {
-	defer c.close()
+	defer func() {
+		c.close()
+		c.endPorts()
+	}()
 	go c.write()
 	go c.sendProjects()
+	go c.watchPorts()
 	r := wire.NewReader(c.tls, wire.MaxToHost)
 	for {
 		_ = c.raw.SetReadDeadline(time.Now().Add(idleTimeout))
@@ -111,11 +130,20 @@ func (c *conn) run() {
 		if err != nil {
 			return
 		}
+		if kind == wire.Stream {
+			if c.mux.Data(body) != nil {
+				return
+			}
+			continue
+		}
 		var req api.Request
 		if kind != wire.JSON || wire.Decode(body, &req) != nil {
 			return // this is not a client that follows the protocol
 		}
 		c.handle(req)
+		if c.mux != nil {
+			r.AllowStreams() // only now, so that c.mux is set if a stream frame arrives
+		}
 	}
 }
 
@@ -215,8 +243,9 @@ func (c *conn) handle(req api.Request) {
 			c.refuse(req, err)
 			return
 		}
-		result, err := o.run(c, req)
-		c.answer(req.ID, result, err)
+		if result, err := o.run(c, req); err != errAnswerLater {
+			c.answer(req.ID, result, err)
+		}
 	}
 	switch {
 	case o.ordered:
@@ -287,9 +316,11 @@ func (c *conn) start(fn func()) {
 }
 
 func (c *conn) markChanged() {
-	select {
-	case c.changed <- struct{}{}:
-	default:
+	for _, changed := range []chan struct{}{c.changed, c.portsChanged} {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
 	}
 }
 

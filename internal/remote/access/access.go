@@ -43,6 +43,9 @@ var rights = map[Role][]string{
 		"start", "open", "remove",
 		"create-project", "rename-project", "change-folder", "move-project", "remove-project",
 		"models", "defaults", "list-folder",
+		// These reach whatever listens on the loopback of this computer. An owner can open a shell anyway,
+		// so no other role may get them without another look at that.
+		"port-on", "port-off", "port-open", "port-window", "port-close",
 		// These also need the owner to allow agents on the device, see Agents.
 		"agent-list", "agent-start", "agent-draft", "agent-submit", "agent-wait", "agent-read", "agent-stop",
 	},

@@ -22,6 +22,19 @@ class Settings {
 		return Events.On('settings', (e) => this.#set(e.data));
 	}
 
+	/** Whether a project gives no notifications on this computer. */
+	muted(projectId: string) {
+		return !!this.current.notifications.muted?.some((m) => m.id === projectId);
+	}
+
+	/** Turns the notifications of a project off or on again. Its name is shown while its computer is away. */
+	mute({ id, name }: { id: string; name: string }, on: boolean) {
+		return this.save((s) => {
+			const others = (s.notifications.muted ?? []).filter((m) => m.id !== id);
+			return { notifications: { ...s.notifications, muted: on ? [...others, { id, name }] : others } };
+		});
+	}
+
 	/** Saves some of the settings. They only change here if the app accepts them. */
 	save(change: (current: Values) => Partial<Values>) {
 		// Every save sends all settings, so it has to wait for the one before it.

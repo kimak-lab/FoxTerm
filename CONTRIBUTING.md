@@ -62,6 +62,7 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 | `internal/settings` | The user's settings: storage, defaults, and checks |
 | `internal/control` | Unix socket between the app, `mcp`, and `hook` |
 | `internal/mcpserver` | MCP tools |
+| `internal/notify` | Which terminals the user sees, and when to tell them about a session that needs them |
 | `internal/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
 | `internal/remote` | Remote access: who may connect (`access`), the connection (`wire`, `api`, `connect`), and both sides of it (`host`, `client`) |
 | `internal/fakecli` | The fake Claude and Codex for the tests |

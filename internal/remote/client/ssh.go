@@ -56,8 +56,23 @@ type SSH struct {
 	Env     []string
 }
 
+// ownConnection is the key of a context for a connection that must not share the TCP connection of
+// ssh with another one, such as a ControlMaster of the user. The connection for ports is one, because
+// typing would wait behind what goes through the ports.
+type ownConnection struct{}
+
 // Open starts "foxterm connect" on a host. It returns the command that worked.
 func (s SSH) Open(ctx context.Context, address, command string) (net.Conn, string, error) {
+	conn, used, err := s.open(ctx, address, command)
+	var e *Error
+	if ctx.Value(ownConnection{}) == true && errors.As(err, &e) && e.Login {
+		// The user may only be able to log in through a master connection that they have opened.
+		return s.open(context.WithValue(ctx, ownConnection{}, false), address, command)
+	}
+	return conn, used, err
+}
+
+func (s SSH) open(ctx context.Context, address, command string) (net.Conn, string, error) {
 	if err := CheckAddress(address); err != nil {
 		return nil, "", &Error{Message: err.Error(), Permanent: true}
 	}
@@ -75,6 +90,8 @@ func (s SSH) Open(ctx context.Context, address, command string) (net.Conn, strin
 }
 
 var errNotFound = errors.New("the command was not found")
+
+var errNoAnswer = &Error{Message: "The other computer did not answer in time."}
 
 // args never has an option that weakens the check of the host key. The user's settings decide on it.
 func args(address, command string) []string {
@@ -98,7 +115,11 @@ func (s SSH) run(ctx context.Context, address, command string) (net.Conn, error)
 			return nil, &Error{Permanent: true, Message: "The ssh program was not found on this computer. Install the OpenSSH client."}
 		}
 	}
-	cmd := exec.Command(program, args(address, command)...)
+	options := args(address, command)
+	if ctx.Value(ownConnection{}) == true {
+		options = slices.Insert(options, 1, "-o", "ControlPath=none")
+	}
+	cmd := exec.Command(program, options...)
 	cmd.Env = s.Env
 	// Something that ssh leaves running in the background can keep its output open.
 	cmd.WaitDelay = time.Second
@@ -157,7 +178,7 @@ func (s SSH) run(ctx context.Context, address, command string) (net.Conn, error)
 	case <-timeout.C:
 		p.stop()
 		out.Close()
-		return nil, &Error{Message: "The other computer did not answer in time."}
+		return nil, errNoAnswer
 	case <-ctx.Done():
 		p.stop()
 		out.Close()

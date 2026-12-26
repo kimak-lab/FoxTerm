@@ -1,13 +1,18 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
+
+// aboutNotifications matches the names and descriptions of tools for desktop notifications.
+var aboutNotifications = regexp.MustCompile(`(?i)notif|(^|[^a-z])(un)?mute`)
 
 // An agent that could turn remote access on, approve a device, or use the terminals of another
 // computer like its user could answer its own permission dialogs. So the code that agents reach must
@@ -22,18 +27,36 @@ func TestAgentsCannotReachRemoteAccess(t *testing.T) {
 		t.Fatalf("unexpected list: %s", out)
 	}
 	for pkg := range strings.Lines(string(out)) {
-		if pkg = strings.TrimSpace(pkg); strings.HasPrefix(pkg, "foxterm/internal/remote") || pkg == "foxterm/internal/settings" {
+		// Nor can an agent send a desktop notification, or take away one that asks the user to look.
+		if pkg = strings.TrimSpace(pkg); strings.HasPrefix(pkg, "foxterm/internal/remote") || pkg == "foxterm/internal/settings" ||
+			pkg == "foxterm/internal/notify" || pkg == "github.com/wailsapp/wails/v3/pkg/services/notifications" {
+			t.Errorf("MCP or the control socket uses %s", pkg)
+		}
+		// Nor read the files of a project for the user: an agent has its own tools for files, with
+		// its own permissions, and this way would skip them and the covering of secret files.
+		if pkg == "foxterm/internal/files" {
 			t.Errorf("MCP or the control socket uses %s", pkg)
 		}
 	}
 }
+
+// aboutPorts matches "port" and "ports" as words, also in names such as add_port, and not "report".
+var aboutPorts = regexp.MustCompile(`(?i)(^|[^a-z])ports?([^a-z]|$)|forward`)
 
 func TestNoOperationForRemoteAccess(t *testing.T) {
 	_, socket, _ := compatApp(t, testHook(t))
 	h := newRemoteHarness(t, &computers{})
 	for _, socket := range []string{socket, h.socket} {
 		for _, op := range []string{"remote", "remote-access", "settings", "save", "set", "add-device", "approve", "approve-device", "enroll", "confirm", "input", "connect",
-			"set-agents", "remote-agents", "remote-confirm", "remote-answer", "remote-input", "remote-key", "remote-add", "remote-approve", "remote-connect", "remote-projects"} {
+			"set-agents", "remote-agents", "remote-confirm", "remote-answer", "remote-input", "remote-key", "remote-add", "remote-approve", "remote-connect", "remote-projects",
+			// Ports of another computer are only for the user, in the app window.
+			"port", "ports", "add-port", "change-port", "remove-port", "open-port", "close-port", "turn-on-port", "turn-off-port", "forward",
+			"remote-port", "remote-ports", "remote-add-port", "remote-change-port", "remote-remove-port", "remote-open-port", "remote-close-port", "remote-forward",
+			// Desktop notifications and the choices about them are only for the user.
+			"notify", "notification", "notifications", "send-notification", "send-test", "test-notification", "withdraw-notification",
+			"save-settings", "set-notifications", "mute", "unmute", "remote-notify", "remote-settings",
+			// The files of a project are only shown to the user.
+			"files", "list-files", "list-folder", "read-file", "open-file", "show-file", "remote-files", "remote-read-file"} {
 			if code, body := post(t, socket, op, []byte(`{"id":"x","remoteAccess":true}`)); code != 404 {
 				t.Errorf("%s: %d %s", op, code, body)
 			}
@@ -47,6 +70,14 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, tool := range tools.Tools {
+			// Also no tool takes a port as an argument.
+			all, err := json.Marshal(tool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if aboutPorts.Match(all) || aboutNotifications.Match(all) {
+				t.Errorf("%s: %s", tool.Name, all)
+			}
 			text := strings.ToLower(tool.Name + " " + tool.Description)
 			if strings.HasPrefix(tool.Name, "remote_") {
 				remote = append(remote, tool.Name)

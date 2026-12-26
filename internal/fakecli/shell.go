@@ -13,7 +13,7 @@ const (
 	// its path is set as the one of the shell. Real shells ignore it.
 	Shell = "TEST_SHELL=1"
 	// Prompt is what the shell shows when it waits for a command. It knows "echo", which leaves out
-	// quotes like real shells, and Flood.
+	// quotes like real shells, "exit", which fails, and Flood.
 	Prompt = "ready>"
 	// Flood prints until Ctrl+C. It writes large parts, because a shell that writes every line alone can
 	// be very slow on Windows. What is typed right after Ctrl+C is kept. PowerShell seems to throw that
@@ -30,6 +30,8 @@ func fakeShell() {
 		switch command, text, _ := strings.Cut(in.Text(), " "); command {
 		case "echo":
 			fmt.Println(strings.ReplaceAll(text, "''", ""))
+		case "exit":
+			os.Exit(3)
 		case strings.TrimSpace(Flood):
 			flood(interrupted)
 		}

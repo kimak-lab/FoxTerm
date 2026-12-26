@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -53,12 +54,21 @@ func main() {
 		err = runHook(os.Getenv(session.HookSocketEnv), os.Getenv(session.HookIDEnv))
 	case len(args) == 3 && args[0] == "hook":
 		err = runHook(args[1], args[2])
+	case toastStart(runtime.GOOS, args):
+		err = runApp()
 	default:
 		err = errors.New("usage: foxterm [mcp]")
 	}
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// toastStart reports whether Windows started the app because the user clicked a notification after the
+// app had quit: COM adds -Embedding to the command that Wails registers, "<exe>" %1. The arguments come
+// from outside the app, so they are never read further: they only mean to open it.
+func toastStart(goos string, args []string) bool {
+	return goos == "windows" && len(args) > 0 && args[len(args)-1] == "-Embedding"
 }
 
 func runHook(socket, id string) error {

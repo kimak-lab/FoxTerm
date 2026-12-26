@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BellIcon from '@lucide/svelte/icons/bell';
 	import BotIcon from '@lucide/svelte/icons/bot';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
@@ -21,6 +22,7 @@
 	import { fontFamily } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import KindIcon from './kind-icon.svelte';
+	import NotificationSettings from './notification-settings.svelte';
 	import Picker from './picker.svelte';
 	import RemoteSettings from './remote-settings.svelte';
 	import SettingsInput from './settings-input.svelte';
@@ -30,6 +32,7 @@
 	const groups = [
 		{ value: 'general', label: 'General', icon: SettingsIcon },
 		{ value: 'terminal', label: 'Terminal', icon: TerminalIcon },
+		{ value: 'notifications', label: 'Notifications', icon: BellIcon },
 		{ value: 'clis', label: 'AI CLIs', icon: BotIcon },
 		{ value: 'mcp', label: 'MCP', icon: PlugIcon },
 		{ value: 'remote', label: 'Remote access', icon: LaptopIcon }
@@ -178,6 +181,8 @@
 					{/await}
 				</Field.Set>
 			</Tabs.Content>
+
+			<Tabs.Content value="notifications" class="grid gap-6"><NotificationSettings /></Tabs.Content>
 
 			<Tabs.Content value="terminal" class="grid gap-10">
 				<Field.Set>

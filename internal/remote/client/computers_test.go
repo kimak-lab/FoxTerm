@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"foxterm/internal/control"
@@ -155,6 +156,92 @@ func TestTwoApps(t *testing.T) {
 		t.Error("still in the file")
 	}
 	eventually(t, "disconnected", func() bool { return len(far.server.State().Connections) == 0 })
+}
+
+// The app keeps what it remembers of the projects of another computer in step with this.
+func TestProjectsAreTold(t *testing.T) {
+	folder, store := filepath.Join(t.TempDir(), "remote"), filepath.Join(t.TempDir(), "projects.json")
+	far := startApp(t, folder, store)
+	p, err := far.manager.CreateProject("shop", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var told []string
+	open := far.open
+	computers := NewComputers(ComputersConfig{
+		Folder: filepath.Join(t.TempDir(), "remote"),
+		Open: func(ctx context.Context, address, command string) (net.Conn, string, error) {
+			mu.Lock()
+			connect := open
+			mu.Unlock()
+			return connect(ctx, address, command)
+		},
+		OnChange: func() {},
+		OnProjects: func(computer string, projects []session.Project) {
+			list := computer + " has"
+			for _, p := range projects {
+				list += " " + p.ID + " " + p.Name
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			told = append(told, list)
+		},
+	})
+	t.Cleanup(computers.Close)
+	far.approve()
+	computer, err := computers.Add(t.Context(), "Desktop", "me@desktop", "", func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := func(want string) func() bool {
+		return func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(told) > 0 && told[len(told)-1] == computer+" has"+want
+		}
+	}
+	eventually(t, "the project", last(" "+p.ID+" shop"))
+
+	// The app there starts again. Nothing is told that could pass for a removed project.
+	far.stop()
+	eventually(t, "offline", func() bool { return computers.List()[0].Status != Online })
+	next := startApp(t, folder, store)
+	mu.Lock()
+	open, told = next.open, nil
+	mu.Unlock()
+	one, err := computers.Get(computer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one.Retry()
+	eventually(t, "the project again", last(" "+p.ID+" shop"))
+	mu.Lock()
+	for _, list := range told {
+		if list != computer+" has "+p.ID+" shop" {
+			t.Errorf("told %q after a restart", list)
+		}
+	}
+	mu.Unlock()
+
+	if _, err := next.manager.RenameProject(p.ID, "store"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the new name", last(" "+p.ID+" store"))
+	if err := next.manager.RemoveProject(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "no project", last(""))
+
+	mu.Lock()
+	told = nil
+	mu.Unlock()
+	if err := computers.Remove(computer); err != nil {
+		t.Fatal(err)
+	}
+	if !last("")() {
+		t.Errorf("told %q when the computer was removed", told)
+	}
 }
 
 // The size of a terminal belongs to whoever types.

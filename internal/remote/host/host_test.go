@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -138,6 +139,10 @@ type device struct {
 	events  []api.Message
 	output  map[uint32]string
 	ended   chan struct{}
+	// mux is set once the connection is one for ports.
+	mux atomic.Pointer[wire.Mux]
+	// gate is locked by a test to stop the device from reading.
+	gate sync.Mutex
 	// began is when the device connected, and first when there was text in the output.
 	began, first time.Time
 }
@@ -164,10 +169,27 @@ func (a *app) connect(key ed25519.PrivateKey) *device {
 func (d *device) read() {
 	defer close(d.ended)
 	r := wire.NewReader(d.tls, wire.MaxToClient)
+	r.AllowStreams() // so that a test fails if a connection without ports gets such a frame
+	defer func() {
+		if mux := d.mux.Load(); mux != nil {
+			mux.Close()
+		}
+	}()
 	for {
+		d.gate.Lock()
+		d.gate.Unlock() //nolint:staticcheck // it only waits
 		kind, body, err := r.Next()
 		if err != nil {
 			return
+		}
+		if kind == wire.Stream {
+			mux := d.mux.Load()
+			if mux == nil {
+				d.t.Error("a stream frame on a connection without ports")
+			} else if err := mux.Data(body); err != nil {
+				d.t.Error(err)
+			}
+			continue
 		}
 		d.mu.Lock()
 		if kind == wire.Output {
@@ -186,23 +208,34 @@ func (d *device) read() {
 		}
 		if m.ID != 0 {
 			d.answers[m.ID] <- m
-		} else {
+		} else if !d.streamEvent(m) {
 			d.events = append(d.events, m)
 		}
 		d.mu.Unlock()
 	}
 }
 
-func (d *device) callAt(at time.Time, op string, args, result any) *api.Error {
-	d.t.Helper()
+// send sends a request without waiting for the answer.
+func (d *device) send(at time.Time, op string, args any) (<-chan api.Message, error) {
 	d.mu.Lock()
 	d.id++
 	id, answer := d.id, make(chan api.Message, 1)
 	d.answers[id] = answer
 	d.mu.Unlock()
-	if err := d.w.JSON(api.Request{ID: id, Op: op, At: at.UnixMilli(), Args: marshal(args)}); err != nil {
+	return answer, d.w.JSON(api.Request{ID: id, Op: op, At: at.UnixMilli(), Args: marshal(args)})
+}
+
+func (d *device) callAt(at time.Time, op string, args, result any) *api.Error {
+	d.t.Helper()
+	answer, err := d.send(at, op, args)
+	if err != nil {
 		return &api.Error{Code: "write", Message: err.Error()}
 	}
+	return d.await(op, answer, result)
+}
+
+func (d *device) await(op string, answer <-chan api.Message, result any) *api.Error {
+	d.t.Helper()
 	select {
 	case m := <-answer:
 		if m.Error == nil && result != nil {
@@ -343,7 +376,10 @@ func (a *app) log() (out []string) {
 // everything has a request for every operation, with arguments that would work.
 func (a *app) everything(project session.Project, terminal string) map[string]any {
 	agent := api.AgentArgs{Project: project.Name, Terminal: "a"}
+	port := api.PortArgs{ProjectID: project.ID, Port: 5173}
 	return map[string]any{
+		"port-on": port, "port-off": port, "port-open": api.PortOpenArgs{Stream: 1, PortArgs: port},
+		"port-window": api.PortWindowArgs{Stream: 1, Bytes: 1}, "port-close": api.PortStreamArgs{Stream: 1},
 		"projects": struct{}{}, "watch": api.WatchArgs{Watch: 1, Terminal: terminal}, "unwatch": api.OfWatch{Watch: 1},
 		"input": api.InputArgs{Watch: 1, Data: "x\r"}, "resize": api.SizeArgs{Watch: 1, Cols: 80, Rows: 30},
 		"take-control": api.OfWatch{Watch: 1}, "confirm": api.ConfirmArgs{Terminal: terminal, OK: true},

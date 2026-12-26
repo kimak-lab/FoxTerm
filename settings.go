@@ -32,6 +32,10 @@ type SettingsService struct {
 	manager *session.Manager
 	// remote turns remote access on or off.
 	remote func(on bool) error
+	// notifying is told whether the user wants notifications at all, when the settings are applied.
+	notifying func(on bool)
+	// changed is told when the app itself has changed the settings, so that the page gets them.
+	changed func()
 
 	// saving keeps two changes from being applied in a different order than they are saved.
 	saving sync.Mutex
@@ -104,6 +108,31 @@ func (s *SettingsService) Save(next settings.Settings) (SettingsState, error) {
 	return s.apply(), nil
 }
 
+// keepMuted keeps the muted projects of one computer, of this one if computer is empty, in step with
+// all projects that it has. Only call it with a list that the computer has given: a project that is
+// not in it is forgotten.
+func (s *SettingsService) keepMuted(computer string, projects []session.Project) {
+	// The usual case, which must not wait for a save.
+	if len(s.get().Notifications.Muted) == 0 {
+		return
+	}
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	next := s.get()
+	muted, changed := followProjects(next.Notifications.Muted, computer, projects)
+	if !changed {
+		return
+	}
+	next.Notifications.Muted = muted
+	if err := next.Save(s.path); err != nil {
+		log.Printf("cannot save the muted projects: %v", err)
+	}
+	s.mu.Lock()
+	s.current = next
+	s.mu.Unlock()
+	s.changed()
+}
+
 // Fonts lists the installed monospace fonts.
 func (s *SettingsService) Fonts(ctx context.Context) ([]string, error) { return settings.Fonts(ctx) }
 
@@ -131,6 +160,7 @@ func (s *SettingsService) PickProgram(current string) (string, error) {
 func (s *SettingsService) apply() SettingsState {
 	state := s.Get()
 	s.manager.Configure(sessionOptions(state))
+	s.notifying(state.Settings.Notifications.Enabled)
 	s.window.SetBackgroundColour(windowColour(state.Dark))
 	return state
 }

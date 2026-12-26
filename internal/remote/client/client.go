@@ -49,6 +49,8 @@ type Config struct {
 	OnChange func()
 	// OnCommand is told which command has worked.
 	OnCommand func(command string)
+	// OnProjects is told all projects of the host, with its IDs, each time the host sends them.
+	OnProjects func(projects []session.Project)
 }
 
 // Status is the state of the connection.
@@ -76,6 +78,11 @@ type State struct {
 	// Login means that ssh needs the user, in a terminal.
 	Login    bool              `json:"login"`
 	Projects []session.Project `json:"projects"`
+	// Fresh means that the host has sent Projects over the current connection. Otherwise they are from an
+	// earlier one, also for a moment while Status is Online.
+	Fresh bool `json:"-"`
+	// Ports are the ports that are on, and those that were turned off for a reason, see Forward.
+	Ports []Forward `json:"ports"`
 }
 
 // Client keeps a connection to one host. Its methods take and return IDs that start with the ID of
@@ -94,11 +101,15 @@ type Client struct {
 	message  string
 	login    bool
 	projects []session.Project // with the IDs of the host
+	fresh    bool              // projects are from the current connection, or from the last one
 	link     *link             // nil while offline
 	watches  []*watch
 	last     uint32 // number of the last watch
 	// started has the terminals that were opened from here. They get the size of this window.
 	started map[string]bool
+	// forward has the ports that are on, see forward.go. It has its own lock, which is taken before
+	// mu if both are.
+	forward *forwarder
 }
 
 // watch is a terminal that the app window shows. It stays the same when the connection is made again.
@@ -119,12 +130,14 @@ func Start(cfg Config) *Client {
 		cfg: cfg, prefix: cfg.Host.ID + ":", cancel: cancel, ended: make(chan struct{}), retry: make(chan struct{}, 1),
 		host: cfg.Host, status: Connecting, started: map[string]bool{},
 	}
+	c.forward = newForwarder(c)
 	go c.run(ctx)
 	return c
 }
 
-// Close ends the connection. The terminals on the host keep running.
+// Close ends the connection, and turns the ports off. The terminals on the host keep running.
 func (c *Client) Close() {
+	c.forward.close()
 	c.cancel()
 	<-c.ended
 }
@@ -153,6 +166,10 @@ func (c *Client) run(ctx context.Context) {
 		}
 		var e *Error
 		permanent := errors.As(err, &e) && e.Permanent
+		if permanent {
+			// The user has to do something first, such as after this computer was removed there.
+			c.forward.offAll(err.Error())
+		}
 		c.set(func() {
 			c.status, c.message, c.login = Waiting, err.Error(), e != nil && e.Login
 			if permanent {
@@ -234,6 +251,9 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	}()
 	stop := context.AfterFunc(ctx, func() { l.close(ctx.Err()) })
 	defer stop()
+	c.mu.Lock()
+	c.fresh = false
+	c.mu.Unlock()
 	read := make(chan struct{})
 	go func() { l.run(); close(read) }()
 	// Nothing of this connection may arrive after the next one has started.
@@ -261,6 +281,7 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	watches := slices.Clone(c.watches)
 	c.mu.Unlock()
 	c.cfg.OnChange()
+	c.forward.signal()
 	for _, w := range watches {
 		go func() {
 			if err := c.begin(ctx, l, w); err != nil && l.running() {
@@ -293,11 +314,13 @@ func (l *link) running() bool {
 
 // State returns the last known projects also while there is no connection.
 func (c *Client) State() State {
+	ports := c.forward.states()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return State{
 		ID: c.host.ID, Name: c.host.Name, Address: c.host.Address, OS: c.os,
-		Status: c.status, Message: c.message, Login: c.login, Projects: c.projectsLocked(),
+		Status: c.status, Message: c.message, Login: c.login, Projects: c.projectsLocked(), Fresh: c.status == Online && c.fresh,
+		Ports: ports,
 	}
 }
 
@@ -341,7 +364,12 @@ func (c *Client) event(name string, data []byte) {
 	case api.Projects:
 		var list []session.Project
 		if json.Unmarshal(data, &list) == nil {
-			c.set(func() { c.projects = distinct(list) })
+			list = distinct(list)
+			if c.cfg.OnProjects != nil {
+				c.cfg.OnProjects(list)
+			}
+			c.set(func() { c.projects, c.fresh = list, true })
+			c.forward.keep(list) // after the projects are set, see forwarder.turnOn
 		}
 	case api.Screen, api.Size:
 		var size api.SizeArgs

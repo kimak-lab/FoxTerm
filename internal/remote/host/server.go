@@ -57,6 +57,11 @@ type Server struct {
 	conns     []*conn
 	enrolment *enrolment
 	closed    bool
+	// ports has the connection for ports of each device, and budgets how often it may turn one on.
+	ports   map[string]*conn
+	budgets map[string]portBudget
+	// turnedOff has the ports that the user of this computer has turned off, see TurnOffPort.
+	turnedOff map[turnedOff]bool
 	// revoked is closed, and replaced, when agents may lose access.
 	revoked chan struct{}
 
@@ -74,7 +79,7 @@ func New(cfg Config) *Server {
 	if cfg.OnChange == nil {
 		cfg.OnChange = func() {}
 	}
-	return &Server{cfg: cfg, revoked: make(chan struct{})}
+	return &Server{cfg: cfg, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]portBudget{}, turnedOff: map[turnedOff]bool{}}
 }
 
 // Listen opens the socket for Serve. The caller has the single-instance lock, so a socket that exists
@@ -215,6 +220,9 @@ func (s *Server) remove(c *conn) {
 	defer s.work.Done()
 	s.mu.Lock()
 	s.conns = slices.DeleteFunc(s.conns, func(o *conn) bool { return o == c })
+	if s.ports[c.device] == c {
+		delete(s.ports, c.device)
+	}
 	s.mu.Unlock()
 	if _, ok := s.cfg.Access.Device(c.device); ok {
 		s.cfg.Access.Log.Add(c.event("disconnect", "ok"))
@@ -301,20 +309,42 @@ type Connection struct {
 
 // State is what the app window shows.
 type State struct {
+	// Connections does not have the connections for ports of a device that is connected already.
 	Connections []Connection `json:"connections"`
+	// Ports are the ports of this computer that are on, see TurnOffPort.
+	Ports []ActivePort `json:"ports"`
 	// Enrolment is set while the owner is adding a device.
 	Enrolment *Enrolment `json:"enrolment"`
 }
 
 func (s *Server) State() State {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := State{Connections: []Connection{}, Enrolment: s.enrolment.state()}
-	for _, c := range s.conns {
-		if _, ok := s.cfg.Access.Device(c.device); ok {
-			out.Connections = append(out.Connections, Connection{DeviceID: c.device, Address: c.address, Since: c.since})
+	out := State{Connections: []Connection{}, Ports: []ActivePort{}, Enrolment: s.enrolment.state()}
+	// Not under s.mu, because asking a connection about its ports takes its lock.
+	conns := slices.Clone(s.conns)
+	s.mu.Unlock()
+	conns = slices.DeleteFunc(conns, func(c *conn) bool {
+		_, ok := s.cfg.Access.Device(c.device)
+		return !ok
+	})
+	forPorts := map[*conn]bool{}
+	connected := map[string]bool{} // devices with a connection for something else
+	for _, c := range conns {
+		if forPorts[c] = c.forPorts(); !forPorts[c] {
+			connected[c.device] = true
 		}
+		out.Ports = c.appendPorts(out.Ports)
 	}
+	for _, c := range conns {
+		if forPorts[c] {
+			if connected[c.device] {
+				continue
+			}
+			connected[c.device] = true
+		}
+		out.Connections = append(out.Connections, Connection{DeviceID: c.device, Address: c.address, Since: c.since})
+	}
+	out.Ports = sortPorts(out.Ports)
 	return out
 }
 

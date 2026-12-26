@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"foxterm/internal/pty"
@@ -156,6 +157,9 @@ type Info struct {
 	Question *SendQuestion `json:"question,omitempty"`
 	// Unsent is why the last text of an agent on another computer was not sent, or "".
 	Unsent Unsent `json:"unsent,omitempty"`
+	// Turn is the last turn of an AI CLI that has ended, or nil before the first one. It is never set by a
+	// computer with an earlier version.
+	Turn *Turn `json:"turn,omitempty"`
 
 	events int
 }
@@ -184,8 +188,9 @@ type session struct {
 	term  *terminal
 	input *queue
 	exit  chan struct{}
-	// hangup is only sent once: a program can save its state when it gets one.
-	hangup sync.Once
+	// hungUp means that FoxTerm has told the program to stop. It is only told once: a program can save its
+	// state when it gets a hangup.
+	hungUp atomic.Bool
 	// sending serializes MCP input, so that two texts do not get mixed up.
 	sending sync.Mutex
 	// resizing keeps the sizes of the emulator and the program the same.
@@ -280,6 +285,10 @@ func (m *Manager) infoLocked(s *session) Info {
 	}
 	if s.term != nil {
 		i.Controller = s.term.controlledBy()
+	}
+	if s.state.turn.Number > 0 {
+		turn := s.state.turn
+		i.Turn = &turn
 	}
 	if i.Status == Idle {
 		switch s.submission {
@@ -674,6 +683,8 @@ func (m *Manager) run(s *session) {
 	}()
 	go func() {
 		failed := s.pty.Wait() != nil
+		// An error after FoxTerm has told the program to stop is not a failure of its turn.
+		hungUp := s.hungUp.Load()
 		// A grandchild process can keep the PTY open, so the remaining output is not awaited forever.
 		select {
 		case <-drained:
@@ -685,6 +696,9 @@ func (m *Manager) run(s *session) {
 		m.update(s, func() {
 			s.dead = true
 			s.discardLocked()
+			if failed && !hungUp && s.spec.Kind.IsAgent() {
+				s.state.programFailed()
+			}
 			if lost {
 				s.state.conversation = ""
 			}
@@ -702,7 +716,9 @@ func (s *session) hangUp() {
 	select {
 	case <-s.exit:
 	default:
-		s.hangup.Do(s.pty.Hangup)
+		if !s.hungUp.Swap(true) {
+			s.pty.Hangup()
+		}
 	}
 }
 
@@ -946,6 +962,7 @@ func (m *Manager) Answer(id, confirmID string, a Answer) error {
 // submittedLocked shows the session as working from just before Enter until the program reacts.
 func (m *Manager) submittedLocked(s *session) {
 	s.submission = submitted
+	s.state.sentByAgent = true // also if the user has confirmed it
 	s.enterLocked("\r")
 	s.changedLocked()
 	events := s.state.events
@@ -1077,6 +1094,11 @@ func (m *Manager) Input(id, data, confirmID string) error {
 		changed = true
 	}
 	if pressed {
+		// The Enter that answers the question of Submit sends the agent's text, and one in a dialog sends no
+		// prompt.
+		if open == "" && !s.inDialogLocked() {
+			s.state.sentByAgent = false
+		}
 		s.enterLocked(seen)
 	}
 	s.typed = typed

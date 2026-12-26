@@ -7,6 +7,8 @@
 		newTerminal: (p: Project) => void;
 		openAll: (p: Project) => void;
 		move: (p: Project, to: Place) => void;
+		/** Turns the notifications of a project off or on again. */
+		mute: (p: Project, on: boolean) => void;
 		rename: (p: Project) => void;
 		changeFolder: (p: Project) => void;
 		openFolder: (p: Project) => void;
@@ -18,6 +20,8 @@
 <script lang="ts">
 	import DownIcon from '@lucide/svelte/icons/arrow-down';
 	import UpIcon from '@lucide/svelte/icons/arrow-up';
+	import BellIcon from '@lucide/svelte/icons/bell';
+	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
@@ -31,6 +35,7 @@
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { step, togglePin } from '#lib/order.ts';
 	import { projects, savedTerminals } from '#lib/projects.svelte.ts';
+	import { settings } from '#lib/settings.svelte.ts';
 
 	interface Props {
 		project: Project;
@@ -42,6 +47,7 @@
 	let { project, actions, trigger }: Props = $props();
 
 	const saved = $derived(savedTerminals(project).length);
+	const muted = $derived(settings.muted(project.id));
 	const siblings = $derived(projects.siblings(project.id));
 	const toggled = $derived(togglePin(siblings, project.id));
 	const up = $derived(step(siblings, project.id, -1));
@@ -75,6 +81,10 @@
 		</ContextMenu.Item>
 		<ContextMenu.Item disabled={!down} onSelect={() => down && actions.move(project, down)}>
 			<DownIcon /> Move down <ContextMenu.Shortcut>Alt+↓</ContextMenu.Shortcut>
+		</ContextMenu.Item>
+		<ContextMenu.Separator />
+		<ContextMenu.Item onSelect={() => actions.mute(project, !muted)}>
+			{#if muted}<BellIcon /> Unmute notifications{:else}<BellOffIcon /> Mute notifications{/if}
 		</ContextMenu.Item>
 		<ContextMenu.Separator />
 		<ContextMenu.Item onSelect={() => actions.rename(project)}><PencilIcon /> Rename…</ContextMenu.Item>

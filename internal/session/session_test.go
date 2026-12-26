@@ -59,6 +59,54 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+// A turn records how it ended, which the status does not show.
+func TestTurnEnd(t *testing.T) {
+	started := Event{Name: "SessionStart", Source: "startup"}
+	prompt := Event{Name: "UserPromptSubmit"}
+	stop := Event{Name: "Stop"}
+	failure := Event{Name: "StopFailure", Error: "rate_limit"}
+	interrupt := Event{Name: "Interrupt"}
+	start := func(source string) Event { return Event{Name: "SessionStart", Source: source} }
+
+	for name, c := range map[string]struct {
+		events []Event
+		number int
+		end    TurnEnd
+	}{
+		"no turn yet":                 {[]Event{started}, 0, ""},
+		"running":                     {[]Event{started, prompt}, 0, ""},
+		"finished":                    {[]Event{started, prompt, stop}, 1, TurnFinished},
+		"failed":                      {[]Event{started, prompt, failure}, 1, TurnFailed},
+		"interrupted":                 {[]Event{started, prompt, interrupt}, 1, TurnInterrupted},
+		"two turns":                   {[]Event{started, prompt, stop, prompt, interrupt}, 2, TurnInterrupted},
+		"the next one is running":     {[]Event{started, prompt, failure, prompt}, 1, TurnFailed},
+		"prompt during the turn":      {[]Event{started, prompt, prompt, stop}, 1, TurnFinished},
+		"a Stop hook continued":       {[]Event{started, prompt, stop, stop}, 1, TurnFinished},
+		"compact mid-turn":            {[]Event{started, prompt, start("compact"), stop}, 1, TurnFinished},
+		"cleared mid-turn":            {[]Event{started, prompt, {Name: "SessionEnd"}, start("clear"), stop}, 0, ""},
+		"subagent permission is open": {[]Event{started, prompt, {Name: "PermissionRequest", Tool: "Bash", Agent: "x"}, stop}, 1, TurnFinished},
+	} {
+		if got := play(c.events...).turn; got.Number != c.number || got.End != c.end {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+
+	s := play(started, prompt)
+	s.running.Started = s.running.Started.Add(-time.Minute)
+	first := s.running.Started
+	s.apply(prompt)
+	s.apply(stop)
+	if !s.turn.Started.Equal(first) || s.turn.Ended.Sub(first) < time.Minute {
+		t.Errorf("a prompt during the turn does not start another: %+v", s.turn)
+	}
+
+	s = play(started, prompt, stop)
+	s.programFailed()
+	if s.turn.Number != 2 || s.turn.End != TurnFailed || !s.turn.Started.IsZero() {
+		t.Errorf("the program failed between turns: %+v", s.turn)
+	}
+}
+
 // Only conversations that already have a prompt can be continued.
 func TestResumableConversation(t *testing.T) {
 	start := func(source, id string) Event { return Event{Name: "SessionStart", Source: source, SessionID: id} }

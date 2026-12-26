@@ -19,12 +19,19 @@ import (
 // host has to have. The client ignores new fields in answers.
 var Protocol = wire.Range{Min: 1, Max: 1}
 
-// FeatureAgents means that the app knows the operations for agents, and the answers to their questions.
-const FeatureAgents = "agents"
+// Features that not every version has, see wire.Hello.
+const (
+	// FeatureAgents means that the app knows the operations for agents, and the answers to their
+	// questions.
+	FeatureAgents = "agents"
+	// FeaturePorts means that the app knows the operations for ports, and the stream frames of package
+	// wire. A client must not send either to a host without it.
+	FeaturePorts = "ports"
+)
 
 // Hello is what this app starts a connection with.
 func Hello(app string) wire.Hello {
-	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents}}
+	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents, FeaturePorts}}
 }
 
 // Caller is the line that "foxterm connect" sends to the app. It says who runs it.
@@ -60,6 +67,23 @@ const (
 	Ping   = "ping"
 	Ack    = "ack"
 	Enroll = "enroll"
+)
+
+// Operations for the ports of the host. A connection that uses them carries the TCP connections as
+// streams, see wire.Mux, and the client numbers the streams.
+//
+// PortOff, PortWindow, and PortClose are also the names of events of the host.
+const (
+	// PortOn has PortOnArgs, and turns a port on for this connection. It is needed before PortOpen.
+	PortOn = "port-on"
+	// PortOff has PortArgs. As an event, it says that the host has turned the port off.
+	PortOff = "port-off"
+	// PortOpen has PortOpenArgs. It is answered once the host is connected to the port.
+	PortOpen = "port-open"
+	// PortWindow has PortWindowArgs, and is not answered. See wire.MuxConfig.
+	PortWindow = "port-window"
+	// PortClose has PortStreamArgs, and is not answered. It breaks a stream off.
+	PortClose = "port-close"
 )
 
 // Request is a message from the client.
@@ -102,6 +126,13 @@ const (
 	// Busy means that too many requests of agents are running, and TooMany that too many sessions are.
 	Busy    Code = "busy"
 	TooMany Code = "too-many-sessions"
+	// NothingListens means that the host cannot connect to a port, because no program listens there.
+	NothingListens Code = "nothing-listens"
+	// PortNotOn means that the port is not on for this connection, or not anymore.
+	PortNotOn Code = "port-not-on"
+	// PortTurnedOff means that the user of the host has turned the port off, so it is not turned on
+	// again until the user of the client asks for it, see PortOnArgs.
+	PortTurnedOff Code = "port-turned-off"
 )
 
 type Error struct {
@@ -169,6 +200,33 @@ type (
 		// without FeatureAgents has no such questions.
 		Shown bool `json:"shown,omitempty"`
 		Empty bool `json:"empty,omitempty"`
+	}
+	// PortArgs says which port is meant, and for which project. There is no name or address: the host
+	// only connects to its own loopback.
+	PortArgs struct {
+		ProjectID string `json:"projectId"`
+		Port      int    `json:"port"`
+	}
+	PortOnArgs struct {
+		PortArgs
+		// Again means that the client turns the port on by itself, such as after a connection was lost,
+		// and not because its user has just asked. The host then refuses with PortTurnedOff if its user
+		// has turned the port off, which the client may not have heard.
+		Again bool `json:"again,omitempty"`
+	}
+	PortOpenArgs struct {
+		// Stream is the number of the new stream, see wire.Mux.Open.
+		Stream uint32 `json:"stream"`
+		PortArgs
+	}
+	// PortWindowArgs says that there is room for more bytes of a stream, or of the connection if
+	// Stream is 0.
+	PortWindowArgs struct {
+		Stream uint32 `json:"stream"`
+		Bytes  int    `json:"bytes"`
+	}
+	PortStreamArgs struct {
+		Stream uint32 `json:"stream"`
 	}
 	OfTerminal struct {
 		Terminal string `json:"terminal"`

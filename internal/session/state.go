@@ -25,6 +25,31 @@ const (
 	Saved Status = "saved"
 )
 
+// TurnEnd is how a turn ended. It is "" if the CLI does not tell, such as for a turn of Codex that the
+// user interrupted.
+type TurnEnd string
+
+const (
+	TurnFinished    TurnEnd = "finished"
+	TurnFailed      TurnEnd = "failed"
+	TurnInterrupted TurnEnd = "interrupted"
+)
+
+// Turn is what an AI CLI did from taking a prompt until it waited for the next one. A program that ends
+// with an error counts as a failed turn too, also if there was no prompt.
+type Turn struct {
+	// Number counts the turns that have ended since the terminal was opened, from 1. A reader of the
+	// status alone can miss a short turn, but sees that this number has changed.
+	Number int `json:"number"`
+	// Started is when the CLI took the first prompt of the turn, and is zero if there was none.
+	Started time.Time `json:"started"`
+	Ended   time.Time `json:"ended"`
+	End     TurnEnd   `json:"end"`
+	// ByAgent means that an agent sent the last prompt, over MCP or from another computer, so it is the
+	// agent that waits for the result.
+	ByAgent bool `json:"byAgent"`
+}
+
 // Event is a summary of one hook call.
 type Event struct {
 	Name      string `json:"name"`
@@ -62,6 +87,10 @@ type state struct {
 	moved      bool
 	// ready means that the CLI has waited for a prompt before.
 	ready bool
+	// turn is the last turn that has ended. running is the one that has not, and is zero between turns.
+	turn, running Turn
+	// sentByAgent means that the last prompt that was sent is from an agent, not from the user.
+	sentByAgent bool
 	// asking and requests are only used for Codex: whether a dialog is open, and the permissions
 	// requested since the last one was closed. requested is when the last of them arrived.
 	asking      bool
@@ -97,6 +126,36 @@ func (s *state) endTurn(phase Status) {
 	s.pending = slices.DeleteFunc(s.pending, func(p pending) bool { return p.agent == "" })
 }
 
+// beginTurn is called when the CLI takes a prompt, also one that joins the running turn.
+func (s *state) beginTurn() {
+	if s.running.Started.IsZero() {
+		s.running.Started = time.Now()
+	}
+	s.running.End, s.running.ByAgent = "", s.sentByAgent
+}
+
+// endRunningTurn records how the running turn ended. Without one, there is nothing to record: another Stop
+// hook can make the CLI continue after its turn has ended, which must not count twice.
+func (s *state) endRunningTurn(end TurnEnd) {
+	if !s.running.Started.IsZero() {
+		s.recordTurn(end)
+	}
+}
+
+// programFailed records that the program ended with an error, during a turn or between turns.
+func (s *state) programFailed() {
+	if s.running.Started.IsZero() {
+		s.running.ByAgent = s.sentByAgent
+	}
+	s.recordTurn(TurnFailed)
+}
+
+func (s *state) recordTurn(end TurnEnd) {
+	t := s.running
+	t.Number, t.Ended, t.End = s.turn.Number+1, time.Now(), end
+	s.turn, s.running = t, Turn{}
+}
+
 func (s *state) apply(e Event) {
 	s.events++
 	if e.SessionID != "" {
@@ -117,10 +176,11 @@ func (s *state) apply(e Event) {
 		// Compaction can happen mid-turn, so it does not change the status.
 		if e.Source != "compact" {
 			s.endTurn(Idle)
-			s.pending = nil
+			s.pending, s.running = nil, Turn{}
 		}
 	case "UserPromptSubmit":
 		s.endTurn(Working)
+		s.beginTurn()
 		s.conversation = s.sessionID
 		s.lastMessage, s.err = "", ""
 	case "PermissionRequest":
@@ -164,12 +224,15 @@ func (s *state) apply(e Event) {
 		}
 	case "Stop":
 		s.endTurn(Idle)
+		s.endRunningTurn(TurnFinished)
 		s.lastMessage = e.Message
 	case "StopFailure":
 		s.endTurn(Idle)
+		s.endRunningTurn(TurnFailed)
 		s.err = strings.Trim(e.Error+": "+e.Message, ": ")
 	case "Interrupt":
 		s.endTurn(Idle)
+		s.endRunningTurn(TurnInterrupted)
 	case "SessionEnd":
 		s.endTurn(Ended)
 		s.pending = nil

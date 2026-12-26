@@ -115,6 +115,37 @@ func (s *RemoteComputersService) Defaults(id string) (api.Defaults, error) {
 	return c.Defaults()
 }
 
+// Ports returns the ports that the user has added to a project of another computer. List says which
+// of them are on. The methods for ports are only for the UI: agents must not reach them.
+func (s *RemoteComputersService) Ports(projectID string) ([]client.Port, error) {
+	return s.computers.Ports(projectID)
+}
+
+// AddPort adds a port to a project of another computer, without turning it on.
+func (s *RemoteComputersService) AddPort(projectID string, port client.Port) error {
+	return s.computers.AddPort(projectID, port)
+}
+
+// ChangePort changes which number a port has on this computer.
+func (s *RemoteComputersService) ChangePort(projectID string, port client.Port) error {
+	return s.computers.ChangePort(projectID, port)
+}
+
+// RemovePort turns a port off and takes it out of the list.
+func (s *RemoteComputersService) RemovePort(projectID string, remote int) error {
+	return s.computers.RemovePort(projectID, remote)
+}
+
+// TurnOnPort opens a port of another computer on this one. It returns before the port is open.
+func (s *RemoteComputersService) TurnOnPort(projectID string, remote int) error {
+	return s.computers.TurnOnPort(projectID, remote)
+}
+
+// TurnOffPort frees the number of a port on this computer.
+func (s *RemoteComputersService) TurnOffPort(projectID string, remote int) error {
+	return s.computers.TurnOffPort(projectID, remote)
+}
+
 // ListFolder returns the folders in a folder on another computer, because its own folder picker would
 // open on the screen there. Without a path, it starts at the home folder.
 func (s *RemoteComputersService) ListFolder(id, path, child string) (api.Folder, error) {

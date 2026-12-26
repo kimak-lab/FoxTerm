@@ -161,6 +161,10 @@ func fakeClaude() {
 	waiting := false
 	for in.Scan() {
 		line := in.Text()
+		if line == "/exit" { // a local command, so no prompt is taken
+			fire("SessionEnd", nil)
+			os.Exit(0)
+		}
 		if waiting {
 			waiting = false
 			fire("PostToolUse", permission)
@@ -175,6 +179,10 @@ func fakeClaude() {
 			fmt.Println("Allow rm x?")
 		case "exit":
 			os.Exit(3)
+		case "fail":
+			fire("StopFailure", map[string]any{"error": "rate_limit"})
+		case "interrupt":
+			fire("Interrupt", nil)
 		case "in session?":
 			exe, _ := os.Executable()
 			socket := settings.Hooks["Stop"][0].Hooks[0].Args[1]
@@ -232,6 +240,12 @@ func fakeCodex() {
 	asking := false
 	for in.Scan() {
 		line := in.Text()
+		switch line {
+		case "/exit": // a local command, so no prompt is taken
+			os.Exit(0)
+		case "exit":
+			os.Exit(3)
+		}
 		if asking {
 			asking = false
 			title("⠋ Working")
@@ -246,6 +260,10 @@ func fakeCodex() {
 			fire("PermissionRequest", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "rm x", "description": "why"}})
 			title("[ ! ] Action Required")
 			fmt.Println("Allow rm x?")
+			continue
+		}
+		if line == "interrupt" { // Codex runs no Stop hook for such a turn
+			title("Ready")
 			continue
 		}
 		time.Sleep(300 * time.Millisecond)

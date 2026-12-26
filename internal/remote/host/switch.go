@@ -160,7 +160,7 @@ type DeviceInfo struct {
 // State also has the devices while remote access is off, so that one can be removed before it is
 // turned on again.
 func (w *Switch) State() (SwitchState, error) {
-	out := SwitchState{Devices: []DeviceInfo{}, State: State{Connections: []Connection{}}}
+	out := SwitchState{Devices: []DeviceInfo{}, State: State{Connections: []Connection{}, Ports: []ActivePort{}}}
 	store, err := w.open(false)
 	if err != nil {
 		return out, err
@@ -246,6 +246,16 @@ func (w *Switch) SetAgents(id string, a access.Agents, closeSessions bool) error
 		return err
 	}
 	return s.SetAgents(id, a, closeSessions)
+}
+
+// TurnOffPort turns off a port that a device uses, see Server.TurnOffPort.
+func (w *Switch) TurnOffPort(deviceID, projectID string, port int) error {
+	s, err := w.running()
+	if err != nil {
+		return err
+	}
+	s.TurnOffPort(deviceID, projectID, port)
+	return nil
 }
 
 // Answered writes to the log what the user answered an agent. It does nothing on nil, like Changed.

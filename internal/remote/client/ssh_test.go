@@ -180,3 +180,25 @@ func TestSSHFindsTheCommand(t *testing.T) {
 		t.Error(last)
 	}
 }
+
+// The connection for ports does not share the TCP connection of ssh with the one for terminals. If
+// logging in fails like that, it does.
+func TestSSHForPorts(t *testing.T) {
+	a := newApp(t)
+	s, calls := testSSH(t, "TEST_REMOTE="+a.socket, "TEST_APP="+a.socket, "TEST_SSH_COMMAND=foxterm connect")
+	ctx := context.WithValue(t.Context(), ownConnection{}, true)
+	conn, _, err := s.Open(ctx, "desktop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	if got := calls(); len(got) != 1 || !slices.Equal(got[0][:3], []string{"-T", "-o", "ControlPath=none"}) || !slices.Contains(got[0], "ClearAllForwardings=yes") {
+		t.Errorf("%q", got)
+	}
+	if _, _, err := s.Open(ctx, "denied", ""); err == nil {
+		t.Fatal("logged in")
+	}
+	if got := calls(); len(got) != 3 || !slices.Contains(got[1], "ControlPath=none") || slices.Contains(got[2], "ControlPath=none") {
+		t.Errorf("%q", got)
+	}
+}

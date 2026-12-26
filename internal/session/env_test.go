@@ -15,12 +15,19 @@ import (
 // would not run on Windows.
 const pathFile = "FOXTERM_TEST_PATH_FILE"
 
+// ActAsProgram is fakecli.Run. The tests of package session_test set it, because this package cannot
+// import fakecli, which imports it.
+var ActAsProgram = func() bool { return false }
+
 func TestMain(m *testing.M) {
 	if name := os.Getenv(pathFile); name != "" {
 		tmp := name + ".tmp"
 		if err := errors.Join(os.WriteFile(tmp, []byte(os.Getenv("PATH")), 0o600), os.Rename(tmp, name)); err != nil {
 			panic(err)
 		}
+		return
+	}
+	if ActAsProgram() {
 		return
 	}
 	os.Exit(m.Run())

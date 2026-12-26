@@ -106,10 +106,18 @@ func (s *state) show(next Status) {
 			s.phase = Starting
 		}
 		return
+	case Working:
+		// The hook of the prompt can be first, and is missing until the user approves the hooks.
+		if s.running.Started.IsZero() {
+			s.beginTurn()
+		}
 	case Idle:
 		if s.phase == Working && s.conversation == "" {
 			s.err = errNoCodexHooks
 		}
+		// Codex runs its Stop hook only for a turn that it completes. Without it, the turn may have failed or
+		// been interrupted.
+		s.endRunningTurn(s.running.End)
 	}
 	// A dialog was closed, or the turn is over. Otherwise this is the start of a turn, and the hook of its
 	// first request can arrive before the title does.
@@ -137,11 +145,13 @@ func (s *state) applyCodex(e Event) {
 	}
 	switch e.Name {
 	case "UserPromptSubmit":
+		s.beginTurn()
 		s.phase, s.requests = Working, nil
 		s.sessionID, s.conversation = e.SessionID, e.SessionID
 		s.lastMessage, s.err = "", ""
 	case "Stop":
 		// The title ends the turn, because another Stop hook can make Codex continue.
+		s.running.End = TurnFinished
 		s.lastMessage = e.Message
 	}
 }

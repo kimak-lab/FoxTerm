@@ -155,6 +155,14 @@ var ops = map[string]op{
 	"defaults":    {late: true, run: with(func(c *conn, _ struct{}) (any, error) { return c.server.cfg.Defaults(), nil })},
 	"list-folder": {late: true, run: with(func(_ *conn, a api.FolderArgs) (any, error) { return listFolder(a) })},
 
+	// In order, because streams are numbered in the order in which they are opened. None of them waits:
+	// port-open connects and answers by itself.
+	api.PortOn:     {ordered: true, run: with((*conn).portOn)},
+	api.PortOff:    {ordered: true, late: true, run: with((*conn).portOff)},
+	api.PortOpen:   {ordered: true, run: (*conn).portOpen},
+	api.PortWindow: {ordered: true, late: true, run: with((*conn).portWindow)},
+	api.PortClose:  {ordered: true, late: true, run: with((*conn).portClose)},
+
 	"agent-list":   {agent: true, late: true, run: byAgent((*conn).agentList)},
 	"agent-start":  {agent: true, run: byAgent((*conn).agentStart)},
 	"agent-draft":  {agent: true, run: byAgent((*conn).agentDraft)},
@@ -165,6 +173,9 @@ var ops = map[string]op{
 }
 
 var errNotWatched = errors.New("The terminal is no longer shown here.")
+
+// errAnswerLater is returned by an operation that answers by itself.
+var errAnswerLater = errors.New("answered later")
 
 func (c *conn) watched(number uint32) *watch {
 	c.mu.Lock()

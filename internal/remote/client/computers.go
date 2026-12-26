@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"os"
 	"slices"
 	"strings"
@@ -22,6 +24,7 @@ type Computers struct {
 
 	mu      sync.Mutex
 	hosts   *Hosts // nil if there was no list that could be read yet
+	ports   *Ports // nil until it is needed
 	clients map[string]*Client
 }
 
@@ -35,6 +38,9 @@ type ComputersConfig struct {
 	OnOutput func(session.Output)
 	// OnChange is called when List has changed.
 	OnChange func()
+	// OnProjects, if set, is told all projects of a computer, with its IDs, each time it sends them, and
+	// none once it is removed.
+	OnProjects func(computer string, projects []session.Project)
 }
 
 func NewComputers(cfg ComputersConfig) *Computers {
@@ -85,6 +91,133 @@ func (c *Computers) open() (*Hosts, error) {
 	return c.hosts, nil
 }
 
+func (c *Computers) openPorts() (*Ports, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ports == nil {
+		ports, err := OpenPorts(c.cfg.Folder)
+		if err != nil {
+			return nil, err
+		}
+		c.ports = ports
+	}
+	return c.ports, nil
+}
+
+// keepPorts forgets the ports of projects that are gone, also if they were removed on the host.
+func (c *Computers) keepPorts(computer string, projects []session.Project) {
+	ids := make([]string, len(projects))
+	for i, p := range projects {
+		ids[i] = p.ID
+	}
+	ports, err := c.openPorts()
+	if err == nil {
+		err = ports.keepProjects(computer, ids)
+	}
+	if err != nil {
+		log.Printf("cannot remove the ports of projects that are gone: %v", err)
+	}
+}
+
+// Ports returns the ports that the user has added to a project of another computer.
+func (c *Computers) Ports(projectID string) ([]Port, error) {
+	ports, err := c.openPorts()
+	if err != nil {
+		return nil, err
+	}
+	computer, project, _ := strings.Cut(projectID, ":")
+	return ports.List(computer, project), nil
+}
+
+// AddPort adds a port to a project of another computer. It does not turn the port on.
+func (c *Computers) AddPort(projectID string, port Port) error {
+	return c.changePorts(projectID, func(ports *Ports, computer, project string) error {
+		one, err := c.Get(computer)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(one.Projects(), func(p session.Project) bool { return p.ID == projectID }) {
+			return errors.New("This project is no longer there.")
+		}
+		return ports.Add(computer, project, port)
+	})
+}
+
+// ChangePort changes the port of a project that has the same number on the other computer. If it is
+// on with another number here than the chosen one, it is turned off.
+func (c *Computers) ChangePort(projectID string, port Port) error {
+	return c.changePorts(projectID, func(ports *Ports, computer, project string) error {
+		if err := ports.Change(computer, project, port); err != nil {
+			return err
+		}
+		if one, err := c.Get(computer); err == nil {
+			one.forward.change(project, port)
+		}
+		return nil
+	})
+}
+
+// RemovePort removes the port with this number on the other computer from a project, and turns it off.
+func (c *Computers) RemovePort(projectID string, remote int) error {
+	return c.changePorts(projectID, func(ports *Ports, computer, project string) error {
+		if err := ports.Remove(computer, project, remote); err != nil {
+			return err
+		}
+		if one, err := c.Get(computer); err == nil {
+			one.forward.turnOff(project, remote)
+		}
+		return nil
+	})
+}
+
+// TurnOnPort turns on a port that is in the list of a project. It does not wait until the port is open
+// here: State.Ports says how that goes. Only the app window may call this.
+func (c *Computers) TurnOnPort(projectID string, remote int) error {
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	ports, err := c.openPorts()
+	if err != nil {
+		return err
+	}
+	computer, project, _ := strings.Cut(projectID, ":")
+	one, err := c.Get(computer)
+	if err != nil {
+		return err
+	}
+	list := ports.List(computer, project)
+	i := slices.IndexFunc(list, func(p Port) bool { return p.Remote == remote })
+	if i < 0 {
+		return fmt.Errorf("Port %d is not in the list of this project.", remote)
+	}
+	return one.forward.turnOn(project, list[i])
+}
+
+// TurnOffPort turns a port off, and frees its number here.
+func (c *Computers) TurnOffPort(projectID string, remote int) error {
+	computer, project, _ := strings.Cut(projectID, ":")
+	one, err := c.Get(computer)
+	if err != nil {
+		return err
+	}
+	one.forward.turnOff(project, remote)
+	return nil
+}
+
+func (c *Computers) changePorts(projectID string, change func(ports *Ports, computer, project string) error) error {
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	ports, err := c.openPorts()
+	if err != nil {
+		return err
+	}
+	computer, project, _ := strings.Cut(projectID, ":")
+	if err := change(ports, computer, project); err != nil {
+		return err
+	}
+	c.cfg.OnChange()
+	return nil
+}
+
 func (c *Computers) start(hosts *Hosts, h Host) error {
 	key, err := access.DeviceKey(c.cfg.Folder)
 	if err != nil {
@@ -93,11 +226,21 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 	one := Start(Config{
 		Host: h, Key: key, App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
 		OnCommand: func(command string) { _ = hosts.SetCommand(h.ID, command) },
+		OnProjects: func(projects []session.Project) {
+			c.keepPorts(h.ID, projects)
+			c.onProjects(h.ID, projects)
+		},
 	})
 	c.mu.Lock()
 	c.clients[h.ID] = one
 	c.mu.Unlock()
 	return nil
+}
+
+func (c *Computers) onProjects(computer string, projects []session.Project) {
+	if c.cfg.OnProjects != nil {
+		c.cfg.OnProjects(computer, projects)
+	}
 }
 
 func (c *Computers) stop(id string) {
@@ -185,7 +328,7 @@ func (c *Computers) Add(ctx context.Context, name, address, command string, onCo
 	return h.ID, nil
 }
 
-// Remove disconnects from a computer and forgets it. Its terminals keep running there.
+// Remove disconnects from a computer and forgets it, with its ports. Its terminals keep running there.
 func (c *Computers) Remove(id string) error {
 	c.changing.Lock()
 	defer c.changing.Unlock()
@@ -197,6 +340,11 @@ func (c *Computers) Remove(id string) error {
 		return err
 	}
 	c.stop(id)
+	c.onProjects(id, nil)
 	c.cfg.OnChange()
-	return nil
+	ports, err := c.openPorts()
+	if err != nil {
+		return err
+	}
+	return ports.removeComputer(id)
 }

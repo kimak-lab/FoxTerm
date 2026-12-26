@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,9 +52,56 @@ type Settings struct {
 	ConfirmSend bool `json:"confirmSend"`
 	// CheckUpdates lets the app look for updates by itself.
 	CheckUpdates bool `json:"checkUpdates"`
+	// Notifications are what the user is told about on the desktop.
+	Notifications Notifications `json:"notifications"`
 	// RemoteAccess lets other computers of the user connect to this one. Each of them also needs an
 	// approval in the app window.
 	RemoteAccess bool `json:"remoteAccess"`
+}
+
+// Notifications are the choices about desktop notifications.
+type Notifications struct {
+	// Enabled turns all of them on or off. The choices below keep their value meanwhile.
+	Enabled bool `json:"enabled"`
+	// One for each kind of thing that a session can tell.
+	Permission bool `json:"permission"`
+	Question   bool `json:"question"`
+	Send       bool `json:"send"`
+	Finished   bool `json:"finished"`
+	Failed     bool `json:"failed"`
+	// Details adds the command that needs permission, or the start of the answer, which others may then
+	// read on the screen too. Sound plays one with each notification. Both are off unless the user turns
+	// them on.
+	Details bool `json:"details"`
+	Sound   bool `json:"sound"`
+	// Muted are the projects that give no notifications on this computer.
+	Muted []MutedProject `json:"muted"`
+	// Computers says which sessions of another computer give notifications on this one, by the ID of
+	// that computer. Without an entry, all of them do.
+	Computers map[string]OtherSessions `json:"computers"`
+}
+
+// OtherSessions is a choice of sessions on another computer.
+type OtherSessions string
+
+const (
+	AllSessions OtherSessions = "all"
+	// AgentSessions are the ones that an agent has opened from another computer.
+	AgentSessions OtherSessions = "agents"
+	NoSessions    OtherSessions = "off"
+)
+
+func (o OtherSessions) valid() bool {
+	return o == AllSessions || o == AgentSessions || o == NoSessions
+}
+
+// MutedProject is a project that the user has muted.
+type MutedProject struct {
+	// ID is the one that the window uses: for a project of another computer, it starts with the ID of
+	// that computer.
+	ID string `json:"id"`
+	// Name is the last known one, to show while the computer of the project is not connected.
+	Name string `json:"name"`
 }
 
 // Agent is what a new terminal or MCP session of an AI CLI starts with.
@@ -74,6 +122,7 @@ func Default() Settings {
 	return Settings{
 		Theme: Dark, FontSize: 13, Scrollback: 10_000,
 		Kind: session.Claude, Claude: agent, Codex: agent, ConfirmSend: true, CheckUpdates: true,
+		Notifications: Notifications{Enabled: true, Permission: true, Question: true, Send: true, Finished: true, Failed: true},
 	}
 }
 
@@ -198,5 +247,18 @@ var rules = []struct {
 			return session.CheckAgent(session.Codex, s.Codex.Model, s.Codex.PermissionMode)
 		},
 		func(s *Settings, d Settings) { s.Codex = d.Codex },
+	},
+	{
+		func(s Settings) error {
+			for _, o := range s.Notifications.Computers {
+				if !o.valid() {
+					return fmt.Errorf("Unknown choice of sessions: %s", o)
+				}
+			}
+			return nil
+		},
+		func(s *Settings, _ Settings) {
+			maps.DeleteFunc(s.Notifications.Computers, func(_ string, o OtherSessions) bool { return !o.valid() })
+		},
 	},
 }

@@ -111,7 +111,7 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 - Removing a project closes its terminals without touching its folder.
 - Closing the window while terminals are still running, or while remote access is on, only hides it. Run the app again or use the tray icon to bring it back.
 - "Stop all terminals and quit" in the tray menu stops all processes.
-- In a terminal: `Ctrl+Shift+C` copies and `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex.
+- In a terminal: `Ctrl+Shift+C` copies and `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex. `Ctrl+Enter` in Claude Code sends the messages you have queued right away, which needs version 2.1.275 or newer.
 
 ### Settings
 
@@ -119,6 +119,7 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
 
 - **General**: a dark or light theme, or the one of your desktop. Also the version, a check for updates, and whether the app checks by itself.
 - **Terminal**: the font, chosen from the monospace fonts installed on the computer (on Linux, this needs `fc-list`), its size, and the number of scrollback lines. Also the type that the New terminal dialog starts with, and the path of the shell.
+- **Notifications**: desktop notifications when a Claude Code or Codex session, on this computer or on another one that you use from it, needs permission, asks a question, wants to send, has finished, or has failed, while you are not looking at it. You can turn off each kind or all of them, choose which sessions of each other computer count, mute a project from its menu in the sidebar, and add the command or answer, or a sound. A click shows the terminal and answers nothing. If your own hooks notify you too, [the guide](docs/notifications.md#two-notifications-for-one-thing) shows how to get only one notification.
 - **AI CLIs**: for Claude Code and Codex, the model and permission mode that the New terminal dialog starts with, and the path of the program. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP use them too, unless the agent names its own model or permission mode. This includes `auto` and `default`.
 
   The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
@@ -194,6 +195,8 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - Nothing that an agent types is submitted until you choose **Send** above the terminal, or press Enter in it yourself. If you choose **Don't send**, the text stays typed. You can turn this off in the settings. Agents then cannot open the list of slash commands by typing only `/`, because nobody would check which command they choose. The `key` tool can press Enter only in a multiple-choice question of Claude Code.
 - Claude Code tells only through its terminal title that a permission was granted. If the title is turned off, or a new version changes it, the status stays `permission` until the tool finishes running. Tested with Claude Code 2.1.358.
 - Codex questions are shown as `permission` too, so only the user can answer them.
+- For Codex, the notification that a turn has finished needs its `Stop` hook, so approve the hooks with `/hooks`. The terminal title does not tell a finished turn from one that you interrupted, so an interrupted turn may be reported as finished too.
+- Desktop notifications about another computer only come while it is connected, and with an earlier version of FoxTerm there, not for turns that have finished or failed. Windows cannot take one away, so old ones stay in its notification center. So far, only automatic tests on Linux have checked notifications: nobody has tried them on a real desktop, and nothing has been tested on Windows. [More in the guide](docs/notifications.md).
 - The Codex status depends on the format of its terminal title. If a new version changes it, sessions stay `starting` and MCP input is rejected. Tested with Codex 0.180.0.
 - The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be requested with `start`, and neither can `default`. A `start` without `permission_mode` does use them if you chose one in the settings. An agent can also switch a session to it with `Shift+Tab`, without asking you. An `auto` session can be used and resumed over MCP.
 - A mode chosen with `Shift+Tab` is not saved: a session that is reopened starts in the mode it was created with. A Claude Code session created with `default` is different, because Claude Code then restores its mode itself.

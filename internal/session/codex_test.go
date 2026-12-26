@@ -81,6 +81,45 @@ func TestCodexStatus(t *testing.T) {
 	}
 }
 
+// Codex has no hook for a turn that fails, and its Stop hook is the only sign that one was completed.
+func TestCodexTurnEnd(t *testing.T) {
+	submit := Event{Name: "UserPromptSubmit", SessionID: "a"}
+	stop := Event{Name: "Stop", SessionID: "a"}
+	sub := Event{Name: "Stop", SessionID: "a", Agent: "x"}
+	const ready, working, asking = "Ready", "⠋ Working", "[ ! ] Action Required"
+
+	for name, c := range map[string]struct {
+		steps  []any
+		number int
+		end    TurnEnd
+	}{
+		"started":                   {[]any{ready, "⠋ Starting", ready}, 0, ""},
+		"running":                   {[]any{ready, submit, working, stop}, 0, ""},
+		"finished":                  {[]any{ready, submit, working, stop, ready}, 1, TurnFinished},
+		"hook before title":         {[]any{ready, submit, stop, working, ready}, 1, TurnFinished},
+		"title before hook":         {[]any{ready, working, submit, stop, ready}, 1, TurnFinished},
+		"interrupted":               {[]any{ready, submit, working, ready}, 1, ""},
+		"interrupted in a dialog":   {[]any{ready, submit, working, asking, ready}, 1, ""},
+		"next one is interrupted":   {[]any{ready, submit, working, stop, ready, submit, working, ready}, 2, ""},
+		"queued one is interrupted": {[]any{ready, submit, working, stop, submit, ready}, 1, ""},
+		"subagent":                  {[]any{ready, submit, working, sub, ready}, 1, ""},
+		"no hooks":                  {[]any{ready, working, ready}, 1, ""},
+	} {
+		s := newState(spec{Kind: Codex})
+		for _, step := range c.steps {
+			switch step := step.(type) {
+			case Event:
+				s.applyCodex(step)
+			case string:
+				s.show(codexTitle(step))
+			}
+		}
+		if got := s.turn; got.Number != c.number || got.End != c.end || c.number > 0 && got.Started.IsZero() {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+}
+
 func TestCodexCommand(t *testing.T) {
 	cfg := Config{Options: Options{Codex: "codex"}, Hook: []string{"/it's here/app", "hook"}, Socket: "/s"}
 	args := func(id string, s spec) []string {

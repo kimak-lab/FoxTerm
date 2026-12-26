@@ -35,6 +35,9 @@ type link struct {
 	output func(watch uint32, data []byte)
 	// features are the ones of the app on the host, see api.Hello.
 	features []string
+	// mux has the streams of a connection for ports, and is nil for one for terminals. It is set
+	// before run.
+	mux *wire.Mux
 
 	mu      sync.Mutex
 	id      uint64
@@ -57,12 +60,22 @@ func newLink(conn *wire.Conn, event func(string, []byte), output func(uint32, []
 // run reads messages until the connection ends.
 func (l *link) run() {
 	r := wire.NewReader(l.conn, wire.MaxToClient)
+	if l.mux != nil {
+		r.AllowStreams()
+	}
 	unacked := 0
 	for {
 		kind, body, err := r.Next()
 		if err != nil {
 			l.close(errLost)
 			return
+		}
+		if kind == wire.Stream {
+			if l.mux.Data(body) != nil {
+				l.close(errLost)
+				return
+			}
+			continue
 		}
 		if kind == wire.Output {
 			watch, data, err := wire.ParseOutput(body)
@@ -109,6 +122,9 @@ func (l *link) close(err error) {
 		l.err = err
 		close(l.done)
 		go l.conn.NetConn().Close()
+		if l.mux != nil {
+			l.mux.Close() // resets the connections here at once
+		}
 	}
 }
 
@@ -148,31 +164,71 @@ func (l *link) hostNow() int64 {
 	return l.now + time.Since(l.asked).Milliseconds()
 }
 
-// call asks the host to do something, and waits for the answer.
-func (l *link) call(ctx context.Context, op string, args, result any) error {
-	at := l.hostNow()
-	req := api.Request{Op: op, At: at}
+// pending is a request that waits for its answer.
+type pending struct {
+	req    api.Request
+	answer chan api.Message
+}
+
+// request makes a request that expects an answer. await or forget must follow.
+func (l *link) request(op string, args any) (*pending, error) {
+	p := &pending{req: api.Request{Op: op, At: l.hostNow()}, answer: make(chan api.Message, 1)}
 	if args != nil {
 		body, err := json.Marshal(args)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		req.Args = body
+		p.req.Args = body
 	}
-	answer := make(chan api.Message, 1)
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.id++
-	req.ID = l.id
-	l.waiting[req.ID] = answer
-	l.mu.Unlock()
-	defer func() {
-		l.mu.Lock()
-		delete(l.waiting, req.ID)
-		l.mu.Unlock()
-	}()
+	p.req.ID = l.id
+	l.waiting[p.req.ID] = p.answer
+	return p, nil
+}
 
+func (l *link) forget(p *pending) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.waiting, p.req.ID)
+}
+
+// send writes a request without waiting for its answer, which await does.
+func (l *link) send(op string, args any) (*pending, error) {
+	p, err := l.request(op, args)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.w.JSON(p.req); err != nil {
+		l.forget(p)
+		return nil, err
+	}
+	return p, nil
+}
+
+// tell writes a request that is not answered.
+func (l *link) tell(op string, args any) {
+	body, err := json.Marshal(args)
+	if err == nil {
+		_ = l.w.JSON(api.Request{Op: op, At: l.hostNow(), Args: body})
+	}
+}
+
+// call asks the host to do something, and waits for the answer.
+func (l *link) call(ctx context.Context, op string, args, result any) error {
+	p, err := l.request(op, args)
+	if err != nil {
+		return err
+	}
 	written := make(chan error, 1)
-	go func() { written <- l.w.JSON(req) }()
+	go func() { written <- l.w.JSON(p.req) }()
+	return l.await(ctx, p, written, result)
+}
+
+// await waits for the answer to a request. written is nil if the request was written already.
+func (l *link) await(ctx context.Context, p *pending, written <-chan error, result any) error {
+	defer l.forget(p)
 	for {
 		select {
 		case err := <-written:
@@ -180,7 +236,7 @@ func (l *link) call(ctx context.Context, op string, args, result any) error {
 				return err
 			}
 			written = nil
-		case m := <-answer:
+		case m := <-p.answer:
 			if m.Error != nil {
 				if m.Error.Code == api.Stale {
 					go l.ping(context.Background()) // the clocks may have changed
