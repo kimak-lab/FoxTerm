@@ -1,0 +1,88 @@
+<script lang="ts">
+	import WarningIcon from '@lucide/svelte/icons/triangle-alert';
+	import type { Answer, SendQuestion } from '#lib/domain/types.ts';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+
+	interface Props {
+		/** What an agent on another computer wants to send. */
+		question: SendQuestion;
+		confirmId: string;
+		busy: boolean;
+		onanswer: (answer: Answer) => void;
+	}
+
+	let { question, confirmId, busy, onanswer }: Props = $props();
+
+	const uid = $props.id();
+	const text = $derived(question.text);
+	const lines = $derived(text.split('\n').length);
+	const length = $derived(lines > 1 ? `${lines} lines` : `${text.length.toLocaleString('en')} characters`);
+
+	let shown = $state<HTMLElement>();
+	let height = $state(0);
+	let visible = $state(0);
+
+	// Typing in the terminal makes it another question, and the user has to check the input again.
+	const id = $derived(confirmId);
+	let empty = $derived.by(() => {
+		void id;
+		return false;
+	});
+
+	// Another text can take the place of the one that the user is about to send. Then the click must not
+	// count.
+	const LOOK_FIRST = 1000;
+	let looked = $state(false);
+	$effect(() => {
+		void text;
+		looked = false;
+		const timer = setTimeout(() => (looked = true), LOOK_FIRST);
+		return () => clearTimeout(timer);
+	});
+
+	const send = () => onanswer({ ok: true, shown: !!shown?.clientHeight && shown.textContent === text, empty: question.leftover && empty });
+</script>
+
+<!-- The terminal keeps some room, because the user may have to clear its input. -->
+<div class="flex max-h-3/5 min-h-0 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-amber-500/10 px-3 py-1.5 text-xs">
+	<div class="flex shrink-0 flex-wrap items-center gap-2">
+		<p id="{uid}-title" class="min-w-0 flex-1 basis-40 wrap-anywhere" role="status">An agent on {question.from} wants to send this:</p>
+		<div class="ml-auto flex gap-2">
+			<Button variant="outline" size="xs" disabled={busy} onclick={() => onanswer({ ok: false, shown: false, empty: false })}>Don't send</Button>
+			<Button size="xs" disabled={busy || !looked || (question.leftover && !empty)} onclick={send}>Send</Button>
+		</div>
+	</div>
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<div
+		class="bg-background focus-visible:ring-ring/50 focus-visible:border-ring overflow-y-auto rounded-md border outline-none focus-visible:ring-2"
+		role="region"
+		aria-labelledby="{uid}-title"
+		tabindex="0"
+		style:min-height="min(3.5rem, {height + 2}px)"
+		bind:clientHeight={visible}
+	>
+		<!-- As it is sent: every space takes room, and no characters are joined. -->
+		<pre
+			class="px-2 py-1.5 font-mono whitespace-break-spaces wrap-anywhere select-text [font-variant-ligatures:none]"
+			bind:this={shown}
+			bind:offsetHeight={height}>{text}</pre>
+	</div>
+	<p class="text-muted-foreground shrink-0">
+		{#if height > visible}<span class="text-foreground font-medium">Scroll to see all {length}.</span>{/if}
+		{question.leftover ? 'This text is not in the terminal yet.' : 'Only this text is sent. It is not in the terminal yet.'}
+	</p>
+	{#if question.leftover}
+		<div class="grid shrink-0 gap-1.5">
+			<p class="flex gap-1.5" role="status">
+				<WarningIcon class="mt-px size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+				Something else was typed in this terminal. It would be sent as well, so clear it first.
+			</p>
+			<div class="flex items-center gap-2 pb-0.5">
+				<Checkbox id="{uid}-empty" class="bg-background" bind:checked={empty} />
+				<Label for="{uid}-empty" class="text-xs font-normal">The input of the terminal is empty</Label>
+			</div>
+		</div>
+	{/if}
+</div>

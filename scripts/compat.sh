@@ -34,4 +34,4 @@ fi
 previous=$(realpath "$previous")
 if command -v cygpath >/dev/null; then previous=$(cygpath -w "$previous"); fi
 
-FOXTERM_PREVIOUS=$previous go test -count=1 -v -run '^TestPreviousProgram$' ./internal/mcpserver
+FOXTERM_PREVIOUS=$previous go test -count=1 -v -run '^TestPreviousProgram$' ./internal/adapter/mcpserver

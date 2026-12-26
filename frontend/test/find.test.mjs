@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findFiles, prepare } from '../src/lib/find.ts';
+import { findFiles, prepare } from '../src/lib/domain/find.ts';
 
 const paths = [
 	'README.md',

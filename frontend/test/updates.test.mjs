@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { OutputOrder } from '../src/lib/updates.ts';
+import { OutputOrder } from '../src/lib/domain/updates.ts';
 
 const output = (viewer, seq) => ({ id: 't', viewer, seq, data: `${viewer}${seq} ` });
 

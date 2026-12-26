@@ -5,13 +5,13 @@ include the software below, which stays under its own license.
 
 The components in `frontend/src/lib/components/ui` are based on shadcn-svelte.
 
-`internal/shared/changes.go` is a port to Go of parts of `ChangeSet` of
+`internal/domain/shared/changes.go` is a port to Go of parts of `ChangeSet` of
 [@codemirror/state](https://github.com/codemirror/state) 6.7.6, under its MIT license, which is below
 with the other packages of CodeMirror.
 
 ## Logos of the AI CLIs
 
-`frontend/src/lib/components/kind-icon.svelte` contains logos that tell the AI CLIs apart. They are
+`frontend/src/lib/components/common/kind-icon.svelte` contains logos that tell the AI CLIs apart. They are
 trademarks of their owners and are not covered by the Apache License 2.0. FoxTerm is not made,
 endorsed, or sponsored by these companies. The logos take the color of the text around them, and the
 empty space around them is changed; their shapes are those of the official files.

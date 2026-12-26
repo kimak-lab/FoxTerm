@@ -1,4 +1,4 @@
-import { settings } from '#lib/settings.svelte.ts';
+import { settings } from '#lib/state/settings.svelte.ts';
 
 export const ssr = false;
 

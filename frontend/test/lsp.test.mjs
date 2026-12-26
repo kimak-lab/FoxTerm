@@ -2,8 +2,8 @@ import { Text } from '@codemirror/state';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { appendText, counts, offsetOf, positionOf, rangeOf, serverFor } from '../src/lib/lsp.ts';
-import { codePoint } from '../src/lib/viewer.ts';
+import { appendText, counts, offsetOf, positionOf, rangeOf, serverFor } from '../src/lib/domain/lsp.ts';
+import { codePoint } from '../src/lib/domain/viewer.ts';
 
 const doc = Text.of(['const a = 1;', '', '😀 x']);
 const problem = (line, column, endLine, endColumn, severity = 'error') => ({
@@ -78,7 +78,7 @@ test('the page makes no HTML from a string', () => {
 	const names = readdirSync(src, { recursive: true })
 		.map((name) => name.replaceAll('\\', '/'))
 		.filter((name) => /\.(ts|js|svelte)$/.test(name));
-	assert.ok(names.includes('lib/editor.ts'));
+	assert.ok(names.includes('lib/infra/editor.ts'));
 	for (const name of names) {
 		const found = readFileSync(new URL(name, src), 'utf8').match(
 			/\b(innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|DOMParser|setHTMLUnsafe|srcdoc)\b|\{@html\b/

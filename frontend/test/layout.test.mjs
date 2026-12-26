@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carry, fit, keep, move, neighbour, rename, swap } from '../src/lib/layout.ts';
+import { carry, fit, keep, move, neighbour, rename, swap } from '../src/lib/domain/layout.ts';
 
 const names = (rows) => rows.map((r) => r.tiles.map((t) => t.name).join(' ')).join(' | ');
 const sizes = (rows) => rows.map((r) => [Math.round(r.height), ...r.tiles.map((t) => Math.round(t.width))]);

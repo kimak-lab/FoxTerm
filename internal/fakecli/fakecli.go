@@ -14,8 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"foxterm/internal/control"
-	"foxterm/internal/session"
+	"foxterm/internal/adapter/control"
+	"foxterm/internal/domain/session"
+	"foxterm/internal/infra/procenv"
 )
 
 // FastExit is a variable for the environment that keeps the race detector from delaying the exit of
@@ -28,7 +29,7 @@ const FastExit = "GORACE=atexit_sleep_ms=0"
 func Run() bool {
 	switch {
 	case len(os.Args) > 1 && os.Args[1] == "hook":
-		target := []string{os.Getenv(session.HookSocketEnv), os.Getenv(session.HookIDEnv)}
+		target := []string{os.Getenv(procenv.HookSocketEnv), os.Getenv(procenv.HookIDEnv)}
 		if len(os.Args) == 4 {
 			target = os.Args[2:]
 		}
@@ -210,7 +211,7 @@ func fakeClaude() {
 		source = "resume"
 	}
 	fmt.Printf("FAKE source=%s model=%v ", source, slices.Contains(os.Args, "--model"))
-	fmt.Printf("nested=%q child=%s ", os.Getenv("CLAUDECODE"), os.Getenv(session.ChildMarker))
+	fmt.Printf("nested=%q child=%s ", os.Getenv("CLAUDECODE"), os.Getenv(procenv.ChildMarker))
 	fmt.Printf("mode=%s using=%s\n", flagValue("--permission-mode"), flagValue("--model"))
 	in := newPrompts() // before the session is ready
 	if cwd, _ := os.Getwd(); strings.HasSuffix(cwd, "untrusted") {
@@ -292,7 +293,7 @@ func fakeCodex() {
 		}
 		source = "resume"
 	}
-	fmt.Printf("CODEX source=%s model=%v child=%s\n", source, slices.Contains(os.Args, "-m"), os.Getenv(session.ChildMarker))
+	fmt.Printf("CODEX source=%s model=%v child=%s\n", source, slices.Contains(os.Args, "-m"), os.Getenv(procenv.ChildMarker))
 	fmt.Printf("using=%s sandbox=%s\n", flagValue("-m"), flagValue("-s"))
 	in := newPrompts()
 	title("Ready")

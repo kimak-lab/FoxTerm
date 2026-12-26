@@ -1,6 +1,6 @@
 <script lang="ts">
 	import '../app.css';
-	import ScreenView from '#lib/components/screen-view.svelte';
+	import ScreenView from '#lib/components/screen/screen-view.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();

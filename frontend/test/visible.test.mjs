@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
-import { isOnScreen, reporter, visibleTerminals } from '../src/lib/visible.ts';
+import { isOnScreen, reporter, visibleTerminals } from '../src/lib/domain/visible.ts';
 
 const terminals = [
 	{ id: '1', name: 'api' },

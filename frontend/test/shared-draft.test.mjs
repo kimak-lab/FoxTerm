@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, afterEach, mock, test } from 'node:test';
 import { history, undo } from '@codemirror/commands';
 import { ChangeSet, EditorState, Text } from '@codemirror/state';
-import { DraftLink, MAX_DRAFT, peers, setPeers } from '../src/lib/shared-draft.ts';
+import { DraftLink, MAX_DRAFT, peers, setPeers } from '../src/lib/infra/shared-draft.ts';
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 }));
 afterEach(() => mock.timers.reset());

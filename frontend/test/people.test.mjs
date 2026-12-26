@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { atTerminal, COLORS, colorOf, initials, inProject, nameOf, others, typingText, whereabouts } from '../src/lib/people.ts';
+import { atTerminal, COLORS, colorOf, initials, inProject, nameOf, others, typingText, whereabouts } from '../src/lib/domain/people.ts';
 
 const person = (device, fields = {}) => ({ id: device, person: { id: 'owner' }, device, ...fields });
 

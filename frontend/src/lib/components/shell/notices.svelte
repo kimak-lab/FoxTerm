@@ -1,0 +1,54 @@
+<script lang="ts">
+	import XIcon from '@lucide/svelte/icons/x';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Connection, RemoteComputersService } from '#lib/infra/backend.ts';
+	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
+	import { follow } from '#lib/state/follow.svelte.ts';
+	import { connectionLabel } from '#lib/state/labels.ts';
+	import { projects } from '#lib/state/projects.svelte.ts';
+	import { screenSharing } from '#lib/state/screen-sharing.svelte.ts';
+	import { shell } from '#lib/state/shell.svelte.ts';
+
+	const computer = $derived(projects.computer);
+</script>
+
+<!-- The rows between the header and the terminals, and what only screen readers are told. -->
+<p class="sr-only" aria-live="polite">{browserUses.announcement}</p>
+<p class="sr-only" aria-live="polite">{follow.active ? `${follow.text}. Press Escape to stop.` : follow.announcement}</p>
+{#if screenSharing.error && !shell.settingsOpen}
+	<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{screenSharing.error}</p>
+{/if}
+{#if browserUses.error}
+	<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{browserUses.error}</p>
+{/if}
+{#if shell.error}
+	<div class="text-destructive bg-destructive/10 flex items-center gap-2 border-b py-1 pr-2 pl-3 text-xs" role="alert">
+		<p class="min-w-0 flex-1 wrap-anywhere">{shell.error}</p>
+		<Button variant="ghost" size="icon-xs" aria-label="Dismiss error" title="Dismiss" onclick={() => (shell.error = '')}><XIcon /></Button>
+	</div>
+{/if}
+<!-- The terminals send no size while the window follows someone, so this row changes none. -->
+{#if follow.active}
+	<div data-following class="flex items-center gap-2 border-b border-blue-500 bg-blue-500/10 py-1 pr-2 pl-3 text-xs">
+		<p class="min-w-0 flex-1 truncate" title={follow.text}>{follow.text}</p>
+		<Button
+			variant="outline"
+			size="xs"
+			aria-label="Stop following {follow.name}"
+			onclick={() => {
+				follow.stop();
+				shell.peopleButton?.focus();
+			}}
+		>
+			Stop
+		</Button>
+	</div>
+{/if}
+{#if computer && computer.status !== Connection.Online && !shell.settingsOpen}
+	<div class="flex items-center gap-2 border-b bg-amber-500/10 py-1 pr-2 pl-3 text-xs" role="status">
+		<p class="min-w-0 flex-1">
+			{computer.name}: {connectionLabel[computer.status].replace('…', '')}. The terminals keep running there. What you type now is not sent, also not later.
+		</p>
+		<Button variant="outline" size="xs" onclick={() => shell.attempt(() => RemoteComputersService.Connect(computer.id))}>Connect now</Button>
+	</div>
+{/if}

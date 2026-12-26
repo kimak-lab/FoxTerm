@@ -1,0 +1,43 @@
+// The types of what the app sends. They are only types, so nothing of the generated code runs because of them,
+// and the tests need no bindings. The values are in infra/backend.ts.
+export type { AddResult, SettingsState, Update } from '../../../bindings/foxterm/internal/adapter/ui';
+export type {
+	Comment,
+	CommentCount,
+	CommentThread,
+	CommentWriter,
+	Control,
+	DraftCursor,
+	DraftOpenArgs,
+	DraftPushArgs,
+	DraftRequest,
+	DraftState,
+	DraftUpdate,
+	Person,
+	Someone
+} from '../../../bindings/foxterm/internal/adapter/remote/api';
+export type { Port, State as Computer } from '../../../bindings/foxterm/internal/adapter/remote/client';
+export type { ActivePort, DeviceInfo, ScreenSharing, SwitchState } from '../../../bindings/foxterm/internal/adapter/remote/host';
+export type { Event as AccessEvent } from '../../../bindings/foxterm/internal/domain/access';
+export type {
+	Access,
+	AgentAccess,
+	AgentTools,
+	BannedSites,
+	Browser,
+	BrowserUse,
+	Profile,
+	ProfileAccess
+} from '../../../bindings/foxterm/internal/domain/browser';
+export type { File as ProjectFile, Folder } from '../../../bindings/foxterm/internal/domain/files';
+export type { Location, Server, Status as LanguageServers } from '../../../bindings/foxterm/internal/domain/lsp';
+export type { Status as ScreenStatus } from '../../../bindings/foxterm/internal/domain/screen';
+export type { Answer, Info, Project, Row as SavedRow, SendQuestion, StartOptions, Tile } from '../../../bindings/foxterm/internal/domain/session';
+export type { MutedProject, Notifications, Programs, Settings } from '../../../bindings/foxterm/internal/domain/settings';
+export type {
+	Branch,
+	Entry as WorktreeEntry,
+	List as WorktreeList,
+	Report as WorktreeReport,
+	Repos
+} from '../../../bindings/foxterm/internal/domain/worktree';

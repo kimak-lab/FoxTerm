@@ -64,10 +64,10 @@ tasks:
       - npm install --no-audit --no-fund
 
   bindings:
-    sources: [service.go, screen.go, comments.go, settings.go, update.go, remote.go, notifications.go, browser.go, language.go, worktrees.go, internal/worktree/*.go, internal/lsp/*.go, internal/session/*.go, internal/settings/*.go, internal/remote/**/*.go, internal/browser/*.go, internal/screen/*.go]
+    sources: [internal/adapter/ui/*.go, internal/adapter/remote/**/*.go, internal/domain/**/*.go]
     generates: [frontend/bindings/**/*.ts]
     cmds:
-      - wails3 generate bindings -ts -i -clean=true
+      - wails3 generate bindings -ts -i -clean=true ./internal/adapter/ui
 
   test:
     summary: Run all checks

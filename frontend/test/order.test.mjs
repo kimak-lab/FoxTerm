@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { drop, hit, place, step, togglePin } from '../src/lib/order.ts';
+import { drop, hit, place, step, togglePin } from '../src/lib/domain/order.ts';
 
 /** Reads "*a b": the project a, which is pinned, and b. */
 const list = (text) => text.split(' ').filter(Boolean).map((n) => ({ id: n.replace('*', ''), pinned: n[0] === '*' }));

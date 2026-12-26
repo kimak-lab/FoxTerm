@@ -10,7 +10,7 @@ import {
 	stopsFollowing,
 	TYPING_MS,
 	viewOf
-} from '../src/lib/follow.ts';
+} from '../src/lib/domain/follow.ts';
 
 const person = (device, fields = {}) => ({ id: device, person: { id: 'owner' }, device, ...fields });
 

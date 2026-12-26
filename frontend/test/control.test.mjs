@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { controlChoice, controlText, newsText } from '../src/lib/control.ts';
+import { controlChoice, controlText, newsText } from '../src/lib/domain/control.ts';
 
 const owner = { id: 'owner' };
 const rani = { id: 'rani', name: 'Rani' };

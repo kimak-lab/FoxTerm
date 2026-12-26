@@ -1,7 +1,7 @@
 import { EditorSelection, EditorState, Text } from '@codemirror/state';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { languageFor } from '../src/lib/languages.ts';
+import { languageFor } from '../src/lib/infra/languages.ts';
 import {
 	canColor,
 	codePoint,
@@ -15,7 +15,7 @@ import {
 	stillRevealed,
 	textChanges,
 	textLines
-} from '../src/lib/viewer.ts';
+} from '../src/lib/domain/viewer.ts';
 
 const read = (facts) => ({ text: '', size: 0, truncated: false, binary: false, replaced: false, secret: false, linkedTo: '', ...facts });
 const marked = (text) => [...text.matchAll(HIDDEN_CHARS)].map((m) => codePoint(m[0].codePointAt(0)));

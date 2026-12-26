@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sendsAltBackspace, sendsQueued } from '../src/lib/keys.ts';
+import { sendsAltBackspace, sendsQueued } from '../src/lib/domain/keys.ts';
 
 const key = (more) => ({ key: 'Backspace', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...more });
 

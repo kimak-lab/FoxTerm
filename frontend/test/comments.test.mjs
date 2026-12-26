@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commentsLabel, groupThreads, MAX_QUOTE, quoteOf, textPieces, writerName } from '../src/lib/comments.ts';
+import { commentsLabel, groupThreads, MAX_QUOTE, quoteOf, textPieces, writerName } from '../src/lib/domain/comments.ts';
 
 const links = (text) => textPieces(text).filter((p) => p.kind === 'link');
 

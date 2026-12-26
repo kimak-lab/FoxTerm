@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findPaths, pathLinks, projectPath, readLine } from '../src/lib/paths.ts';
+import { findPaths, pathLinks, projectPath, readLine } from '../src/lib/domain/paths.ts';
 
 /** What is recognised in a text, as "linked text -> path:line:column". */
 const found = (text) =>

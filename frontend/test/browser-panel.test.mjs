@@ -15,7 +15,7 @@ import {
 	shownAddress,
 	tooLongToPaste,
 	wheelPixels
-} from '../src/lib/browser-panel.ts';
+} from '../src/lib/domain/browser-panel.ts';
 
 const text = (value) => Uint8Array.from([0, ...new TextEncoder().encode(value)]);
 const key = (name, more = {}) => ({

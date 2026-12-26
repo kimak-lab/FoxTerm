@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nameParts, visibleName } from '../src/lib/names.ts';
-import { flatten, indexOf, keyAction, parentOf, scrollToRow, shownFolders, typeAhead, visibleRange } from '../src/lib/tree.ts';
+import { nameParts, visibleName } from '../src/lib/domain/names.ts';
+import { flatten, indexOf, keyAction, parentOf, scrollToRow, shownFolders, typeAhead, visibleRange } from '../src/lib/domain/tree.ts';
 
 const dir = (name) => ({ name, dir: true });
 const file = (name) => ({ name, dir: false });

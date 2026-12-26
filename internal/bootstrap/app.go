@@ -1,0 +1,178 @@
+package bootstrap
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/wailsapp/wails/v3/pkg/updater"
+
+	"foxterm/internal/adapter/control"
+	"foxterm/internal/adapter/remote/client"
+	"foxterm/internal/adapter/remote/host"
+	"foxterm/internal/adapter/remote/ssh"
+	"foxterm/internal/adapter/ui"
+	"foxterm/internal/domain/screen"
+	"foxterm/internal/domain/session"
+	"foxterm/internal/infra/agentcli"
+	"foxterm/internal/infra/browser"
+	"foxterm/internal/infra/files"
+	"foxterm/internal/infra/hostkeys"
+	"foxterm/internal/infra/local"
+	"foxterm/internal/infra/lsp"
+	localscreen "foxterm/internal/infra/screen"
+	"foxterm/internal/infra/settings"
+	"foxterm/internal/infra/socket"
+	"foxterm/internal/infra/storage"
+	"foxterm/internal/infra/update"
+	"foxterm/internal/infra/worktree"
+	"foxterm/internal/usecase/sessions"
+	"foxterm/internal/usecase/worktrees"
+)
+
+const repository = "kimak-lab/FoxTerm"
+
+// runApp opens the app, or the window of the one that runs already.
+func runApp(build Build) error {
+	// During an update this process may be the helper that replaces the binary. It must get
+	// here before the single-instance lock, which the old version still holds.
+	updater.HandleHelperMode()
+
+	address, err := socket.Path()
+	if err != nil {
+		return err
+	}
+	listener, ok, err := socket.Listen(address)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return control.NewClient(address).Show(context.Background())
+	}
+	defer listener.Close()
+	local.SetupEnv()
+	store, err := socket.StorePath()
+	if err != nil {
+		return err
+	}
+	data := filepath.Dir(store)
+	window := ui.New(ui.Config{
+		Version: build.Version, Updatable: build.Version != DevVersion, Icon: build.Icon, Assets: build.Assets,
+		Settings: settings.System(filepath.Join(data, "settings.json")), WebviewFolder: filepath.Join(data, "webview"),
+	})
+	browsers := browser.NewFacade(data)
+	// This also deletes what is left of deleted profiles. An error is shown in the settings.
+	go browsers.Prepare()
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	_, remoteSocket, err := socket.Find()
+	if err != nil {
+		return err
+	}
+
+	// Captured before Wails can add variables of its own.
+	env := os.Environ()
+	trees, err := openWorktrees(data, env)
+	if err != nil {
+		return err
+	}
+	// The manager can call it before there is one, which does nothing.
+	var remote *host.Switch
+	manager, err := sessions.NewManager(sessions.Config{
+		Options:  window.SessionOptions(),
+		Ports:    local.Ports(agentcli.Config{Hook: []string{exe, "hook"}, Socket: address, Env: env}),
+		Store:    storage.At(store),
+		Browser:  browsers.SessionBrowser,
+		Worktree: trees.Lookup,
+		OnMoved: func(projectID, from, to string) {
+			trees.Moved(context.Background(), projectID, from, to)
+		},
+		// The comments follow the names of terminals, and go with their project.
+		OnRenamed:        func(projectID, from, to string) { remote.TerminalRenamed(projectID, from, to) },
+		OnProjectRemoved: func(projectID, name string) { remote.ProjectRemoved(projectID, name) },
+		OnChange: func() {
+			window.SessionsChanged()
+			remote.Changed()
+		},
+		OnAnswer:  func(i session.Info, ok bool) { remote.Answered(i, ok) },
+		OnControl: func(e session.ControlEvent) { remote.Controlled(e) },
+	})
+	if err != nil {
+		return err
+	}
+	languages := lsp.NewManager(lsp.Config{
+		Folder: filepath.Join(data, "language"), Env: env, Projects: manager.Projects, OnChange: window.LanguageChanged,
+	})
+	vault := hostkeys.Vault(remoteFolder(store))
+	// Nothing of it runs before the user sets it up, or a device asks for the screen.
+	var shared screen.System
+	if runtime.GOOS == "linux" {
+		shared = localscreen.New(string(vault))
+	}
+	remote = host.NewSwitch(host.SwitchConfig{
+		Vault: vault, Socket: remoteSocket, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
+		Defaults: window.RemoteDefaults, OnChange: window.RemoteChanged, OnPresence: window.PeopleChanged,
+		OnControl: window.ControlChanged, OnDraft: window.Draft, OnNews: window.News,
+		Comments: storage.At(filepath.Join(data, "comments.json")), OnComments: window.CommentsChanged,
+		Screen: shared,
+	})
+	computers := client.NewComputers(client.ComputersConfig{
+		Folder: vault, App: build.Version, Open: ssh.SSH{Env: os.Environ()}.Open,
+		OnOutput: window.Output, OnChange: window.ComputersChanged, OnProjects: window.ProjectsOf,
+		OnPresence: window.PeopleChanged, OnControl: window.ControlChanged, OnControlNews: window.News,
+		OnDraft: window.Draft, OnComments: window.CommentsChanged,
+	})
+	err = window.Open(ui.Parts{
+		Manager: manager, Host: remote, Computers: computers, Browsers: browsers, Languages: languages,
+		Terminals: client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers),
+		Worktrees: worktrees.Sessions{Store: trees, Manager: manager},
+		FindFiles: files.Find, Watcher: &files.Watcher{},
+		Releases: func() (ui.Releases, error) {
+			return update.New(update.Config{Repository: repository, PublicKey: build.ReleaseKey})
+		},
+		Shutdown: func() {
+			// First, so that the browsers of agents end the way that keeps their logins.
+			browsers.Close()
+			languages.Close()
+			computers.Close()
+			remote.Close()
+			manager.Shutdown()
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if window.RemoteAccess() {
+		// The app also works without it, and the settings page shows the error.
+		if err := remote.Set(true); err != nil {
+			log.Printf("cannot turn on remote access: %v", err)
+		}
+	}
+	go func() {
+		if err := control.Serve(listener, manager, client.NewAgents(computers), window.Show); !errors.Is(err, net.ErrClosed) {
+			log.Print(err)
+		}
+	}()
+	return window.Run()
+}
+
+// openWorktrees reads the worktrees that FoxTerm has made. Their list is next to the one of projects.
+func openWorktrees(data string, env []string) (*worktree.Store, error) {
+	folder := data
+	if local := os.Getenv("LOCALAPPDATA"); runtime.GOOS == "windows" && local != "" {
+		// Not in the roaming profile, which a system can copy between computers.
+		folder = filepath.Join(local, filepath.Base(data))
+	}
+	return worktree.Open(worktree.Config{
+		Store: filepath.Join(data, "worktrees.json"), Folder: filepath.Join(folder, "worktrees"), Env: env,
+	})
+}
+
+// remoteFolder has what remote access needs, next to the list of projects.
+func remoteFolder(store string) string { return filepath.Join(filepath.Dir(store), "remote") }

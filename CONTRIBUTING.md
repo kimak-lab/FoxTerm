@@ -54,25 +54,50 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 
 ## Structure
 
+The code has layers, and imports only go inwards, to the domain:
+
+| Layer | Contents | May import |
+|---|---|---|
+| `internal/domain` | Types and rules, and the interfaces (ports) for what they need from outside | `domain`. No other modules, and nothing of the system: no `os`, `os/exec`, `net`, or `syscall` |
+| `internal/usecase` | What the app does, with those ports | `domain`, `usecase`, under the same limits |
+| `internal/adapter` | The ways into the app: the window, the control socket, MCP, and remote access | `domain`, `usecase`, `adapter`. Only `remote/ssh` runs a program |
+| `internal/infra` | What does the work on this system: terminals, files, Git, browsers, language servers | `domain`, `infra` |
+| `internal/bootstrap` | Puts it all together. `main.go` calls it with what is built into the binary | everything |
+
+`internal/arch_test.go` checks this. Tests may import what they like. If an adapter or a use case needs something from the system, add a port to the domain, implement it in `infra`, and connect the two in `bootstrap`.
+
 | Location | Contents |
 |---|---|
-| `main.go`, `app.go`, `platform.go`, `service.go`, `settings.go`, `remote.go`, `update.go` | Subcommands, the Wails window, and the API for the UI |
-| `internal/session` | Projects, storage, terminal emulator, status, and input guards |
-| `internal/shared` | The authority of the shared draft that several people write together, and the comments on sessions. It knows nothing about the network |
-| `internal/pty` | Running programs in a terminal: a PTY on Linux and macOS, ConPTY on Windows |
-| `internal/settings` | The user's settings: storage, defaults, and checks |
-| `internal/worktree` | Git worktrees for new sessions: making them, and removing them without losing work |
-| `internal/lsp` | Language support of the files panel: finding the language servers, what the user allows, and running and asking them |
-| `internal/control` | Unix socket between the app, `mcp`, and `hook` |
-| `internal/mcpserver` | MCP tools |
-| `internal/webguard` | Which calls of the page reach Go, and which pages the window may show |
-| `internal/notify` | Which terminals the user sees, and when to tell them about a session that needs them |
-| `internal/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
-| `internal/remote` | Remote access: who may connect (`access`), the connection (`wire`, `api`, `connect`), and both sides of it (`host`, `client`) |
-| `internal/fakecli` | The fake Claude and Codex for the tests |
-| `internal/update` | Finding and checking signed releases |
+| `internal/domain/session` | Projects, terminals, their status, and the input guards |
+| `internal/domain/shared` | The authority of the shared draft that several people write together, and the rules for comments. It knows nothing about the network |
+| `internal/domain/notify` | Which terminals the user sees, and when to tell them about a session that needs them |
+| `internal/domain/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
+| `internal/domain/access` | Which devices may connect, and what each may do |
+| `internal/usecase/sessions` | The running terminals: starting them, typing, control, and storing projects |
+| `internal/usecase/{comments,devices,worktrees,notices}` | Comments on sessions, approved devices, worktrees of sessions, and what notifications say |
+| `internal/adapter/ui` | The window, the tray, notifications, and the API for the page. The page can call every exported method of a service |
+| `internal/adapter/control` | The socket between the app, `mcp`, and `hook` |
+| `internal/adapter/mcpserver` | MCP tools |
+| `internal/adapter/webguard` | Which calls of the page reach Go, and which pages the window may show |
+| `internal/adapter/remote` | Remote access: the connection (`wire`, `api`, `connect`, `ssh`), and both sides of it (`host`, `client`) |
+| `internal/infra/{pty,emulator,agentcli,procenv}` | Running programs in a terminal (a PTY on Linux and macOS, ConPTY on Windows), reading their screen, and the commands and environment of the AI CLIs |
+| `internal/infra/{browser,lsp,worktree,screen,files}` | Browsers and their profiles, language servers, Git worktrees, sharing the screen, and reading files |
+| `internal/infra/{storage,settings,hostkeys,socket,update}` | Stored files, the settings, the keys of remote access, the place of the socket, and signed releases |
+| `internal/infra/local` | The ports of the sessions, put together for this computer |
+| `internal/fakecli`, `internal/attack` | Only for tests: the fake Claude and Codex, and the attacker page. They are in no layer, and not in the app |
 | `build` | Icons, the release key, and the files that macOS and Windows need in the app |
-| `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
+| `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com) |
+
+`frontend/src` has layers too, which `frontend/test/layers.test.mjs` checks. They go from `routes` to `lib/components`, `lib/state`, `lib/infra`, and `lib/domain`:
+
+| Location | Contents |
+|---|---|
+| `lib/domain` | Rules without a page, which the tests run in Node. Of packages, they only use types |
+| `lib/infra` | The Go services (`backend.ts`), events (`events.ts`), the runtime of Wails (`desktop.ts`), and the editor |
+| `lib/state` | What the page knows and shows |
+| `lib/components` | Components, by feature. The ones in `ui` come from shadcn-svelte: add more with `npx shadcn-svelte@latest add <name>` |
+
+Only `lib/infra/backend.ts` and `lib/domain/types.ts` import the bindings, and only `lib/infra` imports `@wailsio/runtime`.
 
 `frontend/bindings` is generated from the Go services and is not committed.
 
@@ -88,14 +113,14 @@ The page can type into terminals, so text that became a script or a call to Go c
 
 **`webguard.Middleware`** limits who can call Go. The page calls Go on a path of its own address, and in desktop builds Wails 3.2.0 also answers there to a plain `GET`, so to an image in the markup. The middleware only lets through a `POST` with the header of the Wails runtime, and not from another origin. It does not stop a script that runs in the page: that is what the policy is for.
 
-**`webguard.KeepOnOwnPages`** keeps the window on the page of the app, at `/`, whatever tries to leave: a link, markup, a script, or something dropped on the window. Another window would need the same call. To open a web page, call `Browser.OpenURL`: a plain link does nothing. On Windows it also blocks new windows and downloads. It does so through a part of Wails that is not public, and a test in `internal/webguard` checks it against the version in use.
+**`webguard.KeepOnOwnPages`** keeps the window on the page of the app, at `/`, whatever tries to leave: a link, markup, a script, or something dropped on the window. Another window would need the same call. To open a web page, call `Browser.OpenURL`: a plain link does nothing. On Windows it also blocks new windows and downloads. It does so through a part of Wails that is not public, and a test in `internal/adapter/webguard` checks it against the version in use.
 
-**Web pages from outside are never loaded in a window of FoxTerm**, not in the window, not in an `iframe`, and not in another web view: they open in a browser of their own. `internal/browser/pages_test.go` reads the source for what would change that, such as a window with another address than `/`, an `iframe` in `frontend/src`, or a port that a page in a browser could reach. It runs with `wails3 task test`.
+**Web pages from outside are never loaded in a window of FoxTerm**, not in the window, not in an `iframe`, and not in another web view: they open in a browser of their own. `internal/infra/browser/pages_test.go` reads the source for what would change that, such as a window with another address than `/`, an `iframe` in `frontend/src`, or a port that a page in a browser could reach. It runs with `wails3 task test`.
 
-After every update of Wails, and after a change to `internal/webguard`, also run the attacker page on each system, or say which one you checked:
+After every update of Wails, and after a change to `internal/adapter/webguard`, also run the attacker page on each system, or say which one you checked:
 
 ```bash
-go run ./internal/browser/attack/probe
+go run ./internal/attack/probe
 ```
 
 It is a small Wails app with a decoy function, and it tries to call that function from a page in an ordinary window, which succeeds and so shows that the test works, from a page in a window with `webguard.Middleware`, by sending a guarded window away, and from the page in Chrome or another browser, started as FoxTerm starts it. It needs a display, and shows a small window. On Linux, `gtk4-broadwayd :9 &` and then `GDK_BACKEND=broadway BROADWAY_DISPLAY=:9` before the command run it without one. The program is no part of the app.
@@ -104,15 +129,15 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 
 ## Rules to keep in mind
 
-- The protocol in `internal/control` must stay compatible with the previous release, because MCP servers that are already running keep using the old version after an update.
+- The protocol in `internal/adapter/control` must stay compatible with the previous release, because MCP servers that are already running keep using the old version after an update.
 - Agents must not be able to answer permission dialogs, open shells, or change settings over MCP. Add a test when you change these guards.
-- A repository can name programs that Git runs: hooks, also from config, filters, `core.fsmonitor`, and transports. `internal/worktree` runs Git only through `Store.git`, which turns them off, and its tests use a hostile repository. Run them with `FOXTERM_TEST_GIT` set to a newer Git too, if your Git is older than 2.54.
-- `internal/worktree` deletes files. It only ever removes a folder that it made, right after showing the user what is in it, and never a branch without a question of its own. Agents and other computers must not reach it.
-- Agents must not reach remote access either: `internal/mcpserver` and `internal/control` must not use `internal/remote` or `internal/settings`. They only reach other computers through the interface in `internal/delegate`, which must never get anything for approving devices, allowing agents, settings, or raw input to a terminal.
-- Every operation in `internal/remote/host` needs a right in `internal/remote/access`, and a test that a device without it is refused. The ones for agents start with `agent-`. They must also check the project, both before they act and before they return what a session shows, and answer the same for what is not allowed as for what does not exist.
+- A repository can name programs that Git runs: hooks, also from config, filters, `core.fsmonitor`, and transports. `internal/infra/worktree` runs Git only through `Store.git`, which turns them off, and its tests use a hostile repository. Run them with `FOXTERM_TEST_GIT` set to a newer Git too, if your Git is older than 2.54.
+- `internal/infra/worktree` deletes files. It only ever removes a folder that it made, right after showing the user what is in it, and never a branch without a question of its own. Agents and other computers must not reach it.
+- Agents must not reach remote access either: `internal/adapter/mcpserver` and `internal/adapter/control` must not use the packages for remote access or the settings of any layer. They only reach other computers through the interface in `internal/domain/delegate`, which must never get anything for approving devices, allowing agents, settings, or raw input to a terminal.
+- Every operation in `internal/adapter/remote/host` needs a right in `internal/domain/access`, and a test that a device without it is refused. The ones for agents start with `agent-`. They must also check the project, both before they act and before they return what a session shows, and answer the same for what is not allowed as for what does not exist.
 - The user must see all of the text of an agent on another computer before it is typed, unless they turned that off for the computer, in the window of the host. Also then, ask if there may be other text in the terminal. No operation of a device or an agent may change this choice. Do not trust text from another computer: clean it on the computer that receives it, and keep it between the markers in the results of tools. What has to be outside of them must be short, and the result must say that it is data.
-- A language server can run code of its project, so `internal/lsp` only runs one that the user has allowed in the app window: nothing that agents or other computers reach may use it. Go alone speaks to the servers and builds their settings, and never sends `workspace/executeCommand`. What a server says comes from the files of the project: show it as text, never as HTML or Markdown.
-- `internal/remote/wire` and `internal/remote/api` must stay compatible with the previous release, or raise the version of the protocol, because the two computers are not updated at the same time.
+- A language server can run code of its project, so `internal/infra/lsp` only runs one that the user has allowed in the app window: nothing that agents or other computers reach may use it. Go alone speaks to the servers and builds their settings, and never sends `workspace/executeCommand`. What a server says comes from the files of the project: show it as text, never as HTML or Markdown.
+- `internal/adapter/remote/wire` and `internal/adapter/remote/api` must stay compatible with the previous release, or raise the version of the protocol, because the two computers are not updated at the same time.
 - Code for one system goes in files such as `lock_windows.go` and `lock_unix.go`, or behind a check of `runtime.GOOS` if it compiles everywhere.
 - Never change `build/release.pub` or its copies in `install.sh`, `install.ps1`, and the README. Installed apps only accept updates signed with that key.
 - If you add, remove, or upgrade a dependency that ends up in the binary, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Its license must allow use in an Apache 2.0 project.

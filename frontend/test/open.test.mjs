@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openTarget } from '../src/lib/open.ts';
+import { openTarget } from '../src/lib/domain/open.ts';
 
 const projects = [
 	{ id: 'p1', terminals: [{ id: '1', name: 'api' }, { id: '2', name: 'web' }] },

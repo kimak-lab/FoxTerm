@@ -1,0 +1,51 @@
+<script lang="ts">
+	import OpenPage from '#lib/components/browser/open-page.svelte';
+	import Confirm from '#lib/components/common/confirm.svelte';
+	import ChangeFolder from '#lib/components/projects/change-folder.svelte';
+	import NewProject from '#lib/components/projects/new-project.svelte';
+	import RenameProject from '#lib/components/projects/rename-project.svelte';
+	import AddComputer from '#lib/components/remote/add-computer.svelte';
+	import OpenPort from '#lib/components/remote/open-port.svelte';
+	import Ports from '#lib/components/remote/ports.svelte';
+	import UpdateDialog from '#lib/components/shell/update-dialog.svelte';
+	import NewTerminal from '#lib/components/terminal/new-terminal.svelte';
+	import RemoveWorktree from '#lib/components/worktrees/remove-worktree.svelte';
+	import Worktrees from '#lib/components/worktrees/worktrees.svelte';
+	import { projects } from '#lib/state/projects.svelte.ts';
+	import { shell } from '#lib/state/shell.svelte.ts';
+
+	const portsProject = $derived(projects.list.find((p) => p.id === shell.portsOf));
+</script>
+
+{#if shell.creatingProject}
+	<NewProject
+		computer={shell.creatingProject === 'here' ? undefined : shell.creatingProject}
+		onclose={() => (shell.creatingProject = undefined)}
+		oncreated={(p) => {
+			projects.show(p.id);
+			shell.creatingIn = p;
+		}}
+	/>
+{/if}
+{#if shell.addingComputer}
+	<AddComputer onclose={() => (shell.addingComputer = false)} onadded={() => (shell.settingsOpen = false)} onlogin={projects.local.length ? shell.logIn : undefined} />
+{/if}
+{#if shell.creatingIn}<NewTerminal project={shell.creatingIn} onclose={() => (shell.creatingIn = undefined)} />{/if}
+{#if shell.renaming}<RenameProject project={shell.renaming} onclose={() => (shell.renaming = undefined)} />{/if}
+{#if shell.relocating}<ChangeFolder project={shell.relocating} onclose={() => (shell.relocating = undefined)} />{/if}
+{#if shell.worktreesOf}
+	<Worktrees
+		project={shell.worktreesOf}
+		onclose={() => (shell.worktreesOf = undefined)}
+		onremove={(id) => {
+			shell.worktreesOf = undefined;
+			shell.removingWorktree = id;
+		}}
+	/>
+{/if}
+{#if shell.removingWorktree}<RemoveWorktree id={shell.removingWorktree} onclose={() => (shell.removingWorktree = undefined)} />{/if}
+{#if portsProject}<Ports project={portsProject} onclose={() => (shell.portsOf = undefined)} />{/if}
+{#if shell.pageOf}<OpenPage project={shell.pageOf} onclose={() => (shell.pageOf = undefined)} />{/if}
+{#if shell.portLink}<OpenPort {...shell.portLink} onclose={() => (shell.portLink = undefined)} />{/if}
+{#if shell.updating}<UpdateDialog update={shell.updating} onclose={() => (shell.updating = undefined)} />{/if}
+{#if shell.question}<Confirm question={shell.question} onclose={() => (shell.question = undefined)} />{/if}

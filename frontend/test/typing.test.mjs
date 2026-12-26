@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TypingQueue } from '../src/lib/typing.ts';
+import { TypingQueue } from '../src/lib/domain/typing.ts';
 
 /** A queue whose sends finish when next is called. */
 function queue() {

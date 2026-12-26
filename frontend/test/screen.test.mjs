@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addInput, controlText, drawnSize, failures, leavesScreen, notches, partOf, pressAll, readScreenMessage, SHORTCUTS } from '../src/lib/screen.ts';
+import { addInput, controlText, drawnSize, failures, leavesScreen, notches, partOf, pressAll, readScreenMessage, SHORTCUTS } from '../src/lib/domain/screen.ts';
 
 const text = (value) => new Uint8Array([0, ...new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value))]);
 

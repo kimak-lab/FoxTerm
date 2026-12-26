@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parsePort, portRow, portURL, turnedOn } from '../src/lib/ports.ts';
+import { parsePort, portRow, portURL, turnedOn } from '../src/lib/domain/ports.ts';
 
 const state = (o) => ({ remote: 8000, local: 8000, status: 'on', moved: '', blocked: false, message: '', ...o });
 

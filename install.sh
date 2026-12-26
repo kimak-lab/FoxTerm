@@ -55,7 +55,7 @@ add_to_menu() {
   local bin="$1" icon="$2" data="${XDG_DATA_HOME:-$HOME/.local/share}" command
   # Escaped as the desktop entry specification requires.
   command="$(printf '%s' "$bin" | sed -e 's/["`$\\]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')"
-  # StartupWMClass must equal appID in app.go, so that the window gets this icon.
+  # StartupWMClass must equal appID in internal/adapter/ui/app.go, so that the window gets this icon.
   install -D -m 644 "$icon" "$data/icons/hicolor/scalable/apps/foxterm.svg" &&
     mkdir -p "$data/applications" &&
     cat >"$data/applications/foxterm.desktop" <<EOF &&

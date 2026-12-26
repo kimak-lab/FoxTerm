@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { localURL, loopbackLink } from '../src/lib/links.ts';
+import { localURL, loopbackLink } from '../src/lib/domain/links.ts';
 
 const port = (url) => loopbackLink(url)?.port;
 

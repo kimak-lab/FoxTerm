@@ -1,0 +1,6 @@
+//go:build !linux
+
+package socket
+
+// runtimeDir is "": only Linux has a runtime folder, and the socket is in the cache folder elsewhere.
+func runtimeDir() string { return "" }
