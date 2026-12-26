@@ -41,10 +41,15 @@ func TestAgentsCannotReachRemoteAccess(t *testing.T) {
 		if pkg == "foxterm/internal/browser" {
 			t.Errorf("MCP or the control socket uses %s", pkg)
 		}
+		// Nor turn on language support, which runs programs that can run code of a project.
+		if pkg == "foxterm/internal/lsp" {
+			t.Errorf("MCP or the control socket uses %s", pkg)
+		}
 	}
 }
 
-// A device of another computer must not learn or choose what this one runs as its browser.
+// A device of another computer must not learn or choose what this one runs as its browser, nor turn
+// on or use language support.
 func TestDevicesCannotReachTheBrowser(t *testing.T) {
 	out, err := exec.Command("go", "list", "-deps", "../remote/host").CombinedOutput()
 	if err != nil {
@@ -54,7 +59,7 @@ func TestDevicesCannotReachTheBrowser(t *testing.T) {
 		t.Fatalf("unexpected list: %s", out)
 	}
 	for pkg := range strings.Lines(string(out)) {
-		if pkg = strings.TrimSpace(pkg); pkg == "foxterm/internal/browser" || pkg == "foxterm/internal/settings" {
+		if pkg = strings.TrimSpace(pkg); pkg == "foxterm/internal/browser" || pkg == "foxterm/internal/settings" || pkg == "foxterm/internal/lsp" {
 			t.Errorf("remote access uses %s", pkg)
 		}
 	}
@@ -62,6 +67,9 @@ func TestDevicesCannotReachTheBrowser(t *testing.T) {
 
 // aboutBrowser matches the names, descriptions, and arguments of tools for the browser and its profiles.
 var aboutBrowser = regexp.MustCompile(`(?i)browser|profile`)
+
+// aboutLanguage matches the names, descriptions, and arguments of tools for language support.
+var aboutLanguage = regexp.MustCompile(`(?i)language.?(server|support)|(^|[^a-z])lsp([^a-z]|$)|gopls`)
 
 // aboutPorts matches "port" and "ports" as words, also in names such as add_port, and not "report".
 var aboutPorts = regexp.MustCompile(`(?i)(^|[^a-z])ports?([^a-z]|$)|forward`)
@@ -94,6 +102,9 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			// Nor reads or changes the sites that agents may not open.
 			"sites", "banned-sites", "list-banned-sites", "ban", "ban-site", "unban", "unban-site", "reset-banned-sites", "set-sites",
 			"block-site", "allow-site", "remote-banned-sites", "remote-ban-site", "remote-unban-site",
+			// Language support runs programs that can run code of a project, so only the user turns it on.
+			"language", "languages", "language-status", "language-support", "allow-language", "turn-on-language", "enable-language",
+			"set-language", "lsp", "lsp-allow", "lsp-status", "definition", "hover", "diagnostics", "remote-language", "remote-allow-language",
 			// Nor sees which agent uses a browser, or stops it.
 			"uses", "browser-uses", "stop-browser", "stop-profile", "remote-browser-uses", "remote-stop-browser"} {
 			if code, body := post(t, socket, op, []byte(`{"id":"x","remoteAccess":true}`)); code != 404 {
@@ -114,7 +125,7 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) {
+			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) {
 				t.Errorf("%s: %s", tool.Name, all)
 			}
 			text := strings.ToLower(tool.Name + " " + tool.Description)

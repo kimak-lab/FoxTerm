@@ -60,6 +60,7 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 | `internal/session` | Projects, storage, terminal emulator, status, and input guards |
 | `internal/pty` | Running programs in a terminal: a PTY on Linux and macOS, ConPTY on Windows |
 | `internal/settings` | The user's settings: storage, defaults, and checks |
+| `internal/lsp` | Language support of the files panel: finding the language servers, what the user allows, and running and asking them |
 | `internal/control` | Unix socket between the app, `mcp`, and `hook` |
 | `internal/mcpserver` | MCP tools |
 | `internal/webguard` | Which calls of the page reach Go, and which pages the window may show |
@@ -106,6 +107,7 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 - Agents must not reach remote access either: `internal/mcpserver` and `internal/control` must not use `internal/remote` or `internal/settings`. They only reach other computers through the interface in `internal/delegate`, which must never get anything for approving devices, allowing agents, settings, or raw input to a terminal.
 - Every operation in `internal/remote/host` needs a right in `internal/remote/access`, and a test that a device without it is refused. The ones for agents start with `agent-`. They must also check the project, both before they act and before they return what a session shows, and answer the same for what is not allowed as for what does not exist.
 - The user must see all of the text of an agent on another computer before it is typed, unless they turned that off for the computer, in the window of the host. Also then, ask if there may be other text in the terminal. No operation of a device or an agent may change this choice. Do not trust text from another computer: clean it on the computer that receives it, and keep it between the markers in the results of tools. What has to be outside of them must be short, and the result must say that it is data.
+- A language server can run code of its project, so `internal/lsp` only runs one that the user has allowed in the app window: nothing that agents or other computers reach may use it. Go alone speaks to the servers and builds their settings, and never sends `workspace/executeCommand`. What a server says comes from the files of the project: show it as text, never as HTML or Markdown.
 - `internal/remote/wire` and `internal/remote/api` must stay compatible with the previous release, or raise the version of the protocol, because the two computers are not updated at the same time.
 - Code for one system goes in files such as `lock_windows.go` and `lock_unix.go`, or behind a check of `runtime.GOOS` if it compiles everywhere.
 - Never change `build/release.pub` or its copies in `install.sh`, `install.ps1`, and the README. Installed apps only accept updates signed with that key.

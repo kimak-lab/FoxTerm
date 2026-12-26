@@ -10,7 +10,7 @@ import { sendsAltBackspace, sendsQueued } from '#lib/keys.ts';
 import { loopbackLink, type LoopbackLink } from '#lib/links.ts';
 import { filesPanel } from '#lib/files.svelte.ts';
 import { pathLinks, type PathTarget } from '#lib/paths.ts';
-import { projects } from '#lib/projects.svelte.ts';
+import { Connection, projects } from '#lib/projects.svelte.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { TypingQueue } from '#lib/typing.ts';
 import { OutputOrder, type Output } from '#lib/updates.ts';
@@ -106,17 +106,19 @@ const openLink = (id: string) => (_: MouseEvent, url: string) => {
 	else void Browser.OpenURL(url);
 };
 
-/**
- * Links paths in a terminal of this computer to the files of its project. Files of projects on
- * another computer cannot be shown yet.
- */
+/** Links paths in a terminal to the files of its project. */
 function fileLinks(term: Terminal, id: string) {
-	const project = () => projects.local.find((p) => p.terminals?.some((t) => t.id === id));
+	const project = () => projects.list.find((p) => p.terminals?.some((t) => t.id === id));
 	return pathLinks(term, {
 		context() {
 			const found = project();
-			const cwd = found?.terminals?.find((t) => t.id === id)?.cwd;
-			return found && { projectId: found.id, project: found.path, cwd: cwd || found.path, windows: System.IsWindows() };
+			const computer = found && projects.computerOf(found.id);
+			// Nothing is asked of a computer that is not connected.
+			if (!found || (computer && computer.status !== Connection.Online)) return;
+			const cwd = found.terminals?.find((t) => t.id === id)?.cwd;
+			// The paths are those of the computer that runs the program.
+			const windows = computer ? computer.os === 'windows' : System.IsWindows();
+			return { projectId: found.id, project: found.path, cwd: cwd || found.path, windows };
 		},
 		exists: async (projectId, paths) => (await SessionService.FilesExist(projectId, paths)) ?? [],
 		open(projectId, { path, line, column }: PathTarget) {
@@ -252,7 +254,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	term.loadAddon(fit);
 	term.loadAddon(new WebLinksAddon(openLink(id)));
 	// After the one for addresses, which comes first where the two overlap.
-	if (!isRemote(id)) term.registerLinkProvider(fileLinks(term, id));
+	term.registerLinkProvider(fileLinks(term, id));
 	silenceReplies(term);
 	term.open(host);
 

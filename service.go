@@ -81,42 +81,48 @@ func (s *SessionService) OpenProjectFolder(id string) error {
 	return application.Get().Env.OpenFileManager(path, false)
 }
 
-// ListFolder returns the content of one folder of a project of this computer. path is relative to
-// the folder of the project and separated by "/", and is empty for that folder itself.
-func (s *SessionService) ListFolder(projectID, path string) (files.Listing, error) {
-	dir, err := s.manager.ProjectFolder(projectID)
+// ListFolder returns the content of one folder of a project. path is relative to the folder of the
+// project and separated by "/", and is empty for that folder itself. For a project of another computer
+// it can take a while, and the UI can cancel the call.
+func (s *SessionService) ListFolder(ctx context.Context, projectID, path string) (files.Listing, error) {
+	b, err := s.terminals.Of(projectID)
 	if err != nil {
 		return files.Listing{}, err
 	}
-	return files.List(dir, path)
+	list, err := b.ListFiles(ctx, projectID, path)
+	return list, unlessCancelled(ctx, err)
 }
 
-// ReadFile returns one file of a project of this computer. A file with a secret name has no text
-// unless reveal is true, which the UI may only send after the user asked to see the file.
-func (s *SessionService) ReadFile(projectID, path string, reveal bool) (files.File, error) {
-	dir, err := s.manager.ProjectFolder(projectID)
+// ReadFile returns one file of a project. A file with a secret name has no text unless reveal is true,
+// which the UI may only send after the user asked to see the file.
+func (s *SessionService) ReadFile(ctx context.Context, projectID, path string, reveal bool) (files.File, error) {
+	b, err := s.terminals.Of(projectID)
 	if err != nil {
 		return files.File{}, err
 	}
-	return files.Read(dir, path, reveal)
+	file, err := b.ReadFile(ctx, projectID, path, reveal)
+	return file, unlessCancelled(ctx, err)
 }
 
-// maxChecked is how many paths FilesExist looks at in one call.
-const maxChecked = 16
-
-// FilesExist tells for each path, as for ReadFile, whether it is a file of a project of this computer.
-// The UI asks about paths that a terminal shows, so they can be anything. Those after the first 16 get
-// no answer but false.
-func (s *SessionService) FilesExist(projectID string, paths []string) ([]bool, error) {
-	dir, err := s.manager.ProjectFolder(projectID)
+// FilesExist tells for each path, as for ReadFile, whether it is a file of a project. The UI asks about
+// paths that a terminal shows, so they can be anything. Those after the first 16 get no answer but
+// false.
+func (s *SessionService) FilesExist(ctx context.Context, projectID string, paths []string) ([]bool, error) {
+	b, err := s.terminals.Of(projectID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]bool, len(paths))
-	for i, path := range paths[:min(len(paths), maxChecked)] {
-		out[i] = files.IsFile(dir, path)
+	there, err := b.FilesExist(ctx, projectID, paths)
+	return there, unlessCancelled(ctx, err)
+}
+
+// unlessCancelled returns no error if the UI cancelled the call: it does not wait for the answer
+// anymore, and the runtime of the page would report the error as one that nothing handles.
+func unlessCancelled(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return nil
 	}
-	return out, nil
+	return err
 }
 
 // FindFiles returns the files of a project of this computer, to search them by name. It can take
@@ -127,12 +133,7 @@ func (s *SessionService) FindFiles(ctx context.Context, projectID string) (files
 		return files.Found{}, err
 	}
 	found, err := files.Find(ctx, dir)
-	// No error if the UI cancelled the call: it does not wait for the answer anymore, and the runtime
-	// of the page would report the error as one that nothing handles.
-	if ctx.Err() != nil {
-		return files.Found{}, nil
-	}
-	return found, err
+	return found, unlessCancelled(ctx, err)
 }
 
 // WatchFiles replaces what is watched for the files panel by folders and files of a project of this

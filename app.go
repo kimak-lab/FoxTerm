@@ -72,6 +72,8 @@ func runApp() error {
 
 	var app *application.App
 	var remote *host.Switch
+	// Captured before Wails can add variables of its own.
+	env := os.Environ()
 	changed, remoteChanged, computersChanged := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1)
 	looked := make(chan struct{}, 1) // what the user sees has changed
 	chosen := make(chan struct{}, 1) // what the user wants to be told about may have changed
@@ -79,8 +81,7 @@ func runApp() error {
 		Options: sessionOptions(prefs.Get()),
 		Hook:    []string{exe, "hook"},
 		Socket:  socket,
-		// Captured before Wails can add variables of its own.
-		Env:     os.Environ(),
+		Env:     env,
 		Store:   store,
 		Browser: browsers.sessionBrowser,
 		OnChange: func() {
@@ -92,6 +93,8 @@ func runApp() error {
 	if err != nil {
 		return err
 	}
+	language := newLanguageService(filepath.Dir(store), env, manager.Projects,
+		func(c LanguageChange) { app.Event.Emit("language-changed", c) })
 	remoteFolder := remoteFolder(store)
 	remote = host.NewSwitch(host.SwitchConfig{
 		Folder: remoteFolder, Socket: remoteSocket, Manager: manager, App: version,
@@ -121,12 +124,14 @@ func runApp() error {
 			application.NewService(&RemoteComputersService{computers: computers}),
 			application.NewService(&NotificationService{notifier: notices}),
 			application.NewService(browsers),
+			application.NewService(language),
 		},
 		// Without the middleware, markup in the page could call Go.
 		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets), Middleware: webguard.Middleware},
 		OnShutdown: func() {
 			// First, so that the browsers of agents end the way that keeps their logins.
 			browsers.close()
+			language.close()
 			computers.Close()
 			remote.Close()
 			manager.Shutdown()
@@ -221,6 +226,7 @@ func runApp() error {
 					prefs.keepMuted("", projects)
 					// Not here, because closing a browser takes a while.
 					go browsers.enforce()
+					go language.enforce()
 				case <-computersChanged:
 					app.Event.Emit("remote-computers", computers.List())
 				case <-looked:

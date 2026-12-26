@@ -1,19 +1,24 @@
 <script lang="ts">
+	import LanguageIcon from '@lucide/svelte/icons/braces';
 	import FileSearchIcon from '@lucide/svelte/icons/file-search';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize-2';
 	import MinimizeIcon from '@lucide/svelte/icons/minimize-2';
+	import ReloadIcon from '@lucide/svelte/icons/rotate-cw';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Events } from '@wailsio/runtime';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
+	import { LanguageService } from '../../../bindings/foxterm';
 	import FileTree from '#lib/components/file-tree.svelte';
 	import FileViewer from '#lib/components/file-viewer.svelte';
 	import FindFile from '#lib/components/find-file.svelte';
+	import LanguageSupport from '#lib/components/language-support.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { filesPanel, type ProjectFiles } from '#lib/files.svelte.ts';
-	import type { Computer, Project } from '#lib/projects.svelte.ts';
+	import { LanguageStatus } from '#lib/language.svelte.ts';
+	import { serverFor } from '#lib/lsp.ts';
+	import { Connection, needsYou, Status, type Computer, type Info, type Project } from '#lib/projects.svelte.ts';
 	import { cn } from '#lib/utils.js';
 
 	interface Props {
@@ -35,21 +40,61 @@
 	/** The project whose files are being searched by name, if any. */
 	let findingIn = $state.raw<ProjectFiles>();
 
-	// Go watches what the panel shows of a project of this computer, as long as the panel is there.
+	/** Only projects of this computer can have language support. */
+	const local = $derived(computer ? '' : files.projectId);
+	const language = $derived(local ? new LanguageStatus(local) : undefined);
+	const server = $derived(files.file === undefined ? undefined : serverFor(language?.status?.servers, files.file));
+	const languageOn = $derived(!!language?.status?.servers?.some((s) => s.allowed));
+	let languageButton = $state<HTMLButtonElement | null>(null);
+	/** The project whose language support is being asked about, if any. */
+	let languageOf = $state.raw<LanguageStatus>();
+
+	// What runs for a project is stopped when its panel is closed. What the user has allowed stays.
 	$effect(() => {
-		if (computer) void filesPanel.watch('', [], []);
-		else void files.watch();
+		const shown = language;
+		if (!shown) return;
+		untrack(() => void shown.refresh());
+		const off = Events.On('language-changed', (e) => {
+			if (e.data.projectId === shown.projectId) void shown.refresh();
+		});
+		return () => {
+			off();
+			void LanguageService.Stop(shown.projectId).catch(() => {});
+		};
 	});
+
+	async function closeLanguage() {
+		languageOf = undefined;
+		await tick();
+		if (document.activeElement === document.body) languageButton?.focus();
+	}
+
+	const away = $derived(!!computer && computer.status !== Connection.Online);
+	const stale = $derived(files.stale);
+
+	// Go watches what the panel shows of a project of this computer, as long as the panel is there.
+	$effect(() => void files.watch());
 	onDestroy(() => void filesPanel.watch('', [], []));
 	$effect(() => Events.On('files-changed', (e) => files.changed(e.data)));
 
-	/** Without a tree, the panel itself takes the keyboard when it is opened. */
-	const appear = (node: HTMLElement) => {
-		if (computer && files.wantsFocus) {
-			files.wantsFocus = false;
-			node.focus();
-		}
-	};
+	/** What was last seen of a project of another computer. */
+	let before: { files: ProjectFiles; away: boolean; working: Set<string> } | undefined;
+
+	// Files of another computer are not watched. They are read again when the connection is back, and
+	// when a session in the project has finished working. What is opened is read then anyway.
+	$effect(() => {
+		if (!computer) return;
+		const last = before?.files === files ? before : undefined;
+		const working = away ? new Set<string>() : stillWorking(project.terminals ?? [], last?.working);
+		const finished = [...(last?.working ?? [])].some((id) => !working.has(id));
+		before = { files, away, working };
+		if (!away && (last?.away || finished)) untrack(() => files.reload());
+	});
+
+	/** The terminals that work, and the ones that did and now ask something before they can go on. */
+	function stillWorking(terminals: Info[], worked?: Set<string>) {
+		return new Set(terminals.filter((t) => t.status === Status.Working || (needsYou(t) && worked?.has(t.id))).map((t) => t.id));
+	}
 
 	const tree = () => section?.querySelector<HTMLElement>('[role="tree"]');
 
@@ -84,21 +129,47 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
 	bind:this={section}
-	aria-label="Files of {project.name}"
+	aria-label="Files of {project.name}{computer ? ` on ${computer.name}` : ''}"
 	tabindex="-1"
 	class={cn('bg-background flex h-full min-h-0 flex-col outline-hidden', files.maximized && 'absolute inset-0 z-30')}
 	{onkeydown}
-	{@attach appear}
 >
 	<Tabs.Root value="files" class="min-h-0 flex-1 gap-0">
 		<header class="bg-card flex h-9 shrink-0 items-center gap-1 border-b px-1">
 			<Tabs.List aria-label="Views of the files panel">
 				<Tabs.Trigger value="files" class="text-xs">Files</Tabs.Trigger>
 			</Tabs.List>
+			{#if computer}
+				<span class="text-muted-foreground min-w-0 truncate text-xs" title="The files are on {computer.name}">on {computer.name}</span>
+			{/if}
 			<div class="ml-auto"></div>
-			{#if !computer}
+			{#if computer}
+				<!-- Not disabled, which would take the keyboard away when the connection is lost. -->
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					class="aria-disabled:opacity-50"
+					aria-label="Reload files"
+					aria-disabled={away}
+					title={away ? `${computer.name} is not connected` : `Read the files from ${computer.name} again`}
+					onclick={() => !away && files.reload()}
+				>
+					<ReloadIcon />
+				</Button>
+			{:else}
 				<Button variant="ghost" size="icon-xs" aria-label="Go to file" title="Go to file (Ctrl+P)" onclick={() => (findingIn = files)}>
 					<FileSearchIcon />
+				</Button>
+				<Button
+					bind:ref={languageButton}
+					variant="ghost"
+					size="icon-xs"
+					class={cn(languageOn && 'text-primary bg-accent')}
+					aria-label="Language support, {languageOn ? 'on' : 'off'}"
+					title="Language support: go to definition, information, and errors ({languageOn ? 'on' : 'off'})"
+					onclick={() => (languageOf = language)}
+				>
+					<LanguageIcon />
 				</Button>
 			{/if}
 			<Button
@@ -112,43 +183,48 @@
 			</Button>
 			<Button variant="ghost" size="icon-xs" aria-label="Close files panel" title="Close files panel" onclick={onclose}><XIcon /></Button>
 		</header>
+		{#if away && computer}
+			<p class="shrink-0 border-b bg-amber-500/10 px-2 py-1 text-xs wrap-anywhere" role="status">
+				{computer.name} is not connected. What is shown was read before, and nothing is read until it is connected again.
+			</p>
+		{:else if stale}
+			<p class="bg-destructive/10 shrink-0 border-b px-2 py-1 text-xs wrap-anywhere" role="status">
+				This is what was read before. {stale}
+			</p>
+		{/if}
 		<!-- The tree takes the focus, so its container is not a stop of its own. -->
 		<Tabs.Content value="files" class="min-h-0" tabindex={-1}>
-			{#if computer}
-				<Empty.Root class="h-full p-3">
-					<Empty.Header>
-						<Empty.Description>Files of projects on another computer are not available yet.</Empty.Description>
-					</Empty.Header>
-				</Empty.Root>
-			{:else}
-				<div class="h-full" bind:clientWidth={width}>
-					{#key files}
-						<Resizable.PaneGroup direction={width < NARROW ? 'vertical' : 'horizontal'}>
-							<Resizable.Pane
-								order={0}
-								defaultSize={files.file === undefined ? 100 : filesPanel.treeSize}
-								minSize={15}
-								onResize={(size) => {
-									if (files.file !== undefined) filesPanel.treeSize = size;
-								}}
-							>
-								<FileTree {files} label="Files of {project.name}" />
+			<div class="h-full" bind:clientWidth={width}>
+				{#key files}
+					<Resizable.PaneGroup direction={width < NARROW ? 'vertical' : 'horizontal'}>
+						<Resizable.Pane
+							order={0}
+							defaultSize={files.file === undefined ? 100 : filesPanel.treeSize}
+							minSize={15}
+							onResize={(size) => {
+								if (files.file !== undefined) filesPanel.treeSize = size;
+							}}
+						>
+							<FileTree {files} label="Files of {project.name}" />
+						</Resizable.Pane>
+						{#if files.file !== undefined}
+							<Resizable.Handle withHandle aria-label="Resize the file tree" />
+							<Resizable.Pane order={1} defaultSize={100 - filesPanel.treeSize} minSize={25}>
+								{#key files.file}
+									<FileViewer bind:this={viewer} {files} path={files.file} {server} onclose={closeFile} />
+								{/key}
 							</Resizable.Pane>
-							{#if files.file !== undefined}
-								<Resizable.Handle withHandle aria-label="Resize the file tree" />
-								<Resizable.Pane order={1} defaultSize={100 - filesPanel.treeSize} minSize={25}>
-									{#key files.file}
-										<FileViewer bind:this={viewer} {files} path={files.file} onclose={closeFile} />
-									{/key}
-								</Resizable.Pane>
-							{/if}
-						</Resizable.PaneGroup>
-					{/key}
-				</div>
-			{/if}
+						{/if}
+					</Resizable.PaneGroup>
+				{/key}
+			</div>
 		</Tabs.Content>
 	</Tabs.Root>
 </section>
+
+{#if languageOf && languageOf === language}
+	<LanguageSupport {project} language={languageOf} onclose={closeLanguage} />
+{/if}
 
 {#if findingIn === files && !computer}
 	<FindFile

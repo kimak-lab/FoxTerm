@@ -1,13 +1,16 @@
 package client
 
 import (
+	"context"
 	"slices"
 	"strings"
 
+	"foxterm/internal/files"
+	"foxterm/internal/remote/api"
 	"foxterm/internal/session"
 )
 
-// Backend has the terminals of one computer, for the app window. Agents never get one: over MCP, they
+// Backend has the terminals and project files of one computer, for the app window. Agents never get one: over MCP, they
 // reach the session.Manager of this computer, and other computers only through Agents.
 type Backend interface {
 	CreateProject(name, path string) (session.Project, error)
@@ -24,6 +27,9 @@ type Backend interface {
 	Answer(id, confirmID string, a session.Answer) error
 	Resize(id, viewer string, cols, rows int) (bool, error)
 	TakeControl(id, viewer string) error
+	ListFiles(ctx context.Context, projectID, path string) (files.Listing, error)
+	ReadFile(ctx context.Context, projectID, path string, reveal bool) (files.File, error)
+	FilesExist(ctx context.Context, projectID string, paths []string) ([]bool, error)
 }
 
 var (
@@ -102,4 +108,35 @@ func (l local) Input(id, viewer, data, confirmID string) error {
 	// The terminal may have left the window since. What was typed still counts.
 	_ = l.TakeControl(id, viewer)
 	return l.Manager.Input(id, data, confirmID)
+}
+
+// The files of this computer are read right away, so there is nothing to cancel.
+
+func (l local) ListFiles(_ context.Context, projectID, path string) (files.Listing, error) {
+	dir, err := l.ProjectFolder(projectID)
+	if err != nil {
+		return files.Listing{}, err
+	}
+	return files.List(dir, path)
+}
+
+func (l local) ReadFile(_ context.Context, projectID, path string, reveal bool) (files.File, error) {
+	dir, err := l.ProjectFolder(projectID)
+	if err != nil {
+		return files.File{}, err
+	}
+	return files.Read(dir, path, reveal)
+}
+
+// FilesExist looks at the first api.MaxFilesExist paths, as another computer does.
+func (l local) FilesExist(_ context.Context, projectID string, paths []string) ([]bool, error) {
+	dir, err := l.ProjectFolder(projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]bool, len(paths))
+	for i, path := range paths[:min(len(paths), api.MaxFilesExist)] {
+		out[i] = files.IsFile(dir, path)
+	}
+	return out, nil
 }

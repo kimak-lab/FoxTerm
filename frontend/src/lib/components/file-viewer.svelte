@@ -1,22 +1,40 @@
 <script lang="ts">
+	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
+	import CircleXIcon from '@lucide/svelte/icons/circle-x';
+	import DefinitionIcon from '@lucide/svelte/icons/corner-down-right';
+	import InfoIcon from '@lucide/svelte/icons/info';
+	import LoaderIcon from '@lucide/svelte/icons/loader-circle';
 	import SearchIcon from '@lucide/svelte/icons/search';
+	import WarningIcon from '@lucide/svelte/icons/triangle-alert';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { Events } from '@wailsio/runtime';
 	import { onMount, tick, untrack } from 'svelte';
-	import { SessionService } from '../../../bindings/foxterm';
+	import { LanguageService, SessionService } from '../../../bindings/foxterm';
 	import type { File as FileData } from '../../../bindings/foxterm/internal/files';
+	import type { Server } from '../../../bindings/foxterm/internal/lsp';
 	import FileName from '#lib/components/file-name.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Viewer } from '#lib/editor.ts';
 	import type { ProjectFiles } from '#lib/files.svelte.ts';
+	import { FileLanguage } from '#lib/language.svelte.ts';
+	import { counts } from '#lib/lsp.ts';
 	import { visibleName } from '#lib/names.ts';
 	import { errorText } from '#lib/projects.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { fontFamily } from '#lib/terminal.ts';
 	import { cutShort, notesOf, shownOf, sizeText, stillRevealed } from '#lib/viewer.ts';
 
+	interface Props {
+		files: ProjectFiles;
+		path: string;
+		/** The language server for this kind of file, if there is support for it. */
+		server?: Server;
+		onclose: () => void;
+	}
+
 	/** One file, for as long as it is shown: give another file another viewer. */
-	let { files, path, onclose }: { files: ProjectFiles; path: string; onclose: () => void } = $props();
+	let { files, path, server, onclose }: Props = $props();
 
 	/** How long to wait before reading again a file that seems to be only partly written. */
 	const SETTLE = 400;
@@ -42,9 +60,51 @@
 	let stale = false;
 	let reading: Promise<void> | undefined;
 	let destroyed = false;
+	/** The latest call for the file. */
+	let call: ReturnType<typeof SessionService.ReadFile> | undefined;
 
 	const shown = $derived(file && shownOf(file, revealed));
 	const name = $derived(visibleName(path.slice(path.lastIndexOf('/') + 1)));
+
+	// svelte-ignore state_referenced_locally
+	const language = new FileLanguage(files.projectId, path, (place) => files.openAt(place.path, place.line, place.column));
+	/** A language server may be asked about what is shown. Never about a file with a secret name. */
+	const supported = $derived(shown === 'text' && !file!.secret && !file!.truncated && !!server?.allowed);
+	const text = $derived(file?.text);
+	const total = $derived(counts(language.problems ?? []));
+	const serverName = $derived(server?.name ?? '');
+	/** Why the server has stopped, or did not answer. */
+	const failure = $derived(supported ? language.failure || (server?.state === 'failed' ? server.error : '') : '');
+	const waiting = $derived(supported && (language.slow || server?.state === 'starting'));
+
+	// The errors are asked for when a file is shown, when it changes, and when the server asks for it.
+	// Not on other news of the server, which would start it again after it was stopped for not being used.
+	$effect(() => {
+		void text;
+		if (supported) untrack(() => void language.check());
+		else untrack(() => language.reset());
+	});
+	$effect(() =>
+		Events.On('language-changed', (e) => {
+			if (e.data.projectId === files.projectId && e.data.diagnostics && supported) void language.check();
+		})
+	);
+	$effect(() => {
+		if (language.problems) viewer?.problems(language.problems);
+	});
+	$effect(() => () => language.close());
+
+	async function retry() {
+		// The server is not started again right away after it has failed, unless it is stopped first.
+		await LanguageService.Stop(files.projectId).catch(() => {});
+		language.failure = '';
+		void language.check();
+	}
+
+	function dismiss() {
+		language.dismiss();
+		viewer?.view.focus();
+	}
 
 	onMount(() => {
 		const changed = (gone: boolean) => {
@@ -55,6 +115,8 @@
 		void load();
 		return () => {
 			destroyed = true;
+			// A large file from another computer is not wanted anymore, and would hold up the next one.
+			void call?.cancel();
 			if (files.onfile === changed) files.onfile = undefined;
 		};
 	});
@@ -75,14 +137,19 @@
 		return reading;
 	}
 
+	function ask(reveal: boolean) {
+		call = SessionService.ReadFile(files.projectId, path, reveal);
+		return call;
+	}
+
 	/** Asks Go for the file, with the content of a secret one only if it is the one that was shown. */
 	async function readFile(reveal: boolean, gone: boolean): Promise<FileData> {
 		if (reveal) {
 			// Looked at without the content first: the path may stand for another file by now.
-			const facts = await SessionService.ReadFile(files.projectId, path, false);
-			if (!stillRevealed(seen, facts, gone)) return facts;
+			const facts = await ask(false);
+			if (destroyed || !stillRevealed(seen, facts, gone)) return facts;
 		}
-		return SessionService.ReadFile(files.projectId, path, reveal);
+		return ask(reveal);
 	}
 
 	async function read() {
@@ -93,7 +160,7 @@
 			// Watched first, so that no change after the read is missed.
 			await files.watch();
 			let [next, module] = await Promise.all([readFile(reveal, gone), import('#lib/editor.ts')]);
-			if (shown === 'text' && !next.binary && cutShort(file!.text, next.text)) {
+			if (!destroyed && shown === 'text' && !next.binary && cutShort(file!.text, next.text)) {
 				await new Promise((resolve) => setTimeout(resolve, SETTLE));
 				next = await readFile(reveal, gone);
 			}
@@ -194,7 +261,25 @@
 				path,
 				text: file!.text,
 				scroll: files.fileScroll,
-				onscroll: (scroll) => (files.fileScroll = scroll)
+				onscroll: (scroll) => (files.fileScroll = scroll),
+				// Files of another computer have no language support.
+				language: files.computer
+					? undefined
+					: {
+							enabled: () => supported,
+							hover: async (at, byKey) => {
+								if (byKey) language.answer = undefined;
+								const result = await language.hover(at);
+								// The mouse only passes over the text: nothing is said about what did not work.
+								if (byKey && result) {
+									if ('error' in result) language.answer = { text: result.error };
+									else if (!result.text) language.answer = { text: 'There is no information about this place.' };
+								}
+								return result && 'text' in result ? result.text : '';
+							},
+							definition: (at) => void language.definition(at),
+							dismiss: () => language.dismiss()
+						}
 			});
 			viewer = made;
 			return () => {
@@ -214,6 +299,59 @@
 <section bind:this={section} aria-label="Content of {visibleName(path)}" tabindex="-1" class="flex h-full min-h-0 flex-col outline-hidden">
 	<header class="flex h-8 shrink-0 items-center gap-1 border-b pr-1 pl-2 text-xs">
 		<span class="min-w-0 flex-1 truncate" title={visibleName(path)}><FileName name={path} /></span>
+		{#if supported}
+			{#if waiting && language.asking}
+				<Button
+					variant="ghost"
+					size="icon-xs"
+					aria-label="Stop waiting for {serverName}"
+					title="Waiting for {serverName}. The first load of a project can take a while. Click to stop waiting."
+					onclick={dismiss}
+				>
+					<LoaderIcon class="animate-spin" />
+				</Button>
+			{:else if waiting}
+				<span class="flex size-6 shrink-0 items-center justify-center" title="Waiting for {serverName}. The first load of a project can take a while.">
+					<LoaderIcon class="size-3 animate-spin" aria-hidden="true" />
+				</span>
+			{/if}
+			{#if language.problems}
+				<Button
+					variant="ghost"
+					size="xs"
+					class="gap-1 px-1 tabular-nums"
+					aria-label="{total.text}. Show the list of errors and warnings"
+					title="{total.text} (F8 goes to the next one)"
+					onclick={() => viewer?.showProblems()}
+				>
+					{#if total.errors}<CircleXIcon class="text-destructive" />{total.errors}{/if}
+					{#if total.warnings}<WarningIcon class="text-amber-600 dark:text-amber-400" />{total.warnings}{/if}
+					{#if !total.errors && !total.warnings}<CircleCheckIcon />{total.notes || ''}{/if}
+				</Button>
+			{/if}
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label="Go to definition"
+				title="Go to definition of what is at the cursor (F12, or Ctrl+click)"
+				onclick={() => {
+					if (!viewer) return;
+					viewer.view.focus();
+					void language.definition(viewer.cursor());
+				}}
+			>
+				<DefinitionIcon />
+			</Button>
+			<Button
+				variant="ghost"
+				size="icon-xs"
+				aria-label="Show information"
+				title="Information about what is at the cursor (Ctrl+I)"
+				onclick={() => viewer?.describe()}
+			>
+				<InfoIcon />
+			</Button>
+		{/if}
 		{#if shown === 'text'}
 			<Button variant="ghost" size="icon-xs" aria-label="Find in file" title="Find in file (Ctrl+F)" onclick={search}>
 				<SearchIcon />
@@ -235,7 +373,10 @@
 			<Empty.Header>
 				<Empty.Title class="wrap-anywhere">{name} may contain secrets.</Empty.Title>
 				<Empty.Description>
-					{#if coveredAgain}It has been replaced since you showed it.{/if}
+					{#if coveredAgain}
+						<!-- A failed read is taken for a file that was gone, and it can be the connection that failed. -->
+						It {files.computer ? 'may have' : 'has'} been replaced since you showed it.
+					{/if}
 					Its content is not read until you press Show. This is only a guess from the name: other files can hold secrets too.
 				</Empty.Description>
 			</Empty.Header>
@@ -261,6 +402,39 @@
 			style:font-size="{settings.current.fontSize}px"
 			{@attach show}
 		></div>
+	{/if}
+	<p class="sr-only" role="status">{waiting ? `Waiting for ${serverName}.` : ''}</p>
+	{#if failure}
+		<div class="bg-destructive/10 flex shrink-0 items-center gap-2 border-t px-2 py-1 text-xs">
+			<p class="max-h-20 min-w-0 flex-1 overflow-y-auto wrap-anywhere" role="status">
+				<!-- It can quote the project, so its hidden characters are marked. -->
+				<FileName name={failure.replace(/\s+/g, ' ')} class="whitespace-pre-wrap" />
+			</p>
+			<Button variant="outline" size="xs" onclick={retry}>Try again</Button>
+		</div>
+	{/if}
+	{#if language.answer}
+		{const answer = $derived(language.answer!)}
+		<!-- Below the text as well. Paths are from the server, and shown as text. -->
+		<div class="bg-card flex shrink-0 items-start gap-2 border-t py-1 pr-1 pl-2 text-xs">
+			<div class="max-h-32 min-w-0 flex-1 overflow-y-auto wrap-anywhere">
+				<p role="status"><FileName name={answer.text.replace(/\s+/g, ' ')} class="whitespace-pre-wrap" /></p>
+				{#each answer.places ?? [] as place (`${place.path}:${place.line}:${place.column}`)}
+					<Button
+						variant="link"
+						size="xs"
+						class="h-auto max-w-full justify-start px-0 text-left whitespace-normal"
+						onclick={() => files.openAt(place.path, place.line, place.column)}
+					>
+						<FileName name={place.path} class="whitespace-pre-wrap" />:{place.line}
+					</Button>
+				{/each}
+				{#each answer.outside ?? [] as outside, i (i)}
+					<p class="text-muted-foreground"><FileName name={outside} class="whitespace-pre-wrap" /></p>
+				{/each}
+			</div>
+			<Button variant="ghost" size="icon-xs" aria-label="Dismiss" title="Dismiss" onclick={dismiss}><XIcon /></Button>
+		</div>
 	{/if}
 	{#if problem}
 		<!-- Below the text, so that its lines stay where they are. -->

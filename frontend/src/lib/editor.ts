@@ -3,20 +3,28 @@
  */
 import { standardKeymap } from '@codemirror/commands';
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { closeLintPanel, lintKeymap, openLintPanel, previousDiagnostic, setDiagnostics } from '@codemirror/lint';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, StateEffect, StateField, Text } from '@codemirror/state';
 import {
+	closeHoverTooltips,
 	Decoration,
 	drawSelection,
 	EditorView,
+	hasHoverTooltips,
 	highlightSpecialChars,
+	hoverTooltip,
 	keymap,
 	lineNumbers,
-	type DecorationSet
+	showTooltip,
+	type Command,
+	type DecorationSet,
+	type Tooltip
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import type { ITheme } from '@xterm/xterm';
 import { languageFor } from '#lib/languages.ts';
+import { appendText, positionOf, rangeOf, severityOf, type Position, type Problem } from '#lib/lsp.ts';
 import { visibleName } from '#lib/names.ts';
 import { darkTheme, lightTheme } from '#lib/terminal.ts';
 import { canColor, codePoint, HIDDEN_CHARS, keptLine, lineHunks, textChanges, textLines } from '#lib/viewer.ts';
@@ -81,7 +89,31 @@ const look = EditorView.theme({
 	'.cm-panels.cm-panels-top': { borderBottom: '1px solid var(--border)' },
 	'.cm-textfield': { backgroundColor: 'var(--background)', border: '1px solid var(--input)', borderRadius: '4px' },
 	'.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--muted)', border: '1px solid var(--border)', borderRadius: '4px' },
-	'.cm-button:active': { backgroundImage: 'none' }
+	'.cm-button:active': { backgroundImage: 'none' },
+	// What a language server says. It is text from the files of the project.
+	'.cm-tooltip': {
+		backgroundColor: 'var(--popover)',
+		color: 'var(--popover-foreground)',
+		border: '1px solid var(--border)',
+		borderRadius: '6px'
+	},
+	'.cm-tooltip-hover .cm-tooltip-section:not(:first-child)': { borderTop: '1px solid var(--border)' },
+	'.cm-info': {
+		maxWidth: 'min(40rem, 80vw)',
+		maxHeight: '40vh',
+		overflow: 'auto',
+		padding: '4px 8px',
+		whiteSpace: 'pre-wrap',
+		overflowWrap: 'anywhere',
+		unicodeBidi: 'isolate'
+	},
+	'.cm-tooltip-lint': { maxWidth: 'min(40rem, 80vw)', maxHeight: '40vh', overflow: 'auto', overflowWrap: 'anywhere' },
+	'.cm-panels.cm-panels-bottom': { borderTop: '1px solid var(--border)' },
+	'.cm-panel.cm-panel-lint ul [aria-selected], .cm-panel.cm-panel-lint ul:focus [aria-selected]': {
+		backgroundColor: 'var(--accent)',
+		color: 'var(--accent-foreground)'
+	},
+	'.cm-panel.cm-panel-lint button[name=close]': { color: 'var(--foreground)' }
 });
 
 /** A character that cannot be seen is shown as its number. */
@@ -109,6 +141,121 @@ const targetLine = StateField.define<DecorationSet>({
 	provide: (field) => EditorView.decorations.from(field)
 });
 
+/** A text from a server, in a box over the file. */
+function infoBox(text: string) {
+	const dom = document.createElement('div');
+	dom.className = 'cm-info';
+	dom.dir = 'ltr';
+	dom.tabIndex = 0;
+	dom.setAttribute('role', 'status');
+	appendText(dom, text, mark);
+	return dom;
+}
+
+/** Shows a box at a place that was asked about with the keyboard, or takes it away. */
+const setInfo = StateEffect.define<Tooltip | null>();
+const info = StateField.define<Tooltip | null>({
+	create: () => null,
+	update(tooltip, transaction) {
+		for (const effect of transaction.effects) if (effect.is(setInfo)) return effect.value;
+		return transaction.docChanged || transaction.selection ? null : tooltip;
+	},
+	provide: (field) => showTooltip.from(field)
+});
+
+/** What the viewer asks of language support, if the file can have it. */
+export interface LanguageHooks {
+	/** Whether the user has turned it on for this file. */
+	enabled(): boolean;
+	/** What there is to say about a place, or "". byKey means that the user has asked for it. */
+	hover(at: Position, byKey: boolean): Promise<string>;
+	definition(at: Position): void;
+	/** Gives up on what is awaited, or closes an answer. Returns false if there is none. */
+	dismiss(): boolean;
+}
+
+const onMac = () => navigator.userAgent.includes('Mac');
+
+/** The mouse, the keys, and the boxes of language support. */
+function languageSupport(hooks: LanguageHooks) {
+	/** Asks about the place of the cursor, and shows the answer there. */
+	const describe: Command = (view) => {
+		if (!hooks.enabled()) return false;
+		const { doc, selection } = view.state;
+		const pos = selection.main.head;
+		void hooks.hover(positionOf(doc, pos), true).then((text) => {
+			// Not if the cursor has moved on, or the file has changed.
+			if (!text || view.state.doc !== doc || !view.state.selection.eq(selection) || !view.dom.isConnected) return;
+			const create = () => {
+				const dom = infoBox(text);
+				// Not to the panel around the editor, which Escape closes.
+				dom.addEventListener('keydown', (e) => {
+					if (e.key !== 'Escape') return;
+					e.preventDefault();
+					view.focus();
+					view.dispatch({ effects: setInfo.of(null) });
+				});
+				return { dom };
+			};
+			view.dispatch({ effects: setInfo.of({ pos, above: true, create }) });
+		});
+		return true;
+	};
+	const define: Command = (view) => {
+		if (!hooks.enabled()) return false;
+		hooks.definition(positionOf(view.state.doc, view.state.selection.main.head));
+		return true;
+	};
+	const close: Command = (view) => {
+		let closed = hooks.dismiss();
+		if (view.state.field(info)) {
+			view.dispatch({ effects: setInfo.of(null) });
+			closed = true;
+		}
+		if (hasHoverTooltips(view.state)) {
+			view.dispatch({ effects: closeHoverTooltips });
+			closed = true;
+		}
+		return closed;
+	};
+	const extension = [
+		info,
+		hoverTooltip(
+			async (view, pos) => {
+				const word = view.state.wordAt(pos);
+				if (!word || !hooks.enabled()) return null;
+				const { doc } = view.state;
+				const text = await hooks.hover(positionOf(doc, pos), false);
+				if (!text || view.state.doc !== doc) return null;
+				return { pos: word.from, end: word.to, above: true, create: () => ({ dom: infoBox(text) }) };
+			},
+			{ hideOnChange: true }
+		),
+		keymap.of([
+			{ key: 'F12', run: define, preventDefault: true },
+			{ key: 'Mod-i', run: describe },
+			{ key: 'Shift-F8', run: previousDiagnostic },
+			...lintKeymap,
+			{ key: 'Escape', run: close },
+			{ key: 'Escape', run: closeLintPanel }
+		]),
+		// As in other editors, a click with Ctrl, or Command on a Mac, goes to the definition.
+		EditorView.domEventHandlers({
+			mousedown(e, view) {
+				if (e.button !== 0 || e.shiftKey || !(onMac() ? e.metaKey : e.ctrlKey) || !hooks.enabled()) return false;
+				const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+				if (pos === null) return false;
+				e.preventDefault();
+				view.focus();
+				view.dispatch({ selection: { anchor: pos } });
+				hooks.definition(positionOf(view.state.doc, pos));
+				return true;
+			}
+		})
+	];
+	return { extension, describe };
+}
+
 export interface Viewer {
 	view: EditorView;
 	/** Takes in another text of the same file. What is seen, selected, and searched for stays. */
@@ -117,6 +264,14 @@ export interface Viewer {
 	jump(line?: number, column?: number): void;
 	/** Opens the search of the file, or goes back to it. */
 	search(): void;
+	/** Underlines the errors and warnings, in the place of the ones from before. */
+	problems(list: readonly Problem[]): void;
+	/** Opens the list of errors and warnings, or goes back to it. */
+	showProblems(): void;
+	/** The place of the cursor. */
+	cursor(): Position;
+	/** Shows what there is to say about the place of the cursor. */
+	describe(): void;
 	destroy(): void;
 }
 
@@ -127,10 +282,11 @@ export interface ViewerOptions {
 	/** Where to scroll to, from an earlier call of onscroll for the same text. */
 	scroll?: StateEffect<unknown>;
 	onscroll?: (scroll: StateEffect<unknown>) => void;
+	language?: LanguageHooks;
 }
 
 /** Shows a text inside parent, where nothing that the user does can change it. */
-export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll }: ViewerOptions): Viewer {
+export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll, language: hooks }: ViewerOptions): Viewer {
 	const language = new Compartment();
 	const lines = textLines(text);
 	/** The line to keep where it is once the new text has been measured, and how far down it was. */
@@ -140,6 +296,7 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 	 * rounds that position, so measuring it again would move the text a little with every new one.
 	 */
 	let put: { pos: number; offset: number; scrollTop: number } | undefined;
+	const support = hooks && languageSupport(hooks);
 	const view: EditorView = new EditorView({
 		parent,
 		scrollTo: scroll,
@@ -157,6 +314,8 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 				bracketMatching(),
 				search({ top: true }),
 				highlightSelectionMatches(),
+				// Before the other keys, so that Escape first closes what is over the text.
+				support?.extension ?? [],
 				keymap.of([...searchKeymap, ...standardKeymap]),
 				syntaxHighlighting(highlight),
 				language.of([]),
@@ -259,6 +418,33 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 		jump,
 		search() {
 			openSearchPanel(view);
+		},
+		problems(list) {
+			view.dispatch(
+				setDiagnostics(
+					view.state,
+					list.map((problem) => ({
+						...rangeOf(view.state.doc, problem),
+						severity: severityOf(problem.severity),
+						message: problem.message,
+						// Both are put on screen as text, also the message here, with its marks.
+						source: problem.source ? visibleName(problem.source) : undefined,
+						renderMessage: () => {
+							const node = document.createElement('span');
+							appendText(node, problem.message, mark);
+							return node;
+						}
+					}))
+				)
+			);
+		},
+		showProblems() {
+			openLintPanel(view);
+		},
+		cursor: () => positionOf(view.state.doc, view.state.selection.main.head),
+		describe() {
+			view.focus();
+			support?.describe(view);
 		},
 		destroy() {
 			destroyed = true;

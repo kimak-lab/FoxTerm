@@ -8,7 +8,7 @@ FoxTerm opens no port to your network. The only ports that it opens are [ports o
 > A client that you approve can do everything that you can do in FoxTerm on the host: type, answer permission dialogs, and open shells. Only approve your own computers.
 
 > [!NOTE]
-> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. Nothing here has been tested on Windows yet, neither as the host nor as the client.
+> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. The same is true for [files](#read-files-of-the-host). Nothing here has been tested on Windows yet, neither as the host nor as the client.
 
 ## Requirements
 
@@ -81,6 +81,40 @@ The projects of the host now appear in the sidebar of the client, below its own.
 - While there is no connection, nothing of what you type is sent, also not later. The host refuses what has been on its way for more than 5 seconds.
 - Agents on the client cannot see or control anything on the host, unless you [allow it there](#let-agents-use-another-computer).
 - While remote access is on, closing the window on the host only hides it. Quitting the app or updating it stops the terminals.
+
+## Read files of the host
+
+The **Files** panel also shows projects of the host: the folders of a project, and one file at a time, read-only. Both computers need a version of FoxTerm that has this.
+
+On the client, open a project of the host, and choose **Files** at the top. Paths in its terminals, such as `src/app.ts:42`, are links too: a click opens the file at that line.
+
+### What the host has to allow
+
+Turn on **Let your other computers connect** on the host, and approve the client, as in [Connect](#connect). There is no other switch for files: a client that you approve can open a shell on the host, so it can already read them. It applies to every project of the host.
+
+- The choice under **Agents…** has nothing to do with it. Agents get no tool of FoxTerm to read files, neither on the client nor on the host.
+- To stop it, [remove the device](#take-access-away).
+- The log on the host has `files` once for each project that a client reads over a connection, without the names or the content of files.
+
+### What is read
+
+The host reads the files, and decides what the client gets:
+
+- Only what is in the folder of the project. A link that leads out of it is refused.
+- Only folders and ordinary files. A binary file is not shown, and of a file above 2 MB only the beginning.
+- A file that usually has secrets, such as `.env` or a private key, stays covered until you choose **Show**, and its content is not sent before. This is only a guess from the name, not a protection.
+
+FoxTerm does not save the files on the client, but what was shown there cannot be taken back.
+
+### When it is read again
+
+Files of the host are not watched for changes, unlike those of your own projects. FoxTerm reads a folder or a file when you open it, and reads what is open again when you choose **Reload**, when a session in the project has finished working, and when the connection is back.
+
+While there is no connection, the panel keeps what it has read and says so. It asks the host for nothing, also not later.
+
+A large file takes a while over a slow connection, and other folders and files wait for it. What you type does not wait for the whole file.
+
+**Go to file**, which searches files by name, only works for projects of the computer that you sit at.
 
 ## Let agents use another computer
 
@@ -245,6 +279,8 @@ The log has who connected, from where, and what they opened, changed, or were re
 | FoxTerm was not found on the other computer | FoxTerm is installed in another folder. Enter the full path as the command, such as `/opt/foxterm connect` |
 | The other computer has a different key than before | If you have replaced the key there, remove the computer and add it again. If not, find out why before you connect |
 | This computer is not approved on the other one anymore | It was removed there. Remove the computer here, and add it again |
+| FoxTerm on desktop is too old for this (under **Files**) | Update FoxTerm on the host |
+| The folder of the project is not there on the other computer | The folder was moved or removed there. On the host, choose **Change folder…** in the menu of the project |
 
 Under **Ports**, you can also see these:
 

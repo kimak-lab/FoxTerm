@@ -1,10 +1,13 @@
 package client
 
 import (
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"foxterm/internal/remote/api"
 	"foxterm/internal/session"
 )
 
@@ -117,5 +120,39 @@ func TestAnswerAgentFromHere(t *testing.T) {
 	eventually(t, "sent", func() bool { return here().Status == session.Idle && s.has(shown.Viewer, text) })
 	if unsent := here().Unsent; unsent != "" {
 		t.Fatal(unsent)
+	}
+}
+
+// TestFilesOfAnyComputer asks for files by the ID of a project, as the window does.
+func TestFilesOfAnyComputer(t *testing.T) {
+	m, err := session.NewManager(session.Config{Store: filepath.Join(t.TempDir(), "projects.json"), OnChange: func() {}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := m.CreateProject("shop", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(p.Path, ".env"), "TOKEN=very-secret")
+	terminals := NewTerminals(m, nil, NewComputers(ComputersConfig{Folder: t.TempDir(), OnChange: func() {}}))
+
+	here, err := terminals.Of(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := here.ListFiles(t.Context(), p.ID, ""); err != nil || len(list.Entries) != 1 || list.Entries[0].Name != ".env" {
+		t.Errorf("%v %+v", err, list)
+	}
+	if env, err := here.ReadFile(t.Context(), p.ID, ".env", false); err != nil || !env.Secret || env.Text != "" {
+		t.Errorf("%v %+v", err, env)
+	}
+	paths := slices.Repeat([]string{".env"}, api.MaxFilesExist+1)
+	if there, err := here.FilesExist(t.Context(), p.ID, paths); err != nil || len(there) != len(paths) || !there[0] || there[api.MaxFilesExist] {
+		t.Errorf("%v %v", err, there)
+	}
+
+	// A project of a computer that is not in the list is never read here instead.
+	if b, err := terminals.Of("gone:" + p.ID); err == nil || b != nil {
+		t.Errorf("%v %v", b, err)
 	}
 }

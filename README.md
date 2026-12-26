@@ -132,6 +132,37 @@ Program paths apply to terminals opened from then on. They take precedence over 
 
 Settings cannot be read or changed over MCP.
 
+### Files panel
+
+Choose **Files** at the top of a project to read its files beside its terminals. The panel is read-only: nothing in it changes a file.
+
+- A tree of folders and files, and one file at a time with syntax colors, line numbers, and search (`Ctrl+F`). Characters that cannot be seen, such as ones that change the direction of text, are marked with their numbers. All of it is shown as text: nothing in a file is run or rendered.
+- The open file is read again when it changes on disk, and the line that you are reading stays in place. A file that is deleted stays on screen, with a note.
+- **Go to file** (`Ctrl+P` in the panel, not in a terminal) searches files by name. It leaves out what Git ignores.
+- A path in a terminal, such as `src/cart.ts:42`, is a link if it is a file of the project: a click opens it at that line.
+
+#### Go to definition, information, and errors
+
+For Go, and for TypeScript and JavaScript, the panel can also ask a language server. This is off until you turn it on for a project with the **Language support** button of the panel. **A language server can run code from the project**, so only turn it on for a project that you trust. The dialog shows what would run, and from where.
+
+- FoxTerm installs and downloads no server. It looks for them outside of your project folders. Go needs `gopls` and the `go` command (`go install golang.org/x/tools/gopls@latest`). TypeScript needs version 7 or newer, installed with npm or pnpm so that its `tsc` is on `PATH` (`npm install -g typescript`).
+- Errors and warnings are underlined. **F8** and **Shift+F8** go to the next and previous one, and the count above the file opens the list (`Ctrl+Shift+M`).
+- **F12**, or `Ctrl`+click, goes to the definition. Rest the pointer on a name, or press `Ctrl+I` with the cursor on it, for information about it. On macOS, it is `Cmd` in the place of `Ctrl`.
+- A definition outside of the project, such as in the standard library, is not opened: you only see its path.
+- You turn it on for the folder that the project is in, and for the programs that you were shown. Another folder or another program needs your permission again. Agents cannot turn it on.
+- A server only runs while it is used: it is stopped when the panel is closed, after 5 minutes without a question, and when FoxTerm quits. At most 3 run at a time. `gopls` can use a gigabyte of memory, and its first load of a large project can take more than half a minute.
+- Only for projects of this computer. Only Linux has been tested.
+
+#### Limits of the files panel
+
+- Only the first 2 MB of a larger file are shown. Binary files are not shown.
+- A file that usually holds secrets, such as `.env` or a private key, stays covered until you choose **Show**. This goes only by the name of the file: a secret in a file with another name is shown. It keeps you from showing one by accident, for example while you share your screen, and it is not a security boundary.
+- Nothing outside of the project folder is read, so a link that leads outside of it does not open. A folder that is mounted inside of the project is read. The folder with the browser profiles of FoxTerm is never shown.
+- A file with a line of more than 20,000 characters is shown without colors, and what is not UTF-8 is shown as `�`.
+- A folder shows at most 5,000 entries, and at most 1,000 open folders and files are watched for changes.
+
+The panel also shows [files of another computer](docs/remote-access.md#read-files-of-the-host), where it has some limits more. Only Linux has been tested.
+
 ### Remote access
 
 FoxTerm can show the projects and terminals of another computer of yours, over ssh. Turn on **Settings > Remote access** on that computer, then choose **Add computer** in the sidebar of this one. Both must be in the same local network or VPN. [The guide](docs/remote-access.md) explains how to set it up, and what it does and does not protect.
