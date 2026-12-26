@@ -9,3 +9,11 @@ export function sendsAltBackspace(e: Key, shell: boolean, windows: boolean): boo
 	if (shell && windows) return false;
 	return e.key === 'Backspace' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
 }
+
+/**
+ * Whether the app sends Ctrl+X Ctrl+S for this key. In Claude Code, Ctrl+Enter sends the queued
+ * messages right away, but xterm.js sends the same for it as for Enter, which only queues.
+ */
+export function sendsQueued(e: Key, claude: boolean): boolean {
+	return claude && e.key === 'Enter' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+}

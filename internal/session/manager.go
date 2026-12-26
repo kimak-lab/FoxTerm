@@ -1063,20 +1063,21 @@ func (m *Manager) Input(id, data, confirmID string) error {
 		return nil
 	}
 	typed, open := s.typed, ""
-	pressed := typed.enter(data, bracketed)
+	seen := s.asEnterLocked(data)
+	pressed := typed.enter(seen, bracketed)
 	if pressed && s.question == nil {
 		if open = m.infoLocked(s).ConfirmID; open != confirmID {
 			m.mu.Unlock()
 			return errQuestionChanged
 		}
 	}
-	changed := s.noteLocked(data)
+	changed := s.noteLocked(seen)
 	if open != "" {
 		m.submittedLocked(s)
 		changed = true
 	}
 	if pressed {
-		s.enterLocked(data)
+		s.enterLocked(seen)
 	}
 	s.typed = typed
 	s.input.push([]byte(data))

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { sendsAltBackspace } from '../src/lib/keys.ts';
+import { sendsAltBackspace, sendsQueued } from '../src/lib/keys.ts';
 
 const key = (more) => ({ key: 'Backspace', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...more });
 
@@ -18,5 +18,14 @@ test('Ctrl+Backspace is replaced, except in a shell on Windows', () => {
 test('other keys are left to xterm.js', () => {
 	for (const more of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { key: 'h' }]) {
 		assert.equal(sendsAltBackspace(key(more), false, false), false, JSON.stringify(more));
+	}
+});
+
+test('Ctrl+Enter sends the queued messages, only in Claude Code', () => {
+	const enter = (more) => key({ key: 'Enter', ...more });
+	assert.equal(sendsQueued(enter(), true), true);
+	assert.equal(sendsQueued(enter(), false), false);
+	for (const more of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }, { metaKey: true }, { key: 's' }]) {
+		assert.equal(sendsQueued(enter(more), true), false, JSON.stringify(more));
 	}
 });

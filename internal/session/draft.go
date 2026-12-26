@@ -286,8 +286,9 @@ func (m *Manager) deliver(s *session, text string) {
 		}
 		s.delivering = false
 		if len(s.held) > 0 {
-			s.noteLocked(string(s.held))
-			s.typed.enter(string(s.held), bracketed)
+			held := s.asEnterLocked(string(s.held))
+			s.noteLocked(held)
+			s.typed.enter(held, bracketed)
 			s.input.push(s.held)
 			s.held = nil
 		}

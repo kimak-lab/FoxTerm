@@ -857,3 +857,89 @@ func TestSessionChangesWhileSending(t *testing.T) {
 		t.Errorf("typed %q", got)
 	}
 }
+
+// Ctrl+Enter in Claude Code sends what is in the input, so it answers a question like Enter does.
+func TestSendNow(t *testing.T) {
+	ask := func(t *testing.T, m *Manager, d *Delegated) string {
+		t.Helper()
+		m.Configure(Options{})
+		go m.Submit(t.Context(), "shop/a")
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if id := d.Info().ConfirmID; id != "" {
+				return id
+			}
+		}
+		t.Fatal("no question")
+		return ""
+	}
+
+	t.Run("answers the question", func(t *testing.T) {
+		m, d := newDelegated(t)
+		id := ask(t, m, d)
+		if m.Input("a", sendNow, "") == nil || d.typed() != "" {
+			t.Error("sent without the question")
+		}
+		if err := m.Input("a", sendNow, id); err != nil || d.typed() != sendNow || d.Info().Status != Working {
+			t.Error(err, d.Info().Status)
+		}
+	})
+	t.Run("in two parts", func(t *testing.T) {
+		m, d := newDelegated(t)
+		id := ask(t, m, d)
+		if err := m.Input("a", sendNow[:1], id); err != nil || d.Info().Status != Confirm {
+			t.Error(err, d.Info().Status)
+		}
+		if err := m.Input("a", sendNow[1:], id); err != nil || d.typed() != sendNow || d.Info().Status != Working {
+			t.Error(err, d.Info().Status)
+		}
+	})
+	t.Run("not in Codex", func(t *testing.T) {
+		m, d := newDelegated(t)
+		d.s.spec.Kind = Codex
+		id := ask(t, m, d)
+		if err := m.Input("a", sendNow, id); err != nil || d.typed() != sendNow || d.Info().Status != Confirm {
+			t.Error(err, d.Info().Status)
+		}
+	})
+	t.Run("empties the input", func(t *testing.T) {
+		m, d := newDelegated(t)
+		for _, data := range []string{"hello", sendNow} {
+			if err := m.Input("a", data, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+		if d.s.leftover {
+			t.Error("the prompt that was sent still counts as typed")
+		}
+	})
+	t.Run("does nothing in a dialog", func(t *testing.T) {
+		m, d := newDelegated(t)
+		_ = m.Hook("a", Event{Name: "PermissionRequest", Tool: "Bash", Key: "k"})
+		waiting := d.s.state.unanswered
+		if err := m.Input("a", sendNow, ""); err != nil || d.typed() != sendNow {
+			t.Error(err)
+		}
+		if d.s.leftover || waiting == 0 || d.s.state.unanswered != waiting {
+			t.Errorf("leftover %v, %d of %d not answered", d.s.leftover, d.s.state.unanswered, waiting)
+		}
+	})
+	t.Run("while a text is typed", func(t *testing.T) {
+		m, d := newDelegated(t)
+		d.write(t, "draft")
+		if err := m.Answer("a", d.ask(t).ConfirmID, send); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Input("a", sendNow, ""); err != nil {
+			t.Fatal(err)
+		}
+		d.settle(t)
+		if got := d.typed(); got != pasted("draft")+sendNow {
+			t.Errorf("typed %q", got)
+		}
+		_ = m.Hook("a", Event{Name: "UserPromptSubmit"})
+		if d.s.leftover {
+			t.Error("the prompt that was sent still counts as typed")
+		}
+	})
+}

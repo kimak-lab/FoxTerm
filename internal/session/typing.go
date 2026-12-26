@@ -8,6 +8,9 @@ import (
 const (
 	pasteStart = "\x1b[200~"
 	pasteEnd   = "\x1b[201~"
+	// sendNow is Ctrl+X Ctrl+S, which the window sends for Ctrl+Enter in Claude Code. It submits the
+	// input and the queued messages right away.
+	sendNow = "\x18\x13"
 )
 
 // typing follows what is typed into a program, to tell when Enter is pressed.
@@ -39,6 +42,23 @@ func (t *typing) enter(data string, bracketed bool) bool {
 		}
 	}
 	return pressed
+}
+
+// asEnterLocked returns the input with Enter in place of sendNow, to follow what is typed. A dialog
+// ignores sendNow, so there it is left out.
+func (s *session) asEnterLocked(data string) string {
+	if s.spec.Kind != Claude {
+		return data
+	}
+	enter := "\r"
+	if s.inDialogLocked() {
+		enter = ""
+	}
+	// The user can also press the two keys one after the other.
+	if strings.HasSuffix(s.typed.tail, sendNow[:1]) && strings.HasPrefix(data, sendNow[1:]) {
+		data = enter + data[1:]
+	}
+	return strings.ReplaceAll(data, sendNow, enter)
 }
 
 var (

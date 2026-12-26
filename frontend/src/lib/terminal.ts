@@ -6,7 +6,7 @@ import '@xterm/xterm/css/xterm.css';
 import { untrack } from 'svelte';
 import { SessionService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
-import { sendsAltBackspace } from '#lib/keys.ts';
+import { sendsAltBackspace, sendsQueued } from '#lib/keys.ts';
 import { projects } from '#lib/projects.svelte.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { TypingQueue } from '#lib/typing.ts';
@@ -220,13 +220,15 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		const paste = e.ctrlKey && e.shiftKey && e.code === 'KeyV';
 		const newline = kind !== Kind.Shell && e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey;
 		const deleteWord = sendsAltBackspace(e, kind === Kind.Shell, onWindows());
-		if (!copy && !paste && !newline && !deleteWord) return true;
+		const sendQueued = sendsQueued(e, kind === Kind.Claude);
+		if (!copy && !paste && !newline && !deleteWord && !sendQueued) return true;
 		e.preventDefault();
 		if (e.type === 'keydown') {
 			if (copy && term.hasSelection()) void Clipboard.SetText(term.getSelection());
 			if (paste) void Clipboard.Text().then((text) => term.paste(text));
 			if (newline) void send('\x1b\r'); // Alt+Enter: a new line in Claude Code and Codex
 			if (deleteWord) void send('\x1b\x7f'); // Alt+Backspace
+			if (sendQueued) void send('\x18\x13'); // Ctrl+X Ctrl+S, see sendNow in Go
 		}
 		return false;
 	});
