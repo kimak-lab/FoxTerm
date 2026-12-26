@@ -24,7 +24,7 @@ var sources = map[string]string{
 func TestNothingRunsWithoutPermission(t *testing.T) {
 	e := newEnv(t)
 	e.goplsInstalled()
-	e.typescriptInstalled(e.base, "7.1.2")
+	e.typescriptInstalled(e.npmPrefix(), "7.1.2")
 	e.project("shop", sources)
 	m := e.manager()
 
@@ -215,7 +215,7 @@ func TestQueries(t *testing.T) {
 // together. Only the lines around code are left out, and markup stays text.
 func TestTypeScriptHover(t *testing.T) {
 	e := newEnv(t)
-	e.typescriptInstalled(e.base, "7.1.2")
+	e.typescriptInstalled(e.npmPrefix(), "7.1.2")
 	e.project("shop", sources)
 	m := e.manager()
 	e.allow(m, "shop")

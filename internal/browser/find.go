@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"foxterm/internal/realpath"
 )
 
 // Install is how a browser is installed.
@@ -163,7 +165,7 @@ func in(path, folder string) bool {
 
 // resolve follows the links in path. It returns path itself if that fails.
 func resolve(path string) string {
-	if real, err := filepath.EvalSymlinks(path); err == nil {
+	if real, err := realpath.Resolve(path); err == nil {
 		return real
 	}
 	return path

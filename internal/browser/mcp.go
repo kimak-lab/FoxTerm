@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"foxterm/internal/realpath"
 )
 
 // An agent uses a browser through chrome-devtools-mcp, an MCP server that Node.js runs, and that
@@ -343,7 +345,7 @@ func (m *MCP) removeOld() {
 func (m *MCP) npm(node Node) (string, error) {
 	var folders []string
 	folders = append(folders, filepath.Dir(node.Path))
-	if real, err := filepath.EvalSymlinks(node.Path); err == nil {
+	if real, err := realpath.Resolve(node.Path); err == nil {
 		folders = append(folders, filepath.Dir(real))
 	}
 	var scripts []string
@@ -360,7 +362,7 @@ func (m *MCP) npm(node Node) (string, error) {
 	for _, path := range m.inPath(name) {
 		if runtime.GOOS == "windows" {
 			scripts = append(scripts, filepath.Join(filepath.Dir(path), "node_modules", "npm", "bin", "npm-cli.js"))
-		} else if real, err := filepath.EvalSymlinks(path); err == nil && strings.HasSuffix(real, ".js") {
+		} else if real, err := realpath.Resolve(path); err == nil && strings.HasSuffix(real, ".js") {
 			scripts = append(scripts, real)
 		}
 	}

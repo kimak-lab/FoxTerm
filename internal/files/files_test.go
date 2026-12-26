@@ -177,7 +177,7 @@ func TestEncoding(t *testing.T) {
 		t.Errorf("%+v", f)
 	}
 	for name, content := range map[string]string{
-		"nul":      "abc\x00def",
+		"zero":     "abc\x00def", // not "nul", which is a device on Windows
 		"utf16":    "\xff\xfea\x00b\x00",
 		"elf":      "\x7fELF\x02\x01\x01\x00\x00\x00",
 		"late-nul": strings.Repeat("a", MaxSize-1) + "\x00" + "more",

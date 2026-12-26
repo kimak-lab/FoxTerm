@@ -320,7 +320,8 @@ func TestUploadThroughALinkedFolder(t *testing.T) {
 	s := f.open("shop/api")
 	write(t, filepath.Join(s.Temp(), "shot.png"), "x")
 	for _, path := range []string{filepath.Join(f.project, "upload.txt"), filepath.Join(s.Temp(), "shot.png")} {
-		resolved, err := filepath.EvalSymlinks(path)
+		// The same file in the folder itself, which EvalSymlinks can read on Windows, unlike a junction.
+		resolved, err := filepath.EvalSymlinks(strings.Replace(path, linked, real, 1))
 		if err != nil {
 			t.Fatal(err)
 		}

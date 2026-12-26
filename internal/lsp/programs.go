@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"foxterm/internal/realpath"
 	"foxterm/internal/session"
 )
 
@@ -264,7 +265,7 @@ func isFile(p string) bool {
 
 // native returns the native program that a "tsc" stands for, or why there is none.
 func (f finder) native(tsc string) (string, string) {
-	real, err := filepath.EvalSymlinks(tsc)
+	real, err := realpath.Resolve(tsc)
 	if err != nil {
 		return "", ""
 	}
@@ -341,7 +342,7 @@ func inAny(path string, folders []string) bool {
 		return true
 	}
 	// Windows also has links that are followed differently, such as junctions.
-	if real, err := filepath.EvalSymlinks(path); err == nil {
+	if real, err := realpath.Resolve(path); err == nil {
 		for p := real; ; p = filepath.Dir(p) {
 			if is(p) {
 				return true

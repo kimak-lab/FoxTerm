@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"foxterm/internal/realpath"
 	"foxterm/internal/session"
 )
 
@@ -360,7 +361,7 @@ func (m *Manager) acquire(projectID string, l language) (*server, error) {
 		if f, ok := m.failures[k]; ok && time.Now().Before(f.until) {
 			return nil, errors.New(f.message)
 		}
-		dir, err := filepath.EvalSymlinks(folder)
+		dir, err := realpath.Resolve(folder)
 		if err != nil {
 			return nil, fmt.Errorf("The folder no longer exists: %s", folder)
 		}

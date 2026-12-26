@@ -25,6 +25,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"foxterm/internal/realpath"
 	"foxterm/internal/session"
 )
 
@@ -244,7 +245,7 @@ func (b *Bridge) Open(g *Grant) (*Session, error) {
 	}
 	if g.folder != "" {
 		s.project, _ = os.Stat(g.folder)
-		s.realProject, _ = filepath.EvalSymlinks(g.folder)
+		s.realProject, _ = realpath.Resolve(g.folder)
 	}
 	if err := s.write(b.host, token); err != nil {
 		_ = removeAgentFiles(b.config.Profiles.folder, name)
@@ -265,7 +266,7 @@ func (s *Session) write(host, token string) error {
 	if s.temp, err = os.Stat(s.Temp()); err != nil {
 		return errors.New("Cannot create the folder for the browser of the session.")
 	}
-	s.realTemp, _ = filepath.EvalSymlinks(s.Temp())
+	s.realTemp, _ = realpath.Resolve(s.Temp())
 	headers, err := json.Marshal(map[string]string{"Authorization": "Bearer " + token})
 	if err != nil {
 		return err
@@ -1391,7 +1392,7 @@ func (s *Session) upload(path string) (string, bool) {
 	if !mine && (s.grant.folder == "" || !in(path, s.grant.folder) && !in(path, s.realProject)) {
 		return "", false
 	}
-	real, err := filepath.EvalSymlinks(path)
+	real, err := realpath.Resolve(path)
 	if err != nil {
 		return "", false
 	}

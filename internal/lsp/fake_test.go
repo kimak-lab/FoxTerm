@@ -251,6 +251,15 @@ func (e *env) goplsInstalled() Program {
 	return Program{Language: Go, Path: e.program(filepath.Join(e.bin, "gopls")), GoPath: e.program(filepath.Join(e.bin, "go"))}
 }
 
+// npmPrefix is a prefix for typescriptInstalled whose "tsc" is on PATH. On Windows, npm puts its
+// commands in the prefix itself, elsewhere in bin.
+func (e *env) npmPrefix() string {
+	if runtime.GOOS == "windows" {
+		return e.bin
+	}
+	return e.base
+}
+
 // typescriptInstalled lays out a global TypeScript in prefix as npm does, and returns its native
 // program.
 func (e *env) typescriptInstalled(prefix, version string) Program {

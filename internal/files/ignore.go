@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"foxterm/internal/realpath"
 )
 
 const (
@@ -59,7 +61,7 @@ func (g *ignorer) above() *ignores {
 	g.global = g.parse(globalExcludes())
 	rules := &ignores{rules: g.global}
 
-	dir, err := filepath.EvalSymlinks(g.dir)
+	dir, err := realpath.Resolve(g.dir)
 	if err != nil {
 		return rules
 	}
@@ -146,6 +148,10 @@ func globalExcludes() []byte {
 // readIgnore returns a file of patterns in root, or nothing if it cannot be read. Like Git, it does
 // not follow a link.
 func readIgnore(root *os.Root, name string) []byte {
+	// Also checked here, because openResolved follows links on Windows.
+	if info, err := root.Lstat(name); err != nil || info.Mode()&fs.ModeSymlink != 0 {
+		return nil
+	}
 	f, _, err := openResolved(root, name, false)
 	if err != nil {
 		return nil

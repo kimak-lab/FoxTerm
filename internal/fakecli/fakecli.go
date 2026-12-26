@@ -72,10 +72,12 @@ type prompts struct {
 }
 
 func newPrompts() *prompts {
+	in := bufio.NewScanner(os.Stdin)
 	if cwd, _ := os.Getwd(); strings.HasSuffix(cwd, Pastes) {
+		readPastes(in)
 		fmt.Print("\x1b[?2004h")
 	}
-	return &prompts{Scanner: bufio.NewScanner(os.Stdin)}
+	return &prompts{Scanner: in}
 }
 
 func (p *prompts) Scan() bool {

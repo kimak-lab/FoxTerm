@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"foxterm/internal/realpath"
 )
 
 // ErrHidden means that the path is in a folder that Hide was called with.
@@ -49,7 +51,7 @@ func isHidden(root *os.Root, dir, resolved string) (bool, error) {
 	}
 
 	// The project itself can be in a hidden folder, also through a link.
-	above, err := filepath.EvalSymlinks(dir)
+	above, err := realpath.Resolve(dir)
 	if err != nil {
 		above = filepath.Clean(dir)
 	}

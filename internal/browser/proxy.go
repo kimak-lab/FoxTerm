@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"foxterm/internal/realpath"
 )
 
 // chrome-devtools-mcp reads and writes files itself, outside the bridge: a tool that saves its result
@@ -129,7 +131,7 @@ func RunProxy(args []string, in io.Reader, out, log io.Writer) error {
 		return errors.New("usage: foxterm " + ProxyCommand + " <temporary folder> <program> [argument...]")
 	}
 	temp := filepath.Clean(args[0])
-	real, err := filepath.EvalSymlinks(temp)
+	real, err := realpath.Resolve(temp)
 	if err != nil {
 		return fmt.Errorf("the temporary folder of the browser tools is gone: %w", err)
 	}
