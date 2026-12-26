@@ -62,6 +62,7 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 | `internal/settings` | The user's settings: storage, defaults, and checks |
 | `internal/control` | Unix socket between the app, `mcp`, and `hook` |
 | `internal/mcpserver` | MCP tools |
+| `internal/webguard` | Which calls of the page reach Go, and which pages the window may show |
 | `internal/notify` | Which terminals the user sees, and when to tell them about a session that needs them |
 | `internal/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
 | `internal/remote` | Remote access: who may connect (`access`), the connection (`wire`, `api`, `connect`), and both sides of it (`host`, `client`) |
@@ -71,6 +72,22 @@ GOOS=darwin CGO_ENABLED=0 go vet -tags purego . ./internal/...
 | `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com). Its components live in `src/lib/components/ui`; add more with `npx shadcn-svelte@latest add <name>` |
 
 `frontend/bindings` is generated from the Go services and is not committed.
+
+## What protects the page
+
+The page can type into terminals, so text that became a script or a call to Go could run commands. Show text from outside as text, never as HTML. Three things narrow the damage of a mistake there. None of them replaces that rule.
+
+**The Content Security Policy** limits what the page runs and loads: only its own scripts, without `eval` or inline event handlers, nothing from other addresses, and no frames or objects. It does not limit where the window goes, or requests that markup makes to the app itself. It is set in one place, the `csp` option in `frontend/vite.config.ts`. SvelteKit writes it into `index.html` with the hash of its inline script, and sends it as a header in `wails3 task dev`. It is relaxed only where something needs it:
+
+- `style-src 'unsafe-inline'`: xterm.js makes style elements and sets style attributes. So markup can still change how the app looks.
+- `img-src data:`: Vite puts small images, such as the logo, into the page as data URLs.
+- `connect-src ws://localhost:<port>`, in development only: Vite reloads the page over it.
+
+**`webguard.Middleware`** limits who can call Go. The page calls Go on a path of its own address, and in desktop builds Wails 3.2.0 also answers there to a plain `GET`, so to an image in the markup. The middleware only lets through a `POST` with the header of the Wails runtime, and not from another origin. It does not stop a script that runs in the page: that is what the policy is for.
+
+**`webguard.KeepOnOwnPages`** keeps the window on the page of the app, at `/`, whatever tries to leave: a link, markup, a script, or something dropped on the window. Another window would need the same call. To open a web page, call `Browser.OpenURL`: a plain link does nothing. On Windows it also blocks new windows and downloads. It does so through a part of Wails that is not public, and a test in `internal/webguard` checks it against the version in use.
+
+To change the policy, edit `frontend/vite.config.ts` and the expected directives in `csp_test.go`, build, and run `go test .`, which `wails3 task test` does not do. Then use the parts of the app that you changed, with the console of the web view open: it reports what the policy refused ("Refused to …"). The webviews differ, so check on each system, or say which one you checked. Do not add `'unsafe-inline'` or `'unsafe-eval'` to `script-src`, and put nothing that loads or runs before `%sveltekit.head%` in `frontend/src/app.html`, because the policy does not cover it.
 
 ## Rules to keep in mind
 

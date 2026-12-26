@@ -16,6 +16,11 @@ test('the tiles on screen are shown, with their full IDs', () => {
 	assert.deepEqual(view({ onScreen: new Set() }), []);
 });
 
+test('nothing is shown while something covers the terminals', () => {
+	assert.deepEqual(view({ covered: true }), []);
+	assert.deepEqual(view({ covered: true, maximized: { id: '2' } }), []);
+});
+
 test('only the terminals of the project on display are shown', () => {
 	assert.deepEqual(view({ terminals: [{ id: '4', name: 'shell' }] }), []);
 	assert.deepEqual(view({ terminals: [] }), []);

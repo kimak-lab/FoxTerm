@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import BotIcon from '@lucide/svelte/icons/bot';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
 	import LaptopIcon from '@lucide/svelte/icons/laptop';
@@ -21,6 +22,7 @@
 	import { settings } from '#lib/settings.svelte.ts';
 	import { fontFamily } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
+	import BrowserSettings from './browser-settings.svelte';
 	import KindIcon from './kind-icon.svelte';
 	import NotificationSettings from './notification-settings.svelte';
 	import Picker from './picker.svelte';
@@ -35,6 +37,7 @@
 		{ value: 'notifications', label: 'Notifications', icon: BellIcon },
 		{ value: 'clis', label: 'AI CLIs', icon: BotIcon },
 		{ value: 'mcp', label: 'MCP', icon: PlugIcon },
+		{ value: 'browser', label: 'Browser', icon: GlobeIcon },
 		{ value: 'remote', label: 'Remote access', icon: LaptopIcon }
 	];
 	const themes = [
@@ -68,7 +71,7 @@
 	async function saveProgram(key: keyof Programs, path: string) {
 		await settings.save((s) => ({ programs: { ...s.programs, [key]: path } }));
 		// Another version can offer other models.
-		if (key !== 'shell') void models[key].reload();
+		if (key === 'claude' || key === 'codex') void models[key].reload();
 	}
 
 	async function pick(key: keyof Programs) {
@@ -315,6 +318,9 @@
 					</Field.Group>
 				</Field.Set>
 			</Tabs.Content>
+
+			<!-- Only while it is shown, so that each visit looks for browsers and profiles again. -->
+			<Tabs.Content value="browser" class="grid gap-10">{#if group === 'browser'}<BrowserSettings />{/if}</Tabs.Content>
 
 			<Tabs.Content value="remote" class="grid gap-10"><RemoteSettings /></Tabs.Content>
 		</div>

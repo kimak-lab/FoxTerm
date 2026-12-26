@@ -640,6 +640,41 @@ func TestPortsInState(t *testing.T) {
 	}
 }
 
+// The log tells the connection for ports apart, so that it does not look as if the device had connected
+// twice. Such a connection can do nothing but ports, so the log is right about it.
+func TestConnectionForPortsOnly(t *testing.T) {
+	a := newApp(t)
+	p := a.project()
+	key := newKey(t)
+	if _, err := a.access.Add(key.Public().(ed25519.PublicKey), "Laptop"); err != nil {
+		t.Fatal(err)
+	}
+	a.connect(key).must("projects", struct{}{}, nil)
+	ports := a.connectAs(key, api.PortsHello("client-1"))
+	port := echo(t)
+	ports.turnOn(p.ID, port)
+	ports.must(api.Ping, nil, nil)
+	conn := ports.mustStream(p.ID, port)
+	if !works(conn) {
+		t.Error("the port does not work")
+	}
+	for _, op := range []string{"projects", "create-project"} {
+		if err := ports.call(op, struct{}{}, nil); err == nil || err.Code != api.NoRight {
+			t.Errorf("%s: %+v", op, err)
+		}
+	}
+	ports.must(api.PortOff, api.PortArgs{ProjectID: p.ID, Port: port}, nil)
+	ports.raw.Close()
+	eventually(t, "the end is in the log", func() bool {
+		return slices.ContainsFunc(a.log(), func(s string) bool { return strings.HasPrefix(s, "disconnect=") })
+	})
+	got := slices.DeleteFunc(a.log(), func(s string) bool { return !strings.Contains(s, "connect=") })
+	want := []string{"connect=ok Laptop", "connect=ok: for ports Laptop", "disconnect=ok: for ports Laptop"}
+	if !slices.Equal(got, want) {
+		t.Errorf("%q, want %q", got, want)
+	}
+}
+
 // Turning off one port leaves the others and their connections alone.
 func TestPortsAreSeparate(t *testing.T) {
 	a := newApp(t)

@@ -64,7 +64,7 @@ tasks:
       - npm install --no-audit --no-fund
 
   bindings:
-    sources: [service.go, settings.go, update.go, remote.go, notifications.go, internal/session/*.go, internal/settings/*.go, internal/remote/**/*.go]
+    sources: [service.go, settings.go, update.go, remote.go, notifications.go, browser.go, internal/session/*.go, internal/settings/*.go, internal/remote/**/*.go, internal/browser/*.go]
     generates: [frontend/bindings/**/*.ts]
     cmds:
       - wails3 generate bindings -ts -i -clean=true

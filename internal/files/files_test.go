@@ -306,6 +306,7 @@ func TestSecretFiles(t *testing.T) {
 	hidden := func(t *testing.T, dir, name string) {
 		t.Helper()
 		f := read(t, dir, name, false)
+		f.LinkedTo = "" // see TestLinkedTo
 		if f != (File{Secret: true, Size: int64(len(content))}) {
 			t.Errorf("%s: %+v", name, f)
 		}
@@ -334,6 +335,25 @@ func TestSecretFiles(t *testing.T) {
 			hidden(t, dir, name)
 		}
 	})
+}
+
+func TestLinkedTo(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "env/dev.env", "A=1")
+	write(t, dir, "notes.txt", "hello")
+	link(t, dir, ".env", "env/dev.env")
+	link(t, dir, "config", "env")
+	for name, want := range map[string]string{
+		"notes.txt": "", "env/dev.env": "",
+		".env": "env/dev.env", "config/dev.env": "env/dev.env",
+	} {
+		// Also without the text, so that the page knows it before it asks to see the file.
+		for _, reveal := range []bool{false, true} {
+			if f := read(t, dir, name, reveal); f.LinkedTo != want {
+				t.Errorf("%s leads to %q, want %q", name, f.LinkedTo, want)
+			}
+		}
+	}
 }
 
 // A secret folder can stand in the middle of where a link leads, and be a link itself.

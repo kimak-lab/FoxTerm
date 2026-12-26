@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 
+	"foxterm/internal/browser"
 	"foxterm/internal/session"
 )
 
@@ -115,6 +116,8 @@ type Programs struct {
 	Claude string `json:"claude"`
 	Codex  string `json:"codex"`
 	Shell  string `json:"shell"`
+	// Browser opens web pages with the profiles of FoxTerm.
+	Browser string `json:"browser"`
 }
 
 func Default() Settings {
@@ -182,6 +185,9 @@ func (s Settings) Check(old Settings) error {
 		if _, err := exec.LookPath(p[0]); err != nil {
 			return fmt.Errorf("This is not a program that can be run: %s", p[0])
 		}
+	}
+	if p := s.Programs.Browser; p != "" && p != old.Programs.Browser {
+		return browser.Check(p)
 	}
 	return nil
 }
@@ -260,5 +266,16 @@ var rules = []struct {
 		func(s *Settings, _ Settings) {
 			maps.DeleteFunc(s.Notifications.Computers, func(_ string, o OtherSessions) bool { return !o.valid() })
 		},
+	},
+	{
+		// A relative path would depend on the folder that the app was started in, which can be a
+		// project. Unlike the other programs, this one is checked also if the file was edited by hand.
+		func(s Settings) error {
+			if p := s.Programs.Browser; p != "" && !filepath.IsAbs(p) {
+				return fmt.Errorf("The program must be an absolute path: %s", p)
+			}
+			return nil
+		},
+		func(s *Settings, d Settings) { s.Programs.Browser = d.Programs.Browser },
 	},
 }

@@ -141,7 +141,8 @@ func (s *Server) handle(raw net.Conn) {
 	if err != nil {
 		return
 	}
-	if _, _, err := wire.Welcome(tls, api.Hello(s.cfg.App)); err != nil {
+	_, client, err := wire.Welcome(tls, api.Hello(s.cfg.App))
+	if err != nil {
 		var version *wire.VersionError
 		if errors.As(err, &version) {
 			s.cfg.Access.Log.Add(access.Event{Event: "connect", Result: "refused: version " + access.CleanName(version.Theirs.App),
@@ -152,6 +153,7 @@ func (s *Server) handle(raw net.Conn) {
 	_ = raw.SetDeadline(time.Time{})
 
 	c := newConn(s, raw, tls, caller.From)
+	c.portsOnly = slices.Contains(client.Features, api.FeaturePortsOnly)
 	if !s.add(c) {
 		return
 	}
@@ -204,7 +206,7 @@ func (s *Server) add(c *conn) bool {
 	s.work.Add(1)
 	s.mu.Unlock()
 	if approved {
-		s.cfg.Access.Log.Add(c.event("connect", "ok"))
+		s.cfg.Access.Log.Add(c.event("connect", c.okResult()))
 	} else {
 		time.AfterFunc(strangerTimeout, func() {
 			if _, ok := s.cfg.Access.Device(c.device); !ok && !s.enrolling(c) {
@@ -225,7 +227,7 @@ func (s *Server) remove(c *conn) {
 	}
 	s.mu.Unlock()
 	if _, ok := s.cfg.Access.Device(c.device); ok {
-		s.cfg.Access.Log.Add(c.event("disconnect", "ok"))
+		s.cfg.Access.Log.Add(c.event("disconnect", c.okResult()))
 	}
 	s.cfg.OnChange()
 }

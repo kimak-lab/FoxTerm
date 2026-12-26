@@ -3,7 +3,7 @@
 	import { Browser, Events } from '@wailsio/runtime';
 	import { RemoteAccessService } from '../../../bindings/foxterm';
 	import { AgentMode, type Event } from '../../../bindings/foxterm/internal/remote/access';
-	import type { DeviceInfo, SwitchState } from '../../../bindings/foxterm/internal/remote/host';
+	import type { ActivePort, DeviceInfo, SwitchState } from '../../../bindings/foxterm/internal/remote/host';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -86,6 +86,15 @@
 		return `Connected from ${[...new Set(list.map((c) => c.address))].join(', ')} since ${time(list[0].since)}`;
 	}
 
+	const portsOf = (d: DeviceInfo) => access?.ports?.filter((p) => p.deviceId === d.id) ?? [];
+
+	const turnOffPort = (p: ActivePort) =>
+		attempt(async () => {
+			await RemoteAccessService.TurnOffPort(p.deviceId, p.projectId, p.port);
+			// The row and its button go away, and the keyboard must not lose its place.
+			document.getElementById(`agents-${p.deviceId}`)?.focus();
+		});
+
 	const counted = (n: number, what: string) => `${n || 'no'} ${what}${n === 1 ? '' : 's'}`;
 
 	function agentAccess({ agents: { mode, projects, skipConfirm } }: DeviceInfo) {
@@ -157,8 +166,26 @@
 						<p class="text-muted-foreground wrap-anywhere">{connection(d)}</p>
 						<p class="text-muted-foreground">{agentAccess(d)}</p>
 					</div>
-					<Button variant="outline" size="sm" aria-label="Agents on {d.name}" onclick={() => (agentsOn = d.id)}>Agents…</Button>
+					<Button id="agents-{d.id}" variant="outline" size="sm" aria-label="Agents on {d.name}" onclick={() => (agentsOn = d.id)}>Agents…</Button>
 					<Button variant="outline" size="sm" aria-label="Remove {d.name}" onclick={() => askRemove(d)}>Remove…</Button>
+					{#if portsOf(d).length}
+						<div class="grid basis-full gap-2 border-t pt-2 text-sm">
+							<p class="text-muted-foreground wrap-anywhere">
+								Ports of this computer that are open on {d.name}. It can turn a port on again after you turn it off.
+							</p>
+							<ul class="grid gap-2" aria-label="Open ports on {d.name}">
+								{#each portsOf(d) as p (`${p.projectId}:${p.port}`)}
+									<li class="flex items-center gap-3">
+										<p class="min-w-0 flex-1 wrap-anywhere">
+											<span class="font-mono">{p.port}</span> · {p.project}
+											<span class="text-muted-foreground">· since {time(p.since)}</span>
+										</p>
+										<Button variant="outline" size="sm" aria-label="Turn off port {p.port} of {p.project} on {d.name}" onclick={() => turnOffPort(p)}>Turn off</Button>
+									</li>
+								{/each}
+							</ul>
+						</div>
+					{/if}
 				</div>
 			{:else}
 				<p class="text-muted-foreground text-sm">No device can connect yet.</p>
@@ -225,7 +252,9 @@
 								<span class="text-muted-foreground">{date(e.time)}</span>
 								{e.event}: {e.result}
 								<span class="text-muted-foreground">
-									{[e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project].filter(Boolean).join(' · ')}
+									{[e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project, e.port && `port ${e.port}`]
+										.filter(Boolean)
+										.join(' · ')}
 								</span>
 							</li>
 						{:else}

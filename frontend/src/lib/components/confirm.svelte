@@ -33,7 +33,8 @@
 <AlertDialog.Root open onOpenChange={(open) => !open && onclose()}>
 	<AlertDialog.Content>
 		<AlertDialog.Header>
-			<AlertDialog.Title>{question.title}</AlertDialog.Title>
+			<!-- A name in it can be long, without a space. -->
+			<AlertDialog.Title class="wrap-anywhere">{question.title}</AlertDialog.Title>
 			<AlertDialog.Description>{question.description}</AlertDialog.Description>
 		</AlertDialog.Header>
 		{#if error}<p class="text-destructive text-sm" role="alert">{error}</p>{/if}

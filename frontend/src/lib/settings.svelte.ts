@@ -12,9 +12,19 @@ class Settings {
 	dark = $derived(this.#state.dark);
 	/** The programs used where the settings name none. */
 	detected = $derived(this.#state.detected);
+	/** The browsers on this computer, also those that cannot be used. */
+	browsers = $derived(this.#state.browsers ?? []);
 
 	async load() {
 		this.#set(await SettingsService.Get());
+	}
+
+	/** Asks again, for what can change outside of the app, such as the installed browsers. */
+	reload() {
+		// Not while a save is on its way, or the answer could be older than what it saves.
+		const loaded = this.#saving.then(() => this.load());
+		this.#saving = loaded.catch(() => {});
+		return loaded;
 	}
 
 	/** Follows the desktop's theme. Returns a function that stops it. */

@@ -27,11 +27,21 @@ const (
 	// FeaturePorts means that the app knows the operations for ports, and the stream frames of package
 	// wire. A client must not send either to a host without it.
 	FeaturePorts = "ports"
+	// FeaturePortsOnly is not about what the app knows: the client says with it that this connection is
+	// only for ports. The host then says so in its log, and refuses the operations for anything else.
+	FeaturePortsOnly = "ports-only"
 )
 
 // Hello is what this app starts a connection with.
 func Hello(app string) wire.Hello {
 	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents, FeaturePorts}}
+}
+
+// PortsHello is what a client starts its connection for ports with.
+func PortsHello(app string) wire.Hello {
+	h := Hello(app)
+	h.Features = append(h.Features, FeaturePortsOnly)
+	return h
 }
 
 // Caller is the line that "foxterm connect" sends to the app. It says who runs it.

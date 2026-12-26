@@ -92,6 +92,17 @@ func TestMissingAndInvalidValuesGetDefaults(t *testing.T) {
 	}
 }
 
+// The browser is run later, so not even an edited file can make its path depend on the current folder.
+func TestRelativeBrowserIsDropped(t *testing.T) {
+	for _, path := range []string{"google-chrome", "./chrome", "../bin/brave"} {
+		body := `{"theme":"light","programs":{"browser":"` + path + `","claude":"claude-next"}}`
+		s, _, err := load(t, body)
+		if err != nil || s.Programs.Browser != "" || s.Programs.Claude != "claude-next" || s.Theme != Light {
+			t.Errorf("%s: %+v (%v)", path, s, err)
+		}
+	}
+}
+
 func TestCorruptFileIsKept(t *testing.T) {
 	for _, body := range []string{"{corrupt", `{"theme":"light","fontSize":"big"}`} {
 		s, path, err := load(t, body)
@@ -111,7 +122,7 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 	want := Settings{
 		Theme: System, Font: "Fira Code", FontSize: 16, Scrollback: 50_000, Kind: session.Shell,
-		Claude: Agent{"opus", session.DefaultMode}, Codex: Agent{"", session.AutoMode}, Programs: Programs{Shell: exe},
+		Claude: Agent{"opus", session.DefaultMode}, Codex: Agent{"", session.AutoMode}, Programs: Programs{Shell: exe, Browser: exe},
 		Notifications: Notifications{Enabled: true, Send: true, Details: true, Sound: true,
 			Muted:     []MutedProject{{ID: "one", Name: "playground"}, {ID: "pc:two", Name: "api"}},
 			Computers: map[string]OtherSessions{"pc": AgentSessions, "other": NoSessions}},
@@ -145,6 +156,9 @@ func TestCheck(t *testing.T) {
 		"missing program":  func(s *Settings) { s.Programs.Codex = file + "x" },
 		"not executable":   func(s *Settings) { s.Programs.Shell = file },
 		"folder":           func(s *Settings) { s.Programs.Shell = filepath.Dir(file) },
+		"relative browser": func(s *Settings) { s.Programs.Browser = "google-chrome" },
+		"missing browser":  func(s *Settings) { s.Programs.Browser = file + "x" },
+		"not a browser":    func(s *Settings) { s.Programs.Browser = file },
 		"other sessions":   func(s *Settings) { s.Notifications.Computers = map[string]OtherSessions{"pc": "some"} },
 	} {
 		s := Default()
@@ -156,6 +170,7 @@ func TestCheck(t *testing.T) {
 	// A program that has since been uninstalled does not block other changes.
 	old := Default()
 	old.Programs.Claude = "/gone"
+	old.Programs.Browser = filepath.Join(filepath.Dir(file), "gone")
 	s := old
 	s.FontSize = 14
 	if err := s.Check(old); err != nil {

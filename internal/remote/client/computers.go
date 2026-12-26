@@ -144,7 +144,8 @@ func (c *Computers) AddPort(projectID string, port Port) error {
 }
 
 // ChangePort changes the port of a project that has the same number on the other computer. If it is
-// on with another number here than the chosen one, it is turned off.
+// on with another number here than the chosen one, or with a chosen number that is not chosen anymore,
+// it is turned off.
 func (c *Computers) ChangePort(projectID string, port Port) error {
 	return c.changePorts(projectID, func(ports *Ports, computer, project string) error {
 		if err := ports.Change(computer, project, port); err != nil {

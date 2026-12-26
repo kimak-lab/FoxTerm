@@ -1,0 +1,168 @@
+import type { StateEffect } from '@codemirror/state';
+import { untrack } from 'svelte';
+import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+import { SessionService } from '../../bindings/foxterm';
+import type { File as FileData } from '../../bindings/foxterm/internal/files';
+import { errorText, type Project } from '#lib/projects.svelte.ts';
+import { shownFolders, type Folder } from '#lib/tree.ts';
+
+const WIDTH_KEY = 'files-panel-width';
+const DEFAULT_WIDTH = 35;
+
+/** The data of the "files-changed" event. */
+export interface FileChanges {
+	projectId: string;
+	/** gone tells that there is no folder or file to read at the path anymore. */
+	changes: { path: string; folder: boolean; gone: boolean }[];
+}
+
+/** The files panel of one project. */
+export class ProjectFiles {
+	open: boolean;
+	maximized: boolean;
+	/** The key of the row of the tree where the keyboard is. */
+	active = $state('');
+	#file = $state<string>();
+	/** Where the open file is scrolled to, as its viewer remembers it. */
+	fileScroll?: StateEffect<unknown>;
+	/**
+	 * What was read last of the open file, to show if it cannot be read anymore. It is not kept for a
+	 * file with a secret name.
+	 */
+	lastRead?: FileData;
+	/** Set by the viewer of the open file: it has changed on disk, and gone tells that it was not there. */
+	onfile?: (gone: boolean) => void;
+	readonly folders = new SvelteMap<string, Folder>();
+	readonly expanded = new SvelteSet<string>();
+	scrollTop = 0;
+	/** The panel has just been opened, so the keyboard goes there. */
+	wantsFocus = false;
+
+	/** The latest request for each folder, because answers can arrive in another order. */
+	#requests = new Map<string, number>();
+
+	readonly projectId: string;
+	readonly folder: string;
+
+	constructor(projectId: string, folder: string, { open = false, maximized = false } = {}) {
+		this.projectId = projectId;
+		this.folder = folder;
+		this.open = $state(open);
+		this.maximized = $state(maximized);
+	}
+
+	/** The file that is open in the viewer, if any. */
+	get file() {
+		return this.#file;
+	}
+
+	set file(path: string | undefined) {
+		if (path === this.#file) return;
+		this.#file = path;
+		this.fileScroll = undefined;
+		this.lastRead = undefined;
+	}
+
+	async load(path: string) {
+		const request = (this.#requests.get(path) ?? 0) + 1;
+		this.#requests.set(path, request);
+		// What was listed before stays on screen until the new list is there.
+		untrack(() => {
+			if (!this.folders.get(path)?.entries) this.folders.set(path, {});
+		});
+		let folder: Folder;
+		try {
+			// Watched first, so that no change after the listing is missed.
+			await this.watch();
+			const list = await SessionService.ListFolder(this.projectId, path);
+			folder = { entries: list.entries ?? [], truncated: list.truncated };
+		} catch (e) {
+			folder = { error: errorText(e) };
+		}
+		if (this.#requests.get(path) === request) this.folders.set(path, folder);
+	}
+
+	/** Tells Go to watch what the panel shows of the project. */
+	watch(): Promise<void> {
+		return filesPanel.watch(this.projectId, shownFolders(this.expanded), this.file === undefined ? [] : [this.file]);
+	}
+
+	/** Takes in what has changed on disk. A file that is open is up to its viewer. */
+	changed({ projectId, changes }: FileChanges) {
+		if (projectId !== this.projectId) return;
+		for (const { path, folder, gone } of changes) {
+			if (folder) void this.load(path);
+			else if (path === this.file) this.onfile?.(gone);
+		}
+	}
+
+	/** Lists the project folder and the open folders again. */
+	refresh() {
+		untrack(() => {
+			for (const path of ['', ...this.expanded]) void this.load(path);
+		});
+	}
+
+	expand(path: string) {
+		this.expanded.add(path);
+		for (const p of this.expanded) {
+			if (p === path || p.startsWith(`${path}/`)) void this.load(p);
+		}
+	}
+
+	collapse(path: string) {
+		this.expanded.delete(path);
+	}
+}
+
+class FilesPanel {
+	#projects = new Map<string, ProjectFiles>();
+	/** The share of the space that the panel takes, in percent. Only this window needs it. */
+	width = Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH;
+	/** The share of the panel that the tree takes while a file is open, in percent. */
+	treeSize = 35;
+	#watched = '';
+	#watching = Promise.resolve();
+
+	constructor() {
+		// Go may still watch for a page that was here before this one was loaded again.
+		void this.watch('', [], []);
+	}
+
+	/** The panel of a project. It starts over if the folder of the project has changed. */
+	of({ id, path }: Pick<Project, 'id' | 'path'>): ProjectFiles {
+		let files = this.#projects.get(id);
+		if (files?.folder !== path) {
+			files = new ProjectFiles(id, path, files);
+			this.#projects.set(id, files);
+		}
+		return files;
+	}
+
+	/**
+	 * Replaces what Go watches, and resolves once it does. Without a project, nothing is watched.
+	 * The calls go one after the other, because Go may answer them in another order.
+	 */
+	watch(projectId: string, folders: string[], files: string[]): Promise<void> {
+		const key = JSON.stringify([projectId, folders, files]);
+		if (key !== this.#watched) {
+			this.#watched = key;
+			this.#watching = this.#watching.then(async () => {
+				try {
+					await SessionService.WatchFiles(projectId, folders, files);
+				} catch {
+					// The listing says what is wrong. The next call tries again.
+					this.#watched = '';
+				}
+			});
+		}
+		return this.#watching;
+	}
+
+	resize(width: number) {
+		this.width = width;
+		localStorage.setItem(WIDTH_KEY, String(Math.round(width * 10) / 10));
+	}
+}
+
+export const filesPanel = new FilesPanel();

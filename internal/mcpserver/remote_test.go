@@ -37,8 +37,31 @@ func TestAgentsCannotReachRemoteAccess(t *testing.T) {
 		if pkg == "foxterm/internal/files" {
 			t.Errorf("MCP or the control socket uses %s", pkg)
 		}
+		// Nor choose the browser, which is a program that the app runs, or look at its profiles.
+		if pkg == "foxterm/internal/browser" {
+			t.Errorf("MCP or the control socket uses %s", pkg)
+		}
 	}
 }
+
+// A device of another computer must not learn or choose what this one runs as its browser.
+func TestDevicesCannotReachTheBrowser(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", "../remote/host").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if !strings.Contains(string(out), "foxterm/internal/session") {
+		t.Fatalf("unexpected list: %s", out)
+	}
+	for pkg := range strings.Lines(string(out)) {
+		if pkg = strings.TrimSpace(pkg); pkg == "foxterm/internal/browser" || pkg == "foxterm/internal/settings" {
+			t.Errorf("remote access uses %s", pkg)
+		}
+	}
+}
+
+// aboutBrowser matches the names, descriptions, and arguments of tools for the browser and its profiles.
+var aboutBrowser = regexp.MustCompile(`(?i)browser|profile`)
 
 // aboutPorts matches "port" and "ports" as words, also in names such as add_port, and not "report".
 var aboutPorts = regexp.MustCompile(`(?i)(^|[^a-z])ports?([^a-z]|$)|forward`)
@@ -56,7 +79,12 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			"notify", "notification", "notifications", "send-notification", "send-test", "test-notification", "withdraw-notification",
 			"save-settings", "set-notifications", "mute", "unmute", "remote-notify", "remote-settings",
 			// The files of a project are only shown to the user.
-			"files", "list-files", "list-folder", "read-file", "open-file", "show-file", "remote-files", "remote-read-file"} {
+			"files", "list-files", "list-folder", "read-file", "open-file", "show-file", "remote-files", "remote-read-file",
+			// The choice of the browser is only for the user.
+			"browser", "browsers", "set-browser", "find-browsers",
+			// So are its profiles, which hold the logins of the user.
+			"profile", "profiles", "list-profiles", "create-profile", "new-profile", "rename-profile", "delete-profile", "set-profile",
+			"open-profile", "browser-profiles", "remote-profiles", "remote-create-profile", "remote-delete-profile"} {
 			if code, body := post(t, socket, op, []byte(`{"id":"x","remoteAccess":true}`)); code != 404 {
 				t.Errorf("%s: %d %s", op, code, body)
 			}
@@ -75,7 +103,7 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if aboutPorts.Match(all) || aboutNotifications.Match(all) {
+			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) {
 				t.Errorf("%s: %s", tool.Name, all)
 			}
 			text := strings.ToLower(tool.Name + " " + tool.Description)

@@ -2,13 +2,13 @@
 
 Use the terminals of one of your computers from another one. In this guide, the **host** is the computer that runs the terminals, and the **client** is the one you sit at. Both need FoxTerm.
 
-FoxTerm opens no network port. The client runs the `ssh` of its system, which starts `foxterm connect` on the host, and that connects to the FoxTerm app that is already open there. The terminals keep running on the host when the client disconnects.
+FoxTerm opens no port to your network. The only ports that it opens are [ports on `localhost` of the client that you turn on](#open-a-port-of-the-host). The client runs the `ssh` of its system, which starts `foxterm connect` on the host, and that connects to the FoxTerm app that is already open there. The terminals keep running on the host when the client disconnects.
 
 > [!WARNING]
 > A client that you approve can do everything that you can do in FoxTerm on the host: type, answer permission dialogs, and open shells. Only approve your own computers.
 
 > [!NOTE]
-> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. Nothing here has been tested on Windows yet, neither as the host nor as the client.
+> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. Nothing here has been tested on Windows yet, neither as the host nor as the client.
 
 ## Requirements
 
@@ -160,6 +160,52 @@ Change the choice under **Agents…** on the host. It applies right away: waitin
 
 If the host restarts, the sessions of agents are saved like all others. Agents see them, but only you can open them again.
 
+## Open a port of the host
+
+A dev server on the host that listens on `localhost`, such as Vite on port 5173, can be opened in the browser of the client. FoxTerm carries the connections over ssh, so the dev server does not have to listen on the network, and you do not set up a tunnel. Both computers need a version of FoxTerm that has this.
+
+1. On the client, open a project of the host, and choose **Ports** at the top.
+2. Choose **Add port…**, enter the number that the dev server listens on, and choose **Add**.
+3. Choose **Turn on**, and then **Open**.
+
+A click on a link to `localhost`, `127.0.0.1`, or `[::1]` in a terminal of the host does not open the client's own `localhost`. FoxTerm asks whether to open that port of the host, and **Turn on and open** adds it, turns it on, and opens the link. While the port is on, such links open right away. Other links, also ones with a name that only points to `127.0.0.1` in DNS, open in the browser of the client as they are.
+
+The ports of a project are saved on the client, but all of them are off after FoxTerm starts again. A port that is on turns on again by itself after the connection was lost, with the same number. Connections that were open then are broken off.
+
+FoxTerm on the host only connects to `localhost` of the host, to `::1` or else to `127.0.0.1`. It does not reach other computers of the host's network, and there is no UDP. A device can have at most 64 ports on and 128 connections open at the same time.
+
+### Who can use a port that is on
+
+> [!WARNING]
+> While a port is on, every program on the client can use it, including AI agents and other users of that computer. Web pages in your browser can also send requests to it, as to any dev server on your own computer. Browsers share `localhost` cookies between all ports, so the dev server of the host and programs on the client's `localhost` get each other's cookies, and can replace them.
+
+The client only listens on `127.0.0.1` and `::1`, not on the network. Agents cannot turn a port on, on either computer: there is no tool for it over MCP. An agent on the host can start a dev server and ask you to turn its port on.
+
+### Turn a port off
+
+- **On the client:** choose **Turn off** under **Ports**. The sidebar shows how many ports of each project are on.
+- **On the host:** **Settings > Remote access** lists the open ports under each device, with **Turn off** for each. The device can turn the port on again, but it does not do that by itself. The host remembers this until FoxTerm on it restarts or remote access is turned off. This matters only if the client has not heard of it, because the connection was lost just then.
+- **For good:** [remove the device](#take-access-away). Removing it, or turning remote access off, closes its ports and their connections at once. After remote access is turned on again, a client that is still approved turns its ports on again by itself.
+
+### The number on the client
+
+FoxTerm uses the same number on the client if it can, and otherwise the next free one. It shows the number and the reason: another program uses it, it is below 1024 and needs administrator rights, the system reserves it, or your browser blocks it. The pencil next to a port lets you choose the number.
+
+If the number differs, things that name the original one can fail:
+
+- Sign-in redirects, such as the `redirect_uri` of OAuth. They go to the original number on the client. Signing in with a real provider has not been tried.
+- CORS rules and WebSocket `Origin` checks that list the original number, and API or WebSocket addresses with the number written into the app.
+- Vite with a fixed `server.ws.clientPort` loses hot reload.
+- In Next.js, `redirect(new URL('/path', request.url))` in a route handler goes to the original number.
+
+The same number on both computers avoids all of these. If another program on the client has it, end that program, then turn the port off and on again. If you chose another number, empty that field.
+
+### Dev servers
+
+- `next dev` listens on all interfaces by default, so other computers in your network can reach it without FoxTerm. Use `next dev -H localhost` to prevent that.
+- Open the page as `localhost`, as FoxTerm does. Next.js refuses hot reload for a page that is opened as `[::1]`.
+- "Nothing listens on port 5173 on desktop." appears under **Ports** after the browser has tried to connect and no program answered on the host.
+
 ## Over the internet
 
 Use a VPN, and connect to the address that the host has in the VPN. FoxTerm refuses every other address: it only accepts connections from local networks and VPNs, which means `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`. There is no setting to change that.
@@ -168,7 +214,7 @@ Do not work around this. A port that your router forwards, a jump host, or a pub
 
 ## Take access away
 
-Remove a device under **Settings > Remote access** on the host. It is disconnected right away, and cannot connect again without a new approval. Three things stay:
+Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, and it cannot connect again without a new approval. Three things stay:
 
 - What the device has already shown or copied cannot be taken back.
 - Its ssh key still works. Remove its line from the `authorized_keys` file too. Someone who has that key can log in to the host and do much more than FoxTerm allows.
@@ -186,7 +232,7 @@ If a computer is lost, do both. **Replace…** next to the key of the computer r
 
 The keys and the lists are in the folder `remote` next to `settings.json`, which only your user can open. On Windows, the private keys are also encrypted for your user. Remote access makes this folder when you first turn it on or add a computer.
 
-The log has who connected, from where, and what they opened, changed, or were refused. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, whether you sent or declined a prompt, and which prompts were sent without asking you. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
+The log has who connected, from where, and what they opened, changed, or were refused. While ports are on, a device has a second connection for them, which the log marks as `for ports`. It has which port of which project was turned on and off, but never what goes through it or which pages were opened. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, whether you sent or declined a prompt, and which prompts were sent without asking you. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
 
 ## If it does not work
 
@@ -199,6 +245,16 @@ The log has who connected, from where, and what they opened, changed, or were re
 | FoxTerm was not found on the other computer | FoxTerm is installed in another folder. Enter the full path as the command, such as `/opt/foxterm connect` |
 | The other computer has a different key than before | If you have replaced the key there, remove the computer and add it again. If not, find out why before you connect |
 | This computer is not approved on the other one anymore | It was removed there. Remove the computer here, and add it again |
+
+Under **Ports**, you can also see these:
+
+| Message | What to do |
+|---|---|
+| Nothing listens on port 5173 on desktop | Start the dev server on the host, and check which number it uses |
+| Port 8000 is in use on this computer | You chose this number. Choose another one, or end the program that uses it |
+| desktop turned this port off | Someone turned it off on the host. Turn it on again if that was not meant |
+| Your browser blocks port 6000 | Choose another number for this computer |
+| FoxTerm on desktop is too old for this | Update FoxTerm on the host |
 
 An agent can report these:
 

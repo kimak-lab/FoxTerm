@@ -149,6 +149,11 @@ type device struct {
 
 func (a *app) connect(key ed25519.PrivateKey) *device {
 	a.t.Helper()
+	return a.connectAs(key, api.Hello("client-1"))
+}
+
+func (a *app) connectAs(key ed25519.PrivateKey, hello wire.Hello) *device {
+	a.t.Helper()
 	raw, status := a.begin(caller)
 	if status != "ok" {
 		a.t.Fatal(status)
@@ -157,7 +162,7 @@ func (a *app) connect(key ed25519.PrivateKey) *device {
 	if err != nil {
 		a.t.Fatal(err)
 	}
-	if _, _, err := wire.Greet(tls, api.Hello("client-1")); err != nil {
+	if _, _, err := wire.Greet(tls, hello); err != nil {
 		a.t.Fatal(err)
 	}
 	d := &device{t: a.t, raw: raw, tls: tls, w: wire.NewWriter(tls, wire.MaxToHost), answers: map[uint64]chan api.Message{},

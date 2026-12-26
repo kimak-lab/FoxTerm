@@ -240,6 +240,20 @@ func TestPortsAreOffUntilTurnedOn(t *testing.T) {
 	if !slices.Equal(p.hostPorts(), []int{remote}) {
 		t.Error(p.hostPorts())
 	}
+	// The host is told what the second connection is for, so that its log does not have two alike.
+	log, err := p.far.access.Log.Recent(100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var connects []string
+	for _, e := range slices.Backward(log) {
+		if e.Event == "connect" {
+			connects = append(connects, e.Result)
+		}
+	}
+	if !slices.Equal(connects, []string{"ok", "ok: for ports"}) {
+		t.Errorf("%q", connects)
+	}
 
 	p.computers.Close()
 	next := NewComputers(p.computers.cfg)
@@ -350,6 +364,45 @@ func outage(t *testing.T) time.Duration {
 
 // The network is gone for a while, either with an error or with silence. The port keeps its number
 // here meanwhile, and works again afterwards without the user doing anything.
+// A number that the user has chosen for a port that is on goes with the choice: without it, the port
+// does not stay on that number with a note that says it was chosen.
+func TestPortNumberChoiceTakenBack(t *testing.T) {
+	p := newPorts(t)
+	remote := devServer(t, 100)
+	before := p.turnOn(remote) // another one than remote, which the dev server has here
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chosen := l.Addr().(*net.TCPAddr).Port
+	l.Close()
+	change := func(local int) {
+		t.Helper()
+		if err := p.computers.ChangePort(p.project, Port{Remote: remote, Local: local}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	change(0) // nothing was chosen, so nothing changes
+	if f := p.of(remote); f.Status != ForwardOn || f.Local != before {
+		t.Errorf("%+v", f)
+	}
+	change(chosen)
+	if f := p.of(remote); f.Status != "" {
+		t.Errorf("%+v", f)
+	}
+	if local := p.turnOn(remote); local != chosen || p.of(remote).Moved != MovedChosen {
+		t.Errorf("%+v", p.of(remote))
+	}
+	change(0)
+	if f := p.of(remote); f.Status != "" {
+		t.Errorf("the choice is gone, but the port keeps it: %+v", f)
+	}
+	if local := p.turnOn(remote); local == chosen || p.of(remote).Moved != MovedInUse {
+		t.Errorf("%+v", p.of(remote))
+	}
+}
+
 func TestPortsComeBack(t *testing.T) {
 	for name, cut := range map[string]bool{"cut": true, "silent": false} {
 		t.Run(name, func(t *testing.T) {

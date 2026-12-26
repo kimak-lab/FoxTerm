@@ -45,6 +45,12 @@ func (s *RemoteAccessService) SetAgents(id string, agents access.Agents, closeSe
 	return s.host.SetAgents(id, agents, closeSessions)
 }
 
+// TurnOffPort closes a port of this computer that a device has on, and its connections. The user of
+// the device may turn it on again.
+func (s *RemoteAccessService) TurnOffPort(deviceID, projectID string, port int) error {
+	return s.host.TurnOffPort(deviceID, projectID, port)
+}
+
 // ReplaceKey removes all devices and gives this computer another key.
 func (s *RemoteAccessService) ReplaceKey() error { return s.host.ReplaceKey() }
 

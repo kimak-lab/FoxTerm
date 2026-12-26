@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"slices"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -19,6 +21,14 @@ type SessionService struct {
 	visible   *notify.Visible
 	// looked is told when what the user sees has changed.
 	looked chan<- struct{}
+	// watcher looks at what the files panel shows.
+	watcher files.Watcher
+}
+
+// FileChanges is the data of the "files-changed" event.
+type FileChanges struct {
+	ProjectID string         `json:"projectId"`
+	Changes   []files.Change `json:"changes"`
 }
 
 // Projects returns the projects of this computer. RemoteComputersService has the ones of others.
@@ -88,6 +98,32 @@ func (s *SessionService) ReadFile(projectID, path string, reveal bool) (files.Fi
 		return files.File{}, err
 	}
 	return files.Read(dir, path, reveal)
+}
+
+// WatchFiles replaces what is watched for the files panel by folders and files of a project of this
+// computer, with paths as for ListFolder. A "files-changed" event tells when they change. An empty
+// projectID, or no paths, ends all watching. What is read after it has returned is up to date, or
+// will be reported.
+func (s *SessionService) WatchFiles(projectID string, folders, names []string) error {
+	var dir string
+	if projectID != "" {
+		// Not ProjectFolder: a folder that is gone is watched until it is there again.
+		projects := s.manager.Projects()
+		i := slices.IndexFunc(projects, func(p session.Project) bool { return p.ID == projectID })
+		if i < 0 {
+			s.watcher.Stop()
+			return errors.New("There is no such project on this computer.")
+		}
+		dir = projects[i].Path
+	}
+	if dir == "" {
+		s.watcher.Stop()
+		return nil
+	}
+	s.watcher.Watch(dir, folders, names, func(changes []files.Change) {
+		application.Get().Event.Emit("files-changed", FileChanges{ProjectID: projectID, Changes: changes})
+	})
+	return nil
 }
 
 // SetLayout saves how the terminals of a project of this computer are arranged on screen. The window

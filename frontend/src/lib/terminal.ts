@@ -7,13 +7,14 @@ import { untrack } from 'svelte';
 import { SessionService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
 import { sendsAltBackspace, sendsQueued } from '#lib/keys.ts';
+import { loopbackLink, type LoopbackLink } from '#lib/links.ts';
 import { projects } from '#lib/projects.svelte.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { TypingQueue } from '#lib/typing.ts';
 import { OutputOrder, type Output } from '#lib/updates.ts';
 
 // The background and foreground must match the ones in internal/session/terminal.go.
-const darkTheme: ITheme = {
+export const darkTheme: ITheme = {
 	background: '#0a0a0a',
 	foreground: '#dfe1e7',
 	cursor: '#e8a15c',
@@ -37,7 +38,7 @@ const darkTheme: ITheme = {
 	brightWhite: '#f5f6f8'
 };
 
-const lightTheme: ITheme = {
+export const lightTheme: ITheme = {
 	background: '#ffffff',
 	foreground: '#24292f',
 	cursor: '#b45309',
@@ -88,8 +89,19 @@ const isRemote = (id: string) => id.includes(':');
 
 const decode = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 
-const openLink = (_: MouseEvent, url: string) => {
-	if (/^https?:\/\//i.test(url)) void Browser.OpenURL(url);
+/** Opens a link to a port of the computer that a terminal is on, which is not this one. */
+let openPort: (terminalId: string, link: LoopbackLink) => void = () => {};
+
+export function setPortOpener(open: typeof openPort) {
+	openPort = open;
+}
+
+/** Opens a link that was clicked in a terminal. */
+const openLink = (id: string) => (_: MouseEvent, url: string) => {
+	if (!/^https?:\/\//i.test(url)) return;
+	const link = isRemote(id) ? loopbackLink(url) : undefined;
+	if (link) openPort(id, link);
+	else void Browser.OpenURL(url);
 };
 
 /** The emulator on the Go side already answers terminal queries, so xterm.js must not answer too. */
@@ -160,8 +172,16 @@ let requested: string | undefined;
 /** The terminal that last received typing. */
 let last: string | undefined;
 
+/** Makes the terminals reachable, if something of the page covers them. */
+let uncover = () => {};
+
+export function setUncover(fn: typeof uncover) {
+	uncover = fn;
+}
+
 /** Moves typing to a terminal, as soon as that terminal is ready. */
 export function focusTerminal(id: string) {
+	uncover();
 	const view = views.get(id);
 	requested = view ? undefined : id;
 	view?.focus();
@@ -201,11 +221,11 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	const term = new Terminal({
 		// A change of settings must not remount the terminal.
 		...untrack(look),
-		linkHandler: { activate: openLink }
+		linkHandler: { activate: openLink(id) }
 	});
 	const fit = new FitAddon();
 	term.loadAddon(fit);
-	term.loadAddon(new WebLinksAddon(openLink));
+	term.loadAddon(new WebLinksAddon(openLink(id)));
 	silenceReplies(term);
 	term.open(host);
 

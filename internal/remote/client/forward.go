@@ -204,7 +204,8 @@ func (f *forwarder) change(project string, port Port) {
 	f.mu.Lock()
 	switch p := f.on[key]; {
 	case p == nil:
-	case p.local != nil && port.Local != 0 && port.Local != p.local.Number:
+	// Another number than the one the port has, or no choice anymore for one that has the chosen number.
+	case p.local != nil && port.Local != p.local.Number && (port.Local != 0 || p.local.Moved == MovedChosen):
 		f.turnOffLocked(key, "")
 	default:
 		p.port = port

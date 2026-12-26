@@ -43,6 +43,8 @@ type conn struct {
 	device  string // see access.DeviceID
 	address string
 	since   time.Time
+	// portsOnly is what the client has said in its hello, see api.FeaturePortsOnly.
+	portsOnly bool
 
 	ctx     context.Context // ends with the connection
 	cancel  context.CancelFunc
@@ -112,6 +114,23 @@ func (c *conn) event(name, result string) access.Event {
 		e.Device, e.Person = d.Name, string(d.Role)
 	}
 	return e
+}
+
+// okResult is the result of an entry of the log about the connection itself.
+func (c *conn) okResult() string {
+	if c.portsOnly {
+		return "ok: for ports"
+	}
+	return "ok"
+}
+
+// forPortsToo reports whether a connection that is only for ports may ask for an operation.
+func forPortsToo(op string) bool {
+	switch op {
+	case api.Ping, api.PortOn, api.PortOff, api.PortOpen, api.PortWindow, api.PortClose:
+		return true
+	}
+	return false
 }
 
 // run handles requests until the connection ends.
@@ -201,6 +220,11 @@ func (c *conn) answer(id uint64, result any, err error) {
 
 // handle runs a request. Requests that depend on the order run right away, and the others side by side.
 func (c *conn) handle(req api.Request) {
+	// So that the log does not have "for ports" for a connection that does something else.
+	if c.portsOnly && !forPortsToo(req.Op) {
+		c.refuse(req, access.ErrNoRight)
+		return
+	}
 	switch req.Op {
 	case api.Ping:
 		c.answer(req.ID, api.Pong{Now: time.Now().UnixMilli()}, nil)

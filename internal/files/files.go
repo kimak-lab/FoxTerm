@@ -77,6 +77,9 @@ type File struct {
 	// Secret tells that the name is one of a file that usually holds secrets. That is only a guess
 	// from the name: other files can hold secrets too.
 	Secret bool `json:"secret"`
+	// LinkedTo is the path of the file that was read if links led there from the path that was
+	// asked for, else empty. It tells when a path stands for another file than it did before.
+	LinkedTo string `json:"linkedTo"`
 }
 
 // List returns the content of one folder of the project in dir. An empty name is dir itself.
@@ -169,6 +172,9 @@ func Read(dir, name string, reveal bool) (File, error) {
 	defer f.Close()
 
 	out := File{Size: info.Size(), Secret: secret || secretAsOpened(root, f, resolved)}
+	if resolved != name {
+		out.LinkedTo = resolved
+	}
 	if out.Secret && !reveal {
 		return out, nil
 	}
@@ -227,6 +233,12 @@ func resolve(dir, name string) (root *os.Root, resolved string, secret bool, err
 		return nil, "", false, fail(err)
 	}
 	resolved, secret, err = follow(root, filepath.ToSlash(dir), name)
+	if err == nil {
+		var yes bool
+		if yes, err = isHidden(root, dir, resolved); yes {
+			err = ErrHidden
+		}
+	}
 	if err != nil {
 		root.Close()
 		return nil, "", false, err

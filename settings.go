@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"foxterm/internal/browser"
 	"foxterm/internal/session"
 	"foxterm/internal/settings"
 )
@@ -22,6 +23,8 @@ type SettingsState struct {
 	Dark bool `json:"dark"`
 	// Detected are the programs used where the settings name none.
 	Detected settings.Programs `json:"detected"`
+	// Browsers are the ones found on this computer, also those that cannot be used.
+	Browsers []browser.Browser `json:"browsers"`
 }
 
 // SettingsService is the settings API used by the UI.
@@ -79,7 +82,20 @@ func (s *SettingsService) get() settings.Settings {
 
 func (s *SettingsService) Get() SettingsState {
 	current := s.get()
-	return SettingsState{Settings: current, Dark: s.dark(current.Theme), Detected: detectPrograms()}
+	browsers := s.findBrowsers()
+	return SettingsState{Settings: current, Dark: s.dark(current.Theme), Detected: detectPrograms(browsers), Browsers: browsers}
+}
+
+// findBrowsers does not take what PATH finds in the folder of a project, where agents write.
+func (s *SettingsService) findBrowsers() []browser.Browser {
+	var projects []string
+	// There is none yet while the app starts.
+	if s.manager != nil {
+		for _, p := range s.manager.Projects() {
+			projects = append(projects, p.Path)
+		}
+	}
+	return browser.Find(projects...)
 }
 
 // Save checks and stores the settings, then applies them right away.
@@ -196,10 +212,13 @@ func windowColour(dark bool) application.RGBA {
 	return application.NewRGB(255, 255, 255)
 }
 
-func detectPrograms() settings.Programs {
+func detectPrograms(browsers []browser.Browser) settings.Programs {
+	// Without a browser that can be used, there is none.
+	chosen, _ := browser.Select("", browsers)
 	return settings.Programs{
-		Claude: findProgram("CLAUDE_BIN", "claude"),
-		Codex:  findProgram("CODEX_BIN", "codex"),
-		Shell:  session.DefaultShell(os.Environ()),
+		Claude:  findProgram("CLAUDE_BIN", "claude"),
+		Codex:   findProgram("CODEX_BIN", "codex"),
+		Shell:   session.DefaultShell(os.Environ()),
+		Browser: chosen.Path,
 	}
 }

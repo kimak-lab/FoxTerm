@@ -24,6 +24,7 @@ import (
 	"foxterm/internal/remote/host"
 	"foxterm/internal/session"
 	"foxterm/internal/settings"
+	"foxterm/internal/webguard"
 )
 
 const title = "FoxTerm"
@@ -56,6 +57,9 @@ func runApp() error {
 		return err
 	}
 	prefs := loadSettings(filepath.Join(filepath.Dir(store), "settings.json"))
+	browsers := newBrowserService(filepath.Dir(store))
+	// This also deletes what is left of deleted profiles. An error is shown in the settings.
+	go browsers.open()
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -115,8 +119,10 @@ func runApp() error {
 			application.NewService(&RemoteAccessService{host: remote}),
 			application.NewService(&RemoteComputersService{computers: computers}),
 			application.NewService(&NotificationService{notifier: notices}),
+			application.NewService(browsers),
 		},
-		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
+		// Without the middleware, markup in the page could call Go.
+		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets), Middleware: webguard.Middleware},
 		OnShutdown: func() {
 			computers.Close()
 			remote.Close()
@@ -153,6 +159,7 @@ func runApp() error {
 	}
 	prefs.follow()
 	disableKeyMenu(window)
+	webguard.KeepOnOwnPages(window)
 	show := func() { window.Show().Focus() }
 
 	// The window is asked, because its events do not tell enough: on Windows, it also loses the focus

@@ -212,7 +212,11 @@ func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn,
 		return nil, "", hello, err
 	}
 	_ = conn.SetDeadline(time.Now().Add(openTimeout))
-	_, hello, err = wire.Greet(conn, api.Hello(cfg.App))
+	mine := api.Hello(cfg.App)
+	if ctx.Value(ownConnection{}) == true {
+		mine = api.PortsHello(cfg.App) // only the connection for ports has one of its own
+	}
+	_, hello, err = wire.Greet(conn, mine)
 	if err != nil {
 		raw.Close()
 		var version *wire.VersionError

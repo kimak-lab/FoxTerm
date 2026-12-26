@@ -2,19 +2,22 @@
 	import CableIcon from '@lucide/svelte/icons/cable';
 	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
 	import GridIcon from '@lucide/svelte/icons/layout-grid';
+	import FilesIcon from '@lucide/svelte/icons/panel-right';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Clipboard, Events } from '@wailsio/runtime';
-	import { tick } from 'svelte';
+	import { flushSync, tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { RemoteComputersService, SessionService } from '../../bindings/foxterm';
 	import AddComputer from '#lib/components/add-computer.svelte';
 	import ChangeFolder from '#lib/components/change-folder.svelte';
 	import Confirm, { type Question } from '#lib/components/confirm.svelte';
+	import FilesPanel from '#lib/components/files-panel.svelte';
 	import NewProject from '#lib/components/new-project.svelte';
 	import NewTerminal from '#lib/components/new-terminal.svelte';
+	import OpenPort from '#lib/components/open-port.svelte';
 	import Ports from '#lib/components/ports.svelte';
 	import type { ProjectActions } from '#lib/components/project-menu.svelte';
 	import ProjectSidebar from '#lib/components/project-sidebar.svelte';
@@ -24,6 +27,7 @@
 	import UpdateDialog from '#lib/components/update-dialog.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import {
 		agentLabel,
@@ -34,14 +38,17 @@
 		Kind,
 		projects,
 		savedTerminals,
+		Status,
 		type Computer,
 		type Info,
 		type Project
 	} from '#lib/projects.svelte.ts';
+	import { filesPanel } from '#lib/files.svelte.ts';
+	import type { LoopbackLink } from '#lib/links.ts';
 	import { openTarget, type Target } from '#lib/open.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { sidebarWidth } from '#lib/sidebar.svelte.ts';
-	import { focusTerminal, restyleTerminals } from '#lib/terminal.ts';
+	import { focusTerminal, restyleTerminals, setPortOpener, setUncover } from '#lib/terminal.ts';
 	import { updates } from '#lib/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
 	import { reporter, visibleTerminals } from '#lib/visible.ts';
@@ -56,6 +63,8 @@
 	let relocating = $state.raw<Project>();
 	/** The project of another computer whose ports are shown. */
 	let portsOf = $state<string>();
+	/** A clicked link to a port of another computer, in one of its terminals. */
+	let portLink = $state.raw<{ terminalId: string; link: LoopbackLink }>();
 	let question = $state.raw<Question>();
 	let updating = $state.raw<Update>();
 	let error = $state('');
@@ -64,16 +73,29 @@
 	const saved = $derived(savedTerminals(project));
 	const computer = $derived(projects.computer);
 	const portsProject = $derived(projects.list.find((p) => p.id === portsOf));
+	const files = $derived(project && filesPanel.of(project));
+	/** Whether the files panel is over the terminals. */
+	const covered = $derived(!!files?.open && files.maximized);
+	let filesButton = $state<HTMLButtonElement | null>(null);
 
 	$effect(() => projects.connect());
 	$effect(() => updates.connect());
 	$effect(() => settings.connect());
 	$effect(() => restyleTerminals());
+	$effect(() => setPortOpener((terminalId, link) => (portLink = { terminalId, link })));
+	// What asks for a terminal, such as the sidebar, gets it back from under the files panel.
+	$effect(() =>
+		setUncover(() => {
+			if (!covered) return;
+			files!.maximized = false;
+			flushSync();
+		})
+	);
 
 	// The app needs to know what the user can see, to tell them only about the rest.
 	const onScreen = new SvelteSet<string>();
 	const report = reporter((ids) => SessionService.SetShown(ids));
-	$effect(() => report(visibleTerminals({ settingsOpen, terminals: projects.terminals, maximized: projects.maximized, onScreen })));
+	$effect(() => report(visibleTerminals({ settingsOpen, covered, terminals: projects.terminals, maximized: projects.maximized, onScreen })));
 
 	// The user has clicked a notification.
 	$effect(() => Events.On('open-terminal', (e: { data: Target }) => void openNotified(e.data)));
@@ -91,6 +113,21 @@
 		// A grid with many rows scrolls, and focusing does not.
 		await tick();
 		document.querySelector(`[data-tile="${CSS.escape(t.name)}"]`)?.scrollIntoView({ block: 'nearest' });
+	}
+
+	async function toggleFiles() {
+		if (!files) return;
+		if (!files.open) {
+			files.wantsFocus = true;
+			files.open = true;
+			return;
+		}
+		files.open = files.maximized = false;
+		await tick();
+		// Back to the terminal, or to the button if there is none to type in.
+		const t = projects.current;
+		if (t && t.status !== Status.Saved) focusTerminal(t.id);
+		else filesButton?.focus();
 	}
 
 	function newProject(on?: Computer) {
@@ -216,6 +253,16 @@
 						<CableIcon /> <span class="max-lg:sr-only">Ports</span>
 					</Button>
 				{/if}
+				<Button
+					bind:ref={filesButton}
+					variant="outline"
+					size="sm"
+					title="{files?.open ? 'Close' : 'Show'} the files of {project.name}"
+					aria-pressed={files?.open}
+					onclick={toggleFiles}
+				>
+					<FilesIcon /> <span class="max-lg:sr-only">Files</span>
+				</Button>
 				<Button size="sm" onclick={() => (creatingIn = project)}><PlusIcon /> <span class="max-lg:sr-only">New terminal</span></Button>
 				<Button variant="ghost" size="icon-sm" aria-label="Remove project {project.name}" title="Remove project" onclick={() => askRemove(project)}>
 					<TrashIcon />
@@ -239,25 +286,42 @@
 		<div class="min-h-0 flex-1">
 			{#if settingsOpen}
 				<SettingsPage onupdate={update} />
-			{:else if projects.terminals.length}
-				<TerminalGrid onclose={askClose} {onScreen} />
 			{:else}
-				<Empty.Root class="h-full">
-					<Empty.Header>
-						<Empty.Media variant="icon"><FolderPlusIcon /></Empty.Media>
-						<Empty.Title>{project ? 'No terminals yet' : 'No projects yet'}</Empty.Title>
-						<Empty.Description>
-							{project ? 'Open Claude Code, Codex, or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
-						</Empty.Description>
-					</Empty.Header>
-					<Empty.Content>
-						{#if project}
-							<Button onclick={() => (creatingIn = project)}>New terminal</Button>
-						{:else}
-							<Button onclick={() => (creatingProject = 'here')}>New project</Button>
+				<!-- The maximized files panel covers this box, so that the terminals under it keep their size. -->
+				<div class="relative h-full">
+					<Resizable.PaneGroup direction="horizontal">
+						<Resizable.Pane id="terminals" order={0} minSize={25}>
+							<div class="isolate h-full" inert={covered}>
+								{#if projects.terminals.length}
+									<TerminalGrid onclose={askClose} {onScreen} />
+								{:else}
+									<Empty.Root class="h-full">
+										<Empty.Header>
+											<Empty.Media variant="icon"><FolderPlusIcon /></Empty.Media>
+											<Empty.Title>{project ? 'No terminals yet' : 'No projects yet'}</Empty.Title>
+											<Empty.Description>
+												{project ? 'Open Claude Code, Codex, or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
+											</Empty.Description>
+										</Empty.Header>
+										<Empty.Content>
+											{#if project}
+												<Button onclick={() => (creatingIn = project)}>New terminal</Button>
+											{:else}
+												<Button onclick={() => (creatingProject = 'here')}>New project</Button>
+											{/if}
+										</Empty.Content>
+									</Empty.Root>
+								{/if}
+							</div>
+						</Resizable.Pane>
+						{#if project && files?.open}
+							<Resizable.Handle class={cn(covered && 'invisible')} withHandle aria-label="Resize files panel" />
+							<Resizable.Pane id="files" order={1} defaultSize={filesPanel.width} minSize={25} maxSize={75} onResize={(size) => filesPanel.resize(size)}>
+								<FilesPanel {project} {computer} {files} onclose={toggleFiles} />
+							</Resizable.Pane>
 						{/if}
-					</Empty.Content>
-				</Empty.Root>
+					</Resizable.PaneGroup>
+				</div>
 			{/if}
 		</div>
 	</Sidebar.Inset>
@@ -280,5 +344,6 @@
 {#if renaming}<RenameProject project={renaming} onclose={() => (renaming = undefined)} />{/if}
 {#if relocating}<ChangeFolder project={relocating} onclose={() => (relocating = undefined)} />{/if}
 {#if portsProject}<Ports project={portsProject} onclose={() => (portsOf = undefined)} />{/if}
+{#if portLink}<OpenPort {...portLink} onclose={() => (portLink = undefined)} />{/if}
 {#if updating}<UpdateDialog update={updating} onclose={() => (updating = undefined)} />{/if}
 {#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}
