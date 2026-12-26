@@ -30,6 +30,8 @@ export class ProjectFiles {
 	 * file with a secret name.
 	 */
 	lastRead?: FileData;
+	/** A file that was asked to be shown, at a line if there is one, until its viewer has done so. */
+	jump = $state.raw<{ path: string; line?: number; column?: number }>();
 	/** Set by the viewer of the open file: it has changed on disk, and gone tells that it was not there. */
 	onfile?: (gone: boolean) => void;
 	readonly folders = new SvelteMap<string, Folder>();
@@ -61,6 +63,14 @@ export class ProjectFiles {
 		this.#file = path;
 		this.fileScroll = undefined;
 		this.lastRead = undefined;
+		this.jump = undefined;
+	}
+
+	/** Opens a file, at a line and column counted from 1 if given, and moves the keyboard to it. */
+	openAt(path: string, line?: number, column?: number) {
+		this.active = path;
+		this.file = path;
+		this.jump = { path, line, column };
 	}
 
 	async load(path: string) {

@@ -395,6 +395,8 @@ func (a *app) everything(project session.Project, terminal string) map[string]an
 		"move-project":   api.MoveArgs{ProjectID: project.ID, Pinned: true},
 		"remove-project": api.ProjectArgs{ProjectID: project.ID},
 		"models":         api.ModelsArgs{Kind: session.Claude}, "defaults": struct{}{}, "list-folder": api.FolderArgs{},
+		"files-list": api.FilesArgs{ProjectID: project.ID}, "files-read": api.ReadFileArgs{ProjectID: project.ID, Path: "a.txt"},
+		"files-more": api.MoreArgs{Next: 1}, "files-exist": api.FilesExistArgs{ProjectID: project.ID, Paths: []string{"a.txt"}},
 		"agent-list":   struct{}{},
 		"agent-start":  delegate.Start{Project: project.Name, Name: "a"},
 		"agent-draft":  api.AgentDraftArgs{AgentArgs: agent, Text: "x"},

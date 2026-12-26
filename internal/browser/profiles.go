@@ -67,6 +67,9 @@ const (
 	profilesFolder = "profiles"
 	// deletedSuffix marks the folder of a profile that is being deleted.
 	deletedSuffix = ".deleted"
+	// personalMark is a file in the folder of a profile that has been used as personal. The list says so
+	// too, but one edit of the list could take that back, and hand the logins to agents.
+	personalMark = "FoxTerm-used-as-personal"
 
 	maxProfileName = 64
 )
@@ -81,6 +84,8 @@ type Profiles struct {
 
 	mu   sync.Mutex
 	list []Profile
+	// held are the profiles whose browser FoxTerm controls for an agent, or is starting.
+	held map[string]bool
 }
 
 // OpenProfiles reads the profiles that are kept in folder, which is one of FoxTerm only, in its data
@@ -204,7 +209,7 @@ func (p *Profiles) SetKind(id string, kind Kind) error {
 		return err
 	}
 	defer root.Close()
-	if exists && inUse(root, id) {
+	if p.held[id] || exists && inUse(root, id) {
 		return ErrInUse
 	}
 	list := slices.Clone(p.list)
@@ -223,6 +228,12 @@ func (p *Profiles) Use(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return p.use(i)
+}
+
+// use is Use for the profile at i. The caller holds mu.
+func (p *Profiles) use(i int) (string, error) {
+	id := p.list[i].ID
 	root, exists, err := p.openProfile(id)
 	if err != nil {
 		return "", err
@@ -245,7 +256,51 @@ func (p *Profiles) Use(id string) (string, error) {
 			return "", err
 		}
 	}
+	if p.list[i].Kind != ForAgents || p.list[i].OpenedAsPersonal {
+		mark, err := root.OpenFile(filepath.Join(id, personalMark), os.O_CREATE|os.O_WRONLY, 0o600)
+		if err == nil {
+			err = mark.Close()
+		}
+		if err != nil {
+			return "", fmt.Errorf("cannot record that the profile is used as a personal one: %w", err)
+		}
+	}
 	return folder, nil
+}
+
+// holdForAgents is Use for the browser that agents control. It refuses a profile that is not for
+// agents, and one whose browser is open, and keeps the profile from being changed or deleted until
+// release, also while the browser has not locked it yet.
+func (p *Profiles) holdForAgents(id string) (folder string, release func(), err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	i, err := p.index(id)
+	if err != nil {
+		return "", nil, err
+	}
+	if !p.list[i].CanAllowAgents() {
+		return "", nil, ErrWasPersonal
+	}
+	root, exists, err := p.openProfile(id)
+	if err != nil {
+		return "", nil, err
+	}
+	defer root.Close()
+	if p.held[id] || exists && inUse(root, id) {
+		return "", nil, ErrInUse
+	}
+	if folder, err = p.use(i); err != nil {
+		return "", nil, err
+	}
+	if p.held == nil {
+		p.held = map[string]bool{}
+	}
+	p.held[id] = true
+	return folder, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.held, id)
+	}, nil
 }
 
 // InUse reports whether the browser of a profile is open, also one that was started before FoxTerm was.
@@ -260,7 +315,7 @@ func (p *Profiles) InUse(id string) (bool, error) {
 		return false, err
 	}
 	defer root.Close()
-	return exists && inUse(root, id), nil
+	return p.held[id] || exists && inUse(root, id), nil
 }
 
 // Delete removes a profile with all of its logins. It is refused while the browser is open.
@@ -280,6 +335,9 @@ func (p *Profiles) Delete(id string) error {
 		return err
 	}
 	defer root.Close()
+	if p.held[id] {
+		return ErrInUse
+	}
 	deleted := id + deletedSuffix
 	if exists {
 		if inUse(root, id) {
@@ -428,6 +486,11 @@ func (p *Profiles) load() (found bool, err error) {
 			return false, fmt.Errorf("The list of browser profiles is corrupt: %s", path)
 		}
 		seen[profile.ID] = true
+	}
+	for i := range p.list {
+		if _, err := os.Lstat(filepath.Join(p.profilesPath(), p.list[i].ID, personalMark)); err == nil {
+			p.list[i].OpenedAsPersonal = true
+		}
 	}
 	return true, nil
 }

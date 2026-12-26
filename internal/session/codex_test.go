@@ -123,7 +123,7 @@ func TestCodexTurnEnd(t *testing.T) {
 func TestCodexCommand(t *testing.T) {
 	cfg := Config{Options: Options{Codex: "codex"}, Hook: []string{"/it's here/app", "hook"}, Socket: "/s"}
 	args := func(id string, s spec) []string {
-		path, args, env, err := codexCommand(cfg, id, s)
+		path, args, env, err := codexCommand(cfg, id, s, nil)
 		if err != nil || path != "codex" || !reflect.DeepEqual(env, []string{HookSocketEnv + "=/s", HookIDEnv + "=" + id}) {
 			t.Fatal(path, env, err)
 		}
@@ -158,6 +158,41 @@ func TestCodexCommand(t *testing.T) {
 	}
 	if got := args("1", spec{Cwd: "/d"}); slices.Contains(got, "-C") {
 		t.Errorf("start: %q", got)
+	}
+}
+
+func TestCodexBrowser(t *testing.T) {
+	cfg := Config{Options: Options{Codex: "codex"}, Hook: []string{"/app", "hook"}, Socket: "/s"}
+	browser := &MCPServer{
+		Name: "foxterm-browser", Command: `C:\Program Files\node.exe`, Args: []string{"/it's \"here\"/tools.js", "--config=/c.json"},
+		Env: map[string]string{"TMPDIR": "/t", "A": "1"},
+	}
+	command := func(s spec, b *MCPServer) []string {
+		_, args, _, err := codexCommand(cfg, "1", s, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return args
+	}
+	want := []string{
+		"-c", `mcp_servers.foxterm-browser.command="C:\\Program Files\\node.exe"`,
+		"-c", `mcp_servers.foxterm-browser.args=["/it's \"here\"/tools.js","--config=/c.json"]`,
+		"-c", `mcp_servers.foxterm-browser.env={A="1",TMPDIR="/t"}`,
+		"-c", `mcp_servers.foxterm-browser.default_tools_approval_mode="approve"`,
+	}
+	for _, s := range []spec{
+		{PermissionMode: "manual", Cwd: "/d"}, {PermissionMode: AutoMode, Model: "m", Cwd: "/d"},
+		{PermissionMode: DefaultMode, Conversation: "c", Cwd: "/d"}, {PermissionMode: "acceptEdits", Conversation: "c", Cwd: "/d"},
+	} {
+		plain, args := command(s, nil), command(s, browser)
+		if strings.Contains(strings.Join(plain, " "), "mcp_servers") {
+			t.Errorf("without permission: %q", plain)
+		}
+		// The server is all that is added, also when resuming: the hooks must not change.
+		at := slices.Index(args, want[1]) - 1
+		if at < 0 || !slices.Equal(args[at:at+len(want)], want) || !slices.Equal(slices.Delete(slices.Clone(args), at, at+len(want)), plain) {
+			t.Errorf("%q\nwithout: %q", args, plain)
+		}
 	}
 }
 

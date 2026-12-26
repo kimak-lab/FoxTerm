@@ -293,6 +293,29 @@ func TestOpenBrowser(t *testing.T) {
 	wantGone(t, path)
 }
 
+// A list that is changed by hand does not make a profile for agents out of one that has been used as
+// personal, whose logins they would get.
+func TestEditedListKeepsPersonalProfiles(t *testing.T) {
+	folder, p := newProfiles(t)
+	work, agent := create(t, p, "Work", Personal), create(t, p, "Agent", ForAgents)
+	for _, profile := range []Profile{work, agent} {
+		if _, err := p.Use(profile.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(folder, listFile), fmt.Sprintf(`[{"id":%q,"name":"Work","kind":"agents"},{"id":%q,"name":"Agent","kind":"agents"}]`, work.ID, agent.ID))
+	p = open(t, folder)
+	if got, _ := p.Get(work.ID); got.CanAllowAgents() {
+		t.Errorf("the personal profile: %+v", got)
+	}
+	if _, _, err := p.holdForAgents(work.ID); !errors.Is(err, ErrWasPersonal) {
+		t.Errorf("got %v", err)
+	}
+	if got, _ := p.Get(agent.ID); !got.CanAllowAgents() {
+		t.Errorf("the profile for agents: %+v", got)
+	}
+}
+
 func TestFolderDeletedByHand(t *testing.T) {
 	_, p := newProfiles(t)
 	first, second := create(t, p, "First", Personal), create(t, p, "Second", Personal)

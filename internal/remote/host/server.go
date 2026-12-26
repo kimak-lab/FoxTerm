@@ -62,6 +62,8 @@ type Server struct {
 	budgets map[string]portBudget
 	// turnedOff has the ports that the user of this computer has turned off, see TurnOffPort.
 	turnedOff map[turnedOff]bool
+	// files has what the reading of files takes, for each device, see files.go.
+	files map[string]*deviceFiles
 	// revoked is closed, and replaced, when agents may lose access.
 	revoked chan struct{}
 
@@ -79,7 +81,7 @@ func New(cfg Config) *Server {
 	if cfg.OnChange == nil {
 		cfg.OnChange = func() {}
 	}
-	return &Server{cfg: cfg, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]portBudget{}, turnedOff: map[turnedOff]bool{}}
+	return &Server{cfg: cfg, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]portBudget{}, turnedOff: map[turnedOff]bool{}, files: map[string]*deviceFiles{}}
 }
 
 // Listen opens the socket for Serve. The caller has the single-instance lock, so a socket that exists
@@ -225,6 +227,7 @@ func (s *Server) remove(c *conn) {
 	if s.ports[c.device] == c {
 		delete(s.ports, c.device)
 	}
+	s.dropFileRestsLocked(c)
 	s.mu.Unlock()
 	if _, ok := s.cfg.Access.Device(c.device); ok {
 		s.cfg.Access.Log.Add(c.event("disconnect", c.okResult()))

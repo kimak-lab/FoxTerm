@@ -6,9 +6,9 @@ import (
 	"strings"
 )
 
-// candidates are the browsers of Windows, in the order of preference. They are only looked for where
-// their installers put them, not in PATH: for all users in the first two folders, and for one user in
-// the last one.
+// candidates are the browsers of Windows, in the order of preference: Edge, which comes with Windows,
+// is only used without Chrome and Brave. They are only looked for where their installers put them, not
+// in PATH: for all users in the first two folders, and for one user in the last one.
 func candidates(_ string, getenv func(string) string) []candidate {
 	browser := func(name, program string) candidate {
 		c := candidate{name: name}
@@ -22,6 +22,7 @@ func candidates(_ string, getenv func(string) string) []candidate {
 	return []candidate{
 		browser("Google Chrome", `Google\Chrome\Application\chrome.exe`),
 		browser("Brave", `BraveSoftware\Brave-Browser\Application\brave.exe`),
+		browser("Microsoft Edge", `Microsoft\Edge\Application\msedge.exe`),
 	}
 }
 

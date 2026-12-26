@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // Install is how a browser is installed.
@@ -130,6 +131,17 @@ func Select(chosen string, found []Browser) (Browser, error) {
 		return found[i], nil
 	}
 	return Browser{}, ErrNone
+}
+
+// AgentsMayUse reports why agents may not have b, which the user can still open pages in. Microsoft
+// Edge has not been tested with them yet, and by default it signs its profiles in with the account of
+// Windows, which agents would then act as.
+func AgentsMayUse(b Browser) error {
+	// By the name of the program, so that it also counts when the user has chosen it.
+	if strings.EqualFold(filepath.Base(b.Path), "msedge.exe") {
+		return errors.New("FoxTerm does not give agents Microsoft Edge yet. Install Google Chrome or Brave, or choose another browser in Settings > Browser.")
+	}
+	return nil
 }
 
 func runnable(path string) bool {

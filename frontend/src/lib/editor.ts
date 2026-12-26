@@ -4,8 +4,16 @@
 import { standardKeymap } from '@codemirror/commands';
 import { bracketMatching, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState, Text, type StateEffect } from '@codemirror/state';
-import { drawSelection, EditorView, highlightSpecialChars, keymap, lineNumbers } from '@codemirror/view';
+import { Compartment, EditorState, StateEffect, StateField, Text } from '@codemirror/state';
+import {
+	Decoration,
+	drawSelection,
+	EditorView,
+	highlightSpecialChars,
+	keymap,
+	lineNumbers,
+	type DecorationSet
+} from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import type { ITheme } from '@xterm/xterm';
 import { languageFor } from '#lib/languages.ts';
@@ -53,6 +61,7 @@ const look = EditorView.theme({
 	'&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionLayer .cm-selectionBackground': {
 		backgroundColor: 'var(--code-selection)'
 	},
+	'.cm-target': { backgroundColor: 'rgb(234 179 8 / 0.18)' },
 	'.cm-gutters': { backgroundColor: 'var(--background)', color: 'var(--muted-foreground)', border: 'none' },
 	'.cm-specialChar': {
 		margin: '0 1px',
@@ -87,10 +96,25 @@ function mark(code: number) {
 	return span;
 }
 
+/** Marks the line that starts at a position, until the cursor is moved. */
+const setTarget = StateEffect.define<number>();
+const targetLine = StateField.define<DecorationSet>({
+	create: () => Decoration.none,
+	update(marks, transaction) {
+		for (const effect of transaction.effects) {
+			if (effect.is(setTarget)) return Decoration.set(Decoration.line({ class: 'cm-target' }).range(effect.value));
+		}
+		return transaction.selection ? Decoration.none : marks.map(transaction.changes);
+	},
+	provide: (field) => EditorView.decorations.from(field)
+});
+
 export interface Viewer {
 	view: EditorView;
 	/** Takes in another text of the same file. What is seen, selected, and searched for stays. */
 	update(text: string): void;
+	/** Takes the keyboard, and goes to a line and column, both counted from 1, if a line is given. */
+	jump(line?: number, column?: number): void;
 	/** Opens the search of the file, or goes back to it. */
 	search(): void;
 	destroy(): void;
@@ -136,6 +160,7 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 				keymap.of([...searchKeymap, ...standardKeymap]),
 				syntaxHighlighting(highlight),
 				language.of([]),
+				targetLine,
 				look,
 				// The editor keeps its place by itself, but shows lines that were added right above it,
 				// and goes to the end if all of a short text could be seen.
@@ -215,9 +240,23 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 		color(colorable);
 	}
 
+	function jump(number?: number, column?: number) {
+		view.contentDOM.focus({ preventScroll: true });
+		if (number === undefined) return;
+		// The file can have become shorter since the place was printed.
+		const line = view.state.doc.line(Math.min(Math.max(number, 1), view.state.doc.lines));
+		const pos = Math.min(line.from + Math.max((column ?? 1) - 1, 0), line.to);
+		keep = put = undefined;
+		view.dispatch({
+			selection: { anchor: pos },
+			effects: [setTarget.of(line.from), EditorView.scrollIntoView(pos, { y: 'center' })]
+		});
+	}
+
 	return {
 		view,
 		update,
+		jump,
 		search() {
 			openSearchPanel(view);
 		},

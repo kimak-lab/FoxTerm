@@ -38,6 +38,8 @@ type link struct {
 	// mux has the streams of a connection for ports, and is nil for one for terminals. It is set
 	// before run.
 	mux *wire.Mux
+	// files has a place for the one transfer of files that runs at a time, see files.go.
+	files chan struct{}
 
 	mu      sync.Mutex
 	id      uint64
@@ -53,7 +55,7 @@ type link struct {
 func newLink(conn *wire.Conn, event func(string, []byte), output func(uint32, []byte)) *link {
 	return &link{
 		conn: conn, w: wire.NewWriter(conn, wire.MaxToHost), event: event, output: output,
-		waiting: map[uint64]chan api.Message{}, done: make(chan struct{}),
+		waiting: map[uint64]chan api.Message{}, done: make(chan struct{}), files: make(chan struct{}, 1),
 	}
 }
 

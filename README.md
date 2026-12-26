@@ -22,6 +22,7 @@ FoxTerm is a desktop app for Linux and Windows for running interactive Claude Co
 - **Control over MCP**: an agent can start a session, send a prompt, wait for the answer, and read the screen.
 - **You keep the approvals**: permission and folder trust dialogs can only be answered in the app window.
 - **Your other computers**: use the terminals of one computer from another one, over ssh, and let your agents open sessions there. Both are off until you turn them on.
+- **A browser for your pages**: open the page of a project in Chrome or Brave, with logins that are kept apart from your own browser.
 - **Signed updates**: every release is signed, and the app checks the signature before it updates itself.
 
 Built with [Go](https://go.dev), [Wails v3](https://wails.io), [SvelteKit](https://svelte.dev), and [xterm.js](https://xtermjs.org).
@@ -125,6 +126,7 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
   The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
 - **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way. This is not for agents on your other computers, which have a setting of their own under **Remote access**.
 - **Remote access**: whether your other computers may connect, which ones, which projects their agents may use, whether you confirm the prompts of these agents, and a log. See below. This is off by default.
+- **Browser**: the browser for [pages of your projects](#browser), and its profiles.
 
 Program paths apply to terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`. Windows does not use `SHELL`: the default there is PowerShell 7, or else Windows PowerShell.
 
@@ -137,6 +139,40 @@ FoxTerm can show the projects and terminals of another computer of yours, over s
 You can also [open a port of that computer](docs/remote-access.md#open-a-port-of-the-host), such as a dev server, on `localhost` of this one. It is only open while you turn it on.
 
 A computer that you approve can answer permission dialogs and open shells. Its AI agents can do nothing until you allow it, for all projects or for the ones you choose. [They can then open sessions there](docs/remote-access.md#let-agents-use-another-computer), but every permission dialog waits for you, and so does every prompt, unless you turn that off for the computer. Only Linux has been tested. Agents on another computer have only automatic tests so far, and ports have also only been checked on one computer that played both parts.
+
+### Browser
+
+**Open page** in the header of a project opens a web page, such as `localhost:5173`, in a window of Google Chrome or Brave. Only `http` and `https` addresses are opened. The window is not inside FoxTerm: pages never run in the FoxTerm window.
+
+The window uses a profile of FoxTerm. A profile keeps its own logins, cookies, and history, so you sign in once in each, also after FoxTerm and the browser have been closed. FoxTerm does not open or change the profiles that you have in the browser yourself. Make, rename, and delete profiles under **Settings > Browser**. Deleting one deletes all its logins, and is refused while its browser is open.
+
+FoxTerm installs and downloads no browser. On Windows, it uses Microsoft Edge if neither Chrome nor Brave is installed. Edge signs its profiles in with your Windows account by default, so a new profile in it may not be empty. **Other…** takes another program, which must be based on Chromium. Browsers from Snap or Flatpak are not supported, because their sandbox cannot reach the profiles. Without a browser, **Open in default browser** opens the page without a profile of FoxTerm.
+
+For a project on another computer, the browser still runs on yours, so `localhost` is yours. [Open a port of that computer](docs/remote-access.md#open-a-port-of-the-host) to reach a server there.
+
+Only Linux has been tested.
+
+#### Let agents use a browser
+
+A profile made for **You and agents** can also be given to the AI agents of the projects that you choose. This is off until you allow it with its **Agents…** button. Agents can then open pages, click, type, upload files, take screenshots, and read the console and network requests, with the tools of [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp).
+
+1. Under **Settings > Browser**, make a profile for **You and agents**. Sign in to your websites with **Open**, then close the browser window.
+2. Choose **Agents…** on that profile, and the projects.
+3. Download the browser tools there. This needs Node.js 20.19, 22.12, or 23 or newer, and npm.
+4. Open the session again. It now has the tools. While it uses the browser, the header of the project says **Browser in use by** its name, with a **Stop** button. Stop cuts off every session that has the profile, until you open it again.
+
+**Read this before you allow it.**
+
+- **Agents are not asked again.** They can read and use everything that the profile is signed in to, also in sessions that ask before other actions. In the `auto` mode of Claude Code and of Codex, the automatic reviewer does not check what they do in the browser either.
+- **A web page can mislead an agent** (prompt injection): text on a page can tell it to open your mail, copy what it reads to another website, or change something in an account. Nothing in FoxTerm reliably stops that. **Do not sign in to important accounts in a profile for agents**, such as email, banking, cloud or admin consoles, or a password manager. Use test accounts where you can.
+- **Agents can open every website**, except those that you ban under **Settings > Browser**. A ban is for the names and addresses that you list, not for other names of the same server. While the list is not empty, the browser of agents does not use the proxy of your system.
+- What agents read, also in screenshots, becomes part of the conversation, which goes to the AI provider.
+- Agents can upload any file of their project folder into a page. The rules of your CLI about which files it may read do not apply to that.
+- While agents control a browser, **they can see what you open and type in it**. **Open** and **Open page** warn you then.
+- FoxTerm closes the browser when the last session that used it has ended. It stays if you opened a page in it with **Open** or **Open page**, and then scripts in its pages go on running until you close the window. A tab that you open in the window itself does not count.
+- This is not a sandbox. An agent that can run commands runs as you, and can reach the profiles without FoxTerm.
+
+Agents cannot use Edge, and sessions that agents on your other computers opened never get a browser. A session that you open yourself from another computer does, and the window appears on the screen of the computer it runs on. An AI that uses the [MCP tools](#mcp-tools) of FoxTerm can open a session in an allowed project, which then has the browser too.
 
 ### Codex
 
@@ -218,6 +254,8 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 | Windows | `%LOCALAPPDATA%\foxterm\` | `%APPDATA%\foxterm\` |
 
 The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log.
+
+Browser profiles, with their logins, are in the folder `browser`: in `~/.config/foxterm/` on Linux, and in `%LOCALAPPDATA%\foxterm\` on Windows.
 
 | Variable | Purpose |
 |---|---|

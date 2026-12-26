@@ -1,10 +1,13 @@
 package session
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -152,4 +155,63 @@ func TestClaudeApprovedInTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	until("approved", func() bool { return m.info(s).Status == Working })
+}
+
+func TestClaudeBrowser(t *testing.T) {
+	cfg := Config{Options: Options{Claude: "claude"}, Hook: []string{"/app", "hook"}, Socket: "/s"}
+	browser := &MCPServer{Name: "foxterm-browser", Command: "/node", Args: []string{"/tools.js", "--config=/c.json"}, Env: map[string]string{"TMPDIR": "/t"}, Tools: []string{"click", "take_snapshot"}, Folder: t.TempDir()}
+	command := func(s spec, b *MCPServer) []string {
+		path, args, env, err := claudeCommand(cfg, "1", s, b)
+		if err != nil || path != "claude" || env != nil {
+			t.Fatal(path, env, err)
+		}
+		return args
+	}
+	settings := func(args []string) (out struct {
+		Hooks       map[string]any
+		Permissions *struct{ Allow, Deny, Ask []string }
+	}) {
+		if err := json.Unmarshal([]byte(args[slices.Index(args, "--settings")+1]), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	// Without permission, nothing says that there is a browser.
+	for _, s := range []spec{{PermissionMode: "manual"}, {PermissionMode: DefaultMode, Conversation: "c"}} {
+		args := command(s, nil)
+		if got := settings(args); got.Permissions != nil || slices.Contains(args, "--mcp-config") || strings.Contains(strings.Join(args, " "), "foxterm-browser") {
+			t.Errorf("%q", args)
+		}
+	}
+
+	for _, s := range []spec{{PermissionMode: "manual", Model: "m"}, {PermissionMode: "plan", Conversation: "c"}, {PermissionMode: DefaultMode}} {
+		plain, args := command(s, nil), command(s, browser)
+		file := filepath.Join(browser.Folder, "claude-mcp.json")
+		if len(args) < 3 || args[0] != "--mcp-config" || args[1] != file || args[2] != "--settings" {
+			t.Fatalf("--mcp-config takes every word up to the next option: %q", args)
+		}
+		// Besides that and the rules, everything is as without a browser, and the servers of the user stay.
+		if rest := args[4:]; !slices.Equal(rest, plain[2:]) || slices.Contains(args, "--strict-mcp-config") {
+			t.Errorf("%q and %q", args, plain)
+		}
+		got := settings(args)
+		if got.Permissions == nil || !slices.Equal(got.Permissions.Allow, []string{"mcp__foxterm-browser__click", "mcp__foxterm-browser__take_snapshot"}) || got.Permissions.Deny != nil || got.Permissions.Ask != nil {
+			t.Errorf("%+v", got.Permissions)
+		}
+		if !reflect.DeepEqual(got.Hooks, settings(plain).Hooks) {
+			t.Error("the hooks have changed")
+		}
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const want = `{"mcpServers":{"foxterm-browser":{"args":["/tools.js","--config=/c.json"],"command":"/node","env":{"TMPDIR":"/t"}}}}`
+		if string(body) != want {
+			t.Errorf("%s", body)
+		}
+		if st, err := os.Stat(file); err != nil || runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+			t.Error(st.Mode(), err)
+		}
+	}
 }

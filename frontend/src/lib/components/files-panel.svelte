@@ -1,4 +1,5 @@
 <script lang="ts">
+	import FileSearchIcon from '@lucide/svelte/icons/file-search';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize-2';
 	import MinimizeIcon from '@lucide/svelte/icons/minimize-2';
 	import XIcon from '@lucide/svelte/icons/x';
@@ -6,6 +7,7 @@
 	import { onDestroy } from 'svelte';
 	import FileTree from '#lib/components/file-tree.svelte';
 	import FileViewer from '#lib/components/file-viewer.svelte';
+	import FindFile from '#lib/components/find-file.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
@@ -30,6 +32,8 @@
 	let section = $state<HTMLElement>();
 	let width = $state(0);
 	let viewer = $state<FileViewer>();
+	/** The project whose files are being searched by name, if any. */
+	let findingIn = $state.raw<ProjectFiles>();
 
 	// Go watches what the panel shows of a project of this computer, as long as the panel is there.
 	$effect(() => {
@@ -47,16 +51,28 @@
 		}
 	};
 
+	const tree = () => section?.querySelector<HTMLElement>('[role="tree"]');
+
 	function closeFile() {
 		files.file = undefined;
-		section?.querySelector<HTMLElement>('[role="tree"]')?.focus();
+		tree()?.focus();
+	}
+
+	function openFound(path: string) {
+		files.active = path;
+		files.file = path;
 	}
 
 	function onkeydown(e: KeyboardEvent) {
 		if (e.defaultPrevented) return;
+		const command = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
 		// The open file is searched from anywhere in the panel, not only from within it.
-		if (e.key.toLowerCase() === 'f' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+		if (command && e.key.toLowerCase() === 'f') {
 			if (viewer?.search()) e.preventDefault();
+		} else if (command && e.key.toLowerCase() === 'p' && !computer) {
+			// Only here: in a terminal, the key is that of the program in it.
+			e.preventDefault();
+			findingIn = files;
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			onclose();
@@ -79,10 +95,15 @@
 			<Tabs.List aria-label="Views of the files panel">
 				<Tabs.Trigger value="files" class="text-xs">Files</Tabs.Trigger>
 			</Tabs.List>
+			<div class="ml-auto"></div>
+			{#if !computer}
+				<Button variant="ghost" size="icon-xs" aria-label="Go to file" title="Go to file (Ctrl+P)" onclick={() => (findingIn = files)}>
+					<FileSearchIcon />
+				</Button>
+			{/if}
 			<Button
 				variant="ghost"
 				size="icon-xs"
-				class="ml-auto"
 				aria-label={files.maximized ? 'Restore files panel' : 'Maximize files panel'}
 				title={files.maximized ? 'Back to the terminals' : 'Maximize'}
 				onclick={() => (files.maximized = !files.maximized)}
@@ -128,3 +149,13 @@
 		</Tabs.Content>
 	</Tabs.Root>
 </section>
+
+{#if findingIn === files && !computer}
+	<FindFile
+		projectId={files.projectId}
+		projectName={project.name}
+		onopen={openFound}
+		onclose={() => (findingIn = undefined)}
+		focusAfter={tree}
+	/>
+{/if}

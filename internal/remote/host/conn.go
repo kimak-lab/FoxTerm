@@ -61,6 +61,7 @@ type conn struct {
 	subscribed bool
 	refused    map[api.Code]bool // what is in the log already
 	read       map[string]bool   // sessions whose reading by an agent is in the log already
+	browsed    map[string]bool   // projects whose files the log says were looked at, see files.go
 	unread     int               // bytes of output without an ack
 	acked      *sync.Cond
 
@@ -85,7 +86,7 @@ func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
 		server: s, raw: raw, tls: tls, device: access.DeviceID(tls.Peer), address: address, since: time.Now(),
 		running: make(chan struct{}, maxRunning), agents: make(chan struct{}, maxAgentRunning), changed: make(chan struct{}, 1),
 		first: make(chan func(*wire.Writer) error, maxRunning), later: make(chan func(*wire.Writer) error),
-		watches: map[uint32]*watch{}, refused: map[api.Code]bool{}, read: map[string]bool{},
+		watches: map[uint32]*watch{}, refused: map[api.Code]bool{}, read: map[string]bool{}, browsed: map[string]bool{},
 		ports: map[api.PortArgs]onPort{}, streams: map[uint32]portStream{}, dialing: make(chan struct{}, maxDialing), portsChanged: make(chan struct{}, 1),
 	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
@@ -198,7 +199,10 @@ func (c *conn) send(queue chan func(*wire.Writer) error, fn func(*wire.Writer) e
 	}
 }
 
-func (c *conn) answer(id uint64, result any, err error) {
+func (c *conn) answer(id uint64, result any, err error) { c.answerIn(c.first, id, result, err) }
+
+// answerIn is answer with a choice of the queue: in c.later, an answer takes turns with the output.
+func (c *conn) answerIn(queue chan func(*wire.Writer) error, id uint64, result any, err error) {
 	if id == 0 {
 		return
 	}
@@ -215,7 +219,7 @@ func (c *conn) answer(id uint64, result any, err error) {
 			m.Error = &api.Error{Code: api.Failed, Message: err.Error()}
 		}
 	}
-	c.send(c.first, func(w *wire.Writer) error { return w.JSON(m) })
+	c.send(queue, func(w *wire.Writer) error { return w.JSON(m) })
 }
 
 // handle runs a request. Requests that depend on the order run right away, and the others side by side.
@@ -268,12 +272,19 @@ func (c *conn) handle(req api.Request) {
 			return
 		}
 		if result, err := o.run(c, req); err != errAnswerLater {
-			c.answer(req.ID, result, err)
+			queue := c.first
+			// A piece of a file must not go ahead of the output that shows what was typed.
+			if o.files {
+				queue = c.later
+			}
+			c.answerIn(queue, req.ID, result, err)
 		}
 	}
 	switch {
 	case o.ordered:
 		run()
+	case o.files:
+		c.startFiles(req.ID, run)
 	case o.agent:
 		select {
 		case c.agents <- struct{}{}:

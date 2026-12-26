@@ -1,6 +1,8 @@
 <script lang="ts">
+	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
 	import CableIcon from '@lucide/svelte/icons/cable';
 	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
+	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import GridIcon from '@lucide/svelte/icons/layout-grid';
 	import FilesIcon from '@lucide/svelte/icons/panel-right';
 	import PlayIcon from '@lucide/svelte/icons/play';
@@ -17,6 +19,7 @@
 	import FilesPanel from '#lib/components/files-panel.svelte';
 	import NewProject from '#lib/components/new-project.svelte';
 	import NewTerminal from '#lib/components/new-terminal.svelte';
+	import OpenPage from '#lib/components/open-page.svelte';
 	import OpenPort from '#lib/components/open-port.svelte';
 	import Ports from '#lib/components/ports.svelte';
 	import type { ProjectActions } from '#lib/components/project-menu.svelte';
@@ -43,6 +46,7 @@
 		type Info,
 		type Project
 	} from '#lib/projects.svelte.ts';
+	import { browserUses, stopTitle, type TerminalUse } from '#lib/browser-uses.svelte.ts';
 	import { filesPanel } from '#lib/files.svelte.ts';
 	import type { LoopbackLink } from '#lib/links.ts';
 	import { openTarget, type Target } from '#lib/open.ts';
@@ -63,6 +67,8 @@
 	let relocating = $state.raw<Project>();
 	/** The project of another computer whose ports are shown. */
 	let portsOf = $state<string>();
+	/** The project that a page is opened from. */
+	let pageOf = $state.raw<Project>();
 	/** A clicked link to a port of another computer, in one of its terminals. */
 	let portLink = $state.raw<{ terminalId: string; link: LoopbackLink }>();
 	let question = $state.raw<Question>();
@@ -77,10 +83,12 @@
 	/** Whether the files panel is over the terminals. */
 	const covered = $derived(!!files?.open && files.maximized);
 	let filesButton = $state<HTMLButtonElement | null>(null);
+	let pageButton = $state<HTMLButtonElement | null>(null);
 
 	$effect(() => projects.connect());
 	$effect(() => updates.connect());
 	$effect(() => settings.connect());
+	$effect(() => browserUses.connect());
 	$effect(() => restyleTerminals());
 	$effect(() => setPortOpener((terminalId, link) => (portLink = { terminalId, link })));
 	// What asks for a terminal, such as the sidebar, gets it back from under the files panel.
@@ -128,6 +136,12 @@
 		const t = projects.current;
 		if (t && t.status !== Status.Saved) focusTerminal(t.id);
 		else filesButton?.focus();
+	}
+
+	async function stopBrowser(use: TerminalUse) {
+		await browserUses.stop(use);
+		// The button goes away with the use.
+		pageButton?.focus();
 	}
 
 	function newProject(on?: Computer) {
@@ -242,6 +256,13 @@
 			{:else if project}
 				<h2 class="text-sm font-medium whitespace-nowrap">{project.name}{#if computer}<span class="text-muted-foreground font-normal">{projects.on(project.id)}</span>{/if}</h2>
 				<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path}</span>
+				{#each browserUses.in(project) as use (use.profile)}
+					<div class="flex min-w-0 shrink-[0.5] items-center gap-1.5 rounded-md border border-blue-500/50 bg-blue-500/10 py-0.5 pr-0.5 pl-2 text-xs" role="status">
+						<BrowserInUseIcon class="size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+						<span class="max-w-60 min-w-8 truncate" title="Browser in use by {use.info.name}"><span class="max-xl:sr-only">Browser in use by</span> {use.info.name}</span>
+						<Button variant="outline" size="xs" aria-label="Stop the browser of {use.info.name}" title={stopTitle} onclick={() => stopBrowser(use)}>Stop</Button>
+					</div>
+				{/each}
 				{#if saved.length > 1}
 					<Button variant="outline" size="sm" onclick={() => openAll(project)}><PlayIcon /> Open all ({saved.length})</Button>
 				{/if}
@@ -253,6 +274,9 @@
 						<CableIcon /> <span class="max-lg:sr-only">Ports</span>
 					</Button>
 				{/if}
+				<Button bind:ref={pageButton} variant="outline" size="sm" title="Open a web page of {project.name} in a browser" onclick={() => (pageOf = project)}>
+					<GlobeIcon /> <span class="max-lg:sr-only">Open page</span>
+				</Button>
 				<Button
 					bind:ref={filesButton}
 					variant="outline"
@@ -269,6 +293,10 @@
 				</Button>
 			{/if}
 		</header>
+		<p class="sr-only" aria-live="polite">{browserUses.announcement}</p>
+		{#if browserUses.error}
+			<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{browserUses.error}</p>
+		{/if}
 		{#if error}
 			<div class="text-destructive bg-destructive/10 flex items-center gap-2 border-b py-1 pr-2 pl-3 text-xs" role="alert">
 				<p class="min-w-0 flex-1 wrap-anywhere">{error}</p>
@@ -344,6 +372,7 @@
 {#if renaming}<RenameProject project={renaming} onclose={() => (renaming = undefined)} />{/if}
 {#if relocating}<ChangeFolder project={relocating} onclose={() => (relocating = undefined)} />{/if}
 {#if portsProject}<Ports project={portsProject} onclose={() => (portsOf = undefined)} />{/if}
+{#if pageOf}<OpenPage project={pageOf} onclose={() => (pageOf = undefined)} />{/if}
 {#if portLink}<OpenPort {...portLink} onclose={() => (portLink = undefined)} />{/if}
 {#if updating}<UpdateDialog update={updating} onclose={() => (updating = undefined)} />{/if}
 {#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

@@ -120,3 +120,22 @@ func TestSelect(t *testing.T) {
 		t.Error(b, err)
 	}
 }
+
+// Also when the user has chosen it, which keeps the name of the program.
+func TestAgentsDoNotGetEdge(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"msedge.exe", "MsEdge.EXE"} {
+		b, err := Select(program(t, filepath.Join(dir, name)), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := AgentsMayUse(b); err == nil {
+			t.Errorf("%s: given to agents", name)
+		}
+	}
+	for _, name := range []string{"chrome.exe", "brave.exe", "google-chrome", "brave-browser"} {
+		if err := AgentsMayUse(Browser{Name: name, Path: filepath.Join(dir, name)}); err != nil {
+			t.Error(err)
+		}
+	}
+}

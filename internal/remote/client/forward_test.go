@@ -33,6 +33,8 @@ type ports struct {
 	mu    sync.Mutex
 	block error
 	dials int // of connections for ports
+	// held, if set, keeps the lists of projects of far from arriving until it is closed.
+	held chan struct{}
 }
 
 func newPorts(t *testing.T) *ports {
@@ -42,6 +44,14 @@ func newPorts(t *testing.T) *ports {
 	p.computers = NewComputers(ComputersConfig{
 		Folder: filepath.Join(t.TempDir(), "remote"), App: "near", OnOutput: func(session.Output) {}, OnChange: func() {},
 		Open: p.open,
+		OnProjects: func(string, []session.Project) {
+			p.mu.Lock()
+			held := p.held
+			p.mu.Unlock()
+			if held != nil {
+				<-held
+			}
+		},
 	})
 	t.Cleanup(p.computers.Close)
 	p.far.approve()
@@ -326,6 +336,28 @@ func TestPortsFreeTheirNumber(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The host says that a port is off on the connection for ports, which can be before the list without
+// the project has arrived on the one for terminals. That is not its user turning the port off.
+func TestPortOfRemovedProjectBeforeTheList(t *testing.T) {
+	p := newPorts(t)
+	local := p.turnOn(devServer(t, -1))
+	held := make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
+	defer release() // Close waits for what is held
+	p.mu.Lock()
+	p.held = held
+	p.mu.Unlock()
+	if err := p.far.manager.RemoveProject(strings.TrimPrefix(p.project, p.computer+":")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the number is free", func() bool { return numberFree(local) })
+	if list := p.computers.List()[0]; len(list.Projects) != 1 || len(list.Ports) != 0 {
+		t.Errorf("%+v %+v", list.Projects, list.Ports)
+	}
+	release()
+	eventually(t, "the project is gone", func() bool { return len(p.computers.List()[0].Projects) == 0 })
 }
 
 // One port that is turned off does not touch the others, and the connection stays.

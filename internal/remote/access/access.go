@@ -43,6 +43,9 @@ var rights = map[Role][]string{
 		"start", "open", "remove",
 		"create-project", "rename-project", "change-folder", "move-project", "remove-project",
 		"models", "defaults", "list-folder",
+		// These read the folders and files of projects. There is none for agents, and a role that only
+		// sees terminals must not get them: a whole project is much more than a screen.
+		"files-list", "files-read", "files-more", "files-exist",
 		// These reach whatever listens on the loopback of this computer. An owner can open a shell anyway,
 		// so no other role may get them without another look at that.
 		"port-on", "port-off", "port-open", "port-window", "port-close",

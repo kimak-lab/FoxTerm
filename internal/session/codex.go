@@ -21,7 +21,7 @@ const codexTogether = 500 * time.Millisecond
 // codexHookEvents are the Codex hooks installed in every session.
 var codexHookEvents = []string{"UserPromptSubmit", "PermissionRequest", "Stop"}
 
-func codexCommand(cfg Config, id string, t spec) (string, []string, []string, error) {
+func codexCommand(cfg Config, id string, t spec, browser *MCPServer) (string, []string, []string, error) {
 	var args []string
 	if t.Conversation != "" {
 		// Without the folder, Codex asks which one to use if the conversation started in another.
@@ -38,6 +38,15 @@ func codexCommand(cfg Config, id string, t spec) (string, []string, []string, er
 	}
 	for _, e := range codexHookEvents {
 		args = append(args, "-c", fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=10}]}]`, e, command))
+	}
+
+	// Also when resuming: Codex does not keep it with the conversation.
+	if browser != nil {
+		options, err := browser.codexOptions()
+		if err != nil {
+			return "", nil, nil, err
+		}
+		args = append(args, options...)
 	}
 
 	// The permissions are passed, so that the user's Codex defaults cannot widen them, unless the

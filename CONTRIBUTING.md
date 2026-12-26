@@ -87,6 +87,16 @@ The page can type into terminals, so text that became a script or a call to Go c
 
 **`webguard.KeepOnOwnPages`** keeps the window on the page of the app, at `/`, whatever tries to leave: a link, markup, a script, or something dropped on the window. Another window would need the same call. To open a web page, call `Browser.OpenURL`: a plain link does nothing. On Windows it also blocks new windows and downloads. It does so through a part of Wails that is not public, and a test in `internal/webguard` checks it against the version in use.
 
+**Web pages from outside are never loaded in a window of FoxTerm**, not in the window, not in an `iframe`, and not in another web view: they open in a browser of their own. `internal/browser/pages_test.go` reads the source for what would change that, such as a window with another address than `/`, an `iframe` in `frontend/src`, or a port that a page in a browser could reach. It runs with `wails3 task test`.
+
+After every update of Wails, and after a change to `internal/webguard`, also run the attacker page on each system, or say which one you checked:
+
+```bash
+go run ./internal/browser/attack/probe
+```
+
+It is a small Wails app with a decoy function, and it tries to call that function from a page in an ordinary window, which succeeds and so shows that the test works, from a page in a window with `webguard.Middleware`, by sending a guarded window away, and from the page in Chrome or another browser, started as FoxTerm starts it. It needs a display, and shows a small window. On Linux, `gtk4-broadwayd :9 &` and then `GDK_BACKEND=broadway BROADWAY_DISPLAY=:9` before the command run it without one. The program is no part of the app.
+
 To change the policy, edit `frontend/vite.config.ts` and the expected directives in `csp_test.go`, build, and run `go test .`, which `wails3 task test` does not do. Then use the parts of the app that you changed, with the console of the web view open: it reports what the policy refused ("Refused to …"). The webviews differ, so check on each system, or say which one you checked. Do not add `'unsafe-inline'` or `'unsafe-eval'` to `script-src`, and put nothing that loads or runs before `%sveltekit.head%` in `frontend/src/app.html`, because the policy does not cover it.
 
 ## Rules to keep in mind

@@ -473,3 +473,37 @@ func TestNoNamesInLogsOrErrors(t *testing.T) {
 		t.Errorf("logged: %s", logged.String())
 	}
 }
+
+func TestIsFile(t *testing.T) {
+	outside := t.TempDir()
+	write(t, outside, "secret.txt", "x")
+	dir := t.TempDir()
+	write(t, dir, "src/cart.ts", "x")
+	write(t, dir, "a b.ts", "x")
+	// A secret file is a link too: opening it shows it covered.
+	write(t, dir, ".env", "x")
+	link(t, dir, "inside", "src/cart.ts")
+	link(t, dir, "folder", "src")
+	link(t, dir, "out", filepath.Join(outside, "secret.txt"))
+	link(t, dir, "up", "../"+filepath.Base(outside)+"/secret.txt")
+	link(t, dir, "broken", "nothing")
+
+	for _, name := range []string{"src/cart.ts", "a b.ts", ".env", "inside", "folder/cart.ts"} {
+		if !IsFile(dir, name) {
+			t.Errorf("%q is a file", name)
+		}
+	}
+	for _, name := range []string{
+		"", ".", "src", "folder", "nothing", "src/nothing", "src/cart.ts/x", "out", "up", "broken",
+		"../secret.txt", "src/../../" + filepath.Base(outside) + "/secret.txt",
+		filepath.ToSlash(filepath.Join(outside, "secret.txt")), filepath.ToSlash(filepath.Join(dir, "src/cart.ts")),
+		"src/cart.ts\x00", strings.Repeat("a/", 3000) + "a",
+	} {
+		if IsFile(dir, name) {
+			t.Errorf("%q is not a file to open", name)
+		}
+	}
+	if IsFile("", "src/cart.ts") || IsFile(filepath.Join(dir, "nothing"), "src/cart.ts") {
+		t.Error("there is no project folder")
+	}
+}

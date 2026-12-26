@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { BrowserService, SettingsService } from '../../../bindings/foxterm';
+	import { BrowserService, SettingsService, type AgentAccess, type AgentTools } from '../../../bindings/foxterm';
 	import { Install, Kind, type Profile } from '../../../bindings/foxterm/internal/browser';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
-	import { errorText } from '#lib/projects.svelte.ts';
+	import { browserUses, stopTitle, watchedWarning, type TerminalUse } from '#lib/browser-uses.svelte.ts';
+	import { errorText, projects } from '#lib/projects.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
+	import BrowserAgents from './browser-agents.svelte';
+	import BrowserSites from './browser-sites.svelte';
 	import Confirm, { type Question } from './confirm.svelte';
 
 	const uid = $props.id();
@@ -22,6 +25,9 @@
 			: [...settings.browsers, { name: 'Other program', path: chosen, install: Install.Regular, supported: true }]
 	);
 
+	/** Agents do not get Edge yet, which only Windows has here. */
+	const edge = $derived(/[\\/]msedge\.exe$/i.test(selected));
+
 	/** Why the choice could not be made. */
 	let error = $state('');
 	/** Why the chosen browser cannot be used. */
@@ -31,13 +37,27 @@
 	/** Why the profiles cannot be shown. */
 	let profilesError = $state('');
 	let warning = $state('');
+	/** The ID of the profile whose browser is starting. */
+	let opening = $state('');
 
 	/** The profile that gets a name, without one for a new profile. */
 	let naming = $state.raw<{ profile?: Profile }>();
 	let name = $state('');
+	/** Who the new profile is for. */
+	let kind = $state(Kind.Personal);
 	let nameError = $state('');
 	let busy = $state(false);
 	let question = $state.raw<Question>();
+	/** Which agents may use which profile. */
+	let access = $state.raw<AgentAccess>();
+	/** The profile that the user allows agents to use, or takes that back for. */
+	let allowing = $state.raw<Profile>();
+	/** What agents use a browser with. Not set until it has been read. */
+	let tools = $state.raw<AgentTools>();
+	let downloading = $state(false);
+	let toolsError = $state('');
+	/** There is a profile that agents can be allowed to use. */
+	const forAgents = $derived(Object.keys(access?.profiles ?? {}).length > 0);
 
 	let list = $state<HTMLUListElement>();
 	let newButton = $state<HTMLElement | null>(null);
@@ -46,10 +66,79 @@
 		try {
 			profiles = (await BrowserService.Profiles()) ?? [];
 			profilesError = '';
+			await loadAccess();
+			// Only for someone who has a profile for agents: it runs Node.js to ask for its version.
+			if (forAgents) await loadTools();
 		} catch (e) {
 			profiles = undefined;
 			profilesError = errorText(e);
 		}
+	}
+
+	async function loadAccess() {
+		try {
+			access = await BrowserService.AgentAccess();
+		} catch (e) {
+			access = undefined;
+			error = errorText(e);
+		}
+	}
+
+	async function loadTools() {
+		try {
+			tools = await BrowserService.AgentTools();
+		} catch (e) {
+			tools = undefined;
+			toolsError = errorText(e);
+		}
+	}
+
+	/** Only the user starts this: nothing else downloads anything. */
+	async function download() {
+		if (downloading) return;
+		downloading = true;
+		toolsError = '';
+		try {
+			await BrowserService.InstallAgentTools();
+		} catch (e) {
+			toolsError = errorText(e);
+		} finally {
+			downloading = false;
+			await loadTools();
+		}
+	}
+
+	/** Changes when a project is added or removed, or gets another name or folder. */
+	const places = $derived(projects.local.map((p) => `${p.id}\n${p.name}\n${p.path}`).join('\n'));
+
+	$effect(() => {
+		void places;
+		void loadAccess();
+	});
+
+	/** Opens the dialog with the projects as they are now. */
+	async function allow(profile: Profile) {
+		error = warning = '';
+		await loadAccess();
+		if (access?.profiles?.[profile.id]) allowing = profile;
+	}
+
+	/** The terminal of a use as project/terminal. */
+	const who = (use: TerminalUse) => (use.info ? `${use.info.project}/${use.info.name}` : 'a session that is ending');
+
+	async function stop(use: TerminalUse, button: HTMLElement) {
+		const open = button.closest('li')?.querySelector<HTMLElement>('[data-open]');
+		await browserUses.stop(use);
+		// The button goes away with the use.
+		open?.focus();
+	}
+
+	function summary(id: string) {
+		const of = access?.profiles?.[id];
+		if (!of) return '';
+		if (of.all) return 'Agents in all projects may use it';
+		const names = (of.projects ?? []).filter((p) => p.allowed).map((p) => p.name);
+		return names.length ? `Agents in ${names.join(', ')} may use it` : 'No agent may use it';
 	}
 
 	$effect(() => {
@@ -90,8 +179,21 @@
 	const unsupported = (install: Install) =>
 		`Not supported: the sandbox of ${install === Install.Snap ? 'Snap' : 'Flatpak'} cannot reach the profiles that FoxTerm keeps.`;
 
+	async function open(profile: Profile) {
+		error = warning = '';
+		opening = profile.id;
+		try {
+			await BrowserService.OpenProfile(profile.id);
+		} catch (e) {
+			error = errorText(e);
+		} finally {
+			opening = '';
+		}
+	}
+
 	function ask(profile?: Profile) {
 		name = profile?.name ?? '';
+		kind = Kind.Personal;
 		nameError = warning = '';
 		naming = { profile };
 	}
@@ -103,6 +205,7 @@
 		try {
 			const profile = naming?.profile;
 			if (profile) await BrowserService.Rename(profile.id, name);
+			else if (kind === Kind.ForAgents) await BrowserService.CreateForAgents(name);
 			else await BrowserService.Create(name);
 			await load();
 			naming = undefined;
@@ -137,9 +240,9 @@
 	}
 </script>
 
-{#if error || profilesError || warning}
+{#if error || profilesError || warning || access?.warning}
 	<p class="text-destructive bg-destructive/10 rounded-lg px-3 py-2 text-sm wrap-anywhere" role="alert">
-		{error || profilesError || warning}
+		{error || profilesError || warning || access?.warning}
 	</p>
 {/if}
 
@@ -188,11 +291,40 @@
 		<div class="grid gap-3">
 			<ul bind:this={list} class="grid gap-3" aria-label="Profiles">
 				{#each profiles as profile, i (profile.id)}
+					{const use = $derived(browserUses.ofProfile(profile.id))}
+					{const watched = $derived(browserUses.controls(profile.id))}
 					<li class="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2">
 						<div class="min-w-0 flex-1 basis-40 text-sm">
 							<p class="font-medium wrap-anywhere">{profile.name}</p>
-							<p class="text-muted-foreground">{profile.kind === Kind.ForAgents ? 'For agents' : 'Only you'}</p>
+							{#if watched}
+								<p id="{uid}-watched-{profile.id}" class="text-destructive wrap-anywhere" role="status">{watchedWarning}</p>
+							{/if}
+							{#if access?.profiles?.[profile.id]}
+								<p class="text-muted-foreground wrap-anywhere">{summary(profile.id)}</p>
+								<p class="text-muted-foreground">Sign in with Open, then close the browser window, before agents use it.</p>
+								<p class="text-muted-foreground">
+									A session that is already running gets the browser after you end it and open it again.
+								</p>
+							{:else}
+								<p class="text-muted-foreground">Only you. To let agents use a browser, create a new profile for them.</p>
+							{/if}
 						</div>
+						<!-- Not disabled meanwhile, which would take the focus away. -->
+						<Button
+							variant="outline"
+							size="sm"
+							data-open
+							aria-label="Open the profile {profile.name}"
+							aria-describedby={watched ? `${uid}-watched-${profile.id}` : undefined}
+							onclick={() => !opening && open(profile)}
+						>
+							Open
+						</Button>
+						{#if access?.profiles?.[profile.id]}
+							<Button variant="outline" size="sm" aria-label="Agents that may use the profile {profile.name}" onclick={() => allow(profile)}>
+								Agents…
+							</Button>
+						{/if}
 						<Button variant="outline" size="sm" aria-label="Rename the profile {profile.name}" onclick={() => ask(profile)}>Rename…</Button>
 						<Button
 							variant="outline"
@@ -203,12 +335,55 @@
 						>
 							Delete…
 						</Button>
+						{#if use}
+							<div class="flex basis-full items-center gap-2 text-sm" role="status">
+								<p class="min-w-0 flex-1 wrap-anywhere">In use by {who(use)}</p>
+								<Button variant="outline" size="sm" aria-label="Stop the browser of {who(use)}" title={stopTitle} onclick={(e: MouseEvent) => stop(use, e.currentTarget as HTMLElement)}>
+									Stop
+								</Button>
+							</div>
+						{/if}
 					</li>
 				{:else}
 					<li class="text-muted-foreground text-sm">No profiles yet.</li>
 				{/each}
 			</ul>
 			<Button bind:ref={newButton} variant="outline" class="justify-self-start" onclick={() => ask()}>New profile</Button>
+		</div>
+	</Field.Set>
+{/if}
+
+{#if profiles}<BrowserSites />{/if}
+
+{#if tools && forAgents}
+	<Field.Set class="min-w-0">
+		<Field.Legend>Browser tools for agents</Field.Legend>
+		<Field.Description>
+			Agents use the browser through chrome-devtools-mcp {tools.version}, a program of Google that Node.js runs. FoxTerm does not include
+			it. Download it once: npm gets it into a folder of FoxTerm, checks that it is the expected file, and runs none of its scripts.
+		</Field.Description>
+		<Field.Description>
+			Google supports chrome-devtools-mcp with Google Chrome and Chrome for Testing only. Another browser, such as Brave, may work.
+		</Field.Description>
+		<div class="grid justify-items-start gap-3">
+			{#if edge}
+				<Field.Error>Agents cannot use Microsoft Edge yet. To let them use a browser, choose another one above.</Field.Error>
+			{/if}
+			{#if tools.nodeProblem}<Field.Error class="wrap-anywhere">{tools.nodeProblem}</Field.Error>{/if}
+			{#if toolsError}<Field.Error class="wrap-anywhere">{toolsError}</Field.Error>{/if}
+			<p class="text-sm" role="status">
+				{#if tools.installed}
+					Downloaded.{tools.node ? ` Node.js ${tools.node} runs it.` : ''}
+				{:else if downloading}
+					Downloading…
+				{:else}
+					Not downloaded yet. Sessions open without the browser until it is.
+				{/if}
+			</p>
+			{#if !tools.installed}
+				<!-- Not disabled while downloading, which would take the focus away. -->
+				<Button variant="outline" disabled={!tools.node} onclick={download}>Download with npm</Button>
+			{/if}
 		</div>
 	</Field.Set>
 {/if}
@@ -239,6 +414,27 @@
 					/>
 					{#if nameError}<Field.Error id="{uid}-name-error" class="wrap-anywhere">{nameError}</Field.Error>{/if}
 				</Field.Field>
+				{#if !naming.profile}
+					<Field.Set class="gap-3">
+						<Field.Legend variant="label" id="{uid}-who">Who it is for</Field.Legend>
+						<RadioGroup.Root bind:value={() => kind as string, (value) => (kind = value as Kind)} aria-labelledby="{uid}-who" class="gap-3">
+							<Field.Field orientation="horizontal">
+								<RadioGroup.Item id="{uid}-personal" value={Kind.Personal} />
+								<Field.Content>
+									<Field.Label for="{uid}-personal" class="font-normal">Only you</Field.Label>
+									<Field.Description>Agents can never use it.</Field.Description>
+								</Field.Content>
+							</Field.Field>
+							<Field.Field orientation="horizontal">
+								<RadioGroup.Item id="{uid}-agents" value={Kind.ForAgents} />
+								<Field.Content>
+									<Field.Label for="{uid}-agents" class="font-normal">You and agents</Field.Label>
+									<Field.Description>No agent can use it until you allow it with the Agents… button.</Field.Description>
+								</Field.Content>
+							</Field.Field>
+						</RadioGroup.Root>
+					</Field.Set>
+				{/if}
 				<Dialog.Footer>
 					<Button variant="outline" onclick={() => (naming = undefined)}>Cancel</Button>
 					<Button type="submit" disabled={busy}>{naming.profile ? 'Rename' : 'Create'}</Button>
@@ -246,6 +442,23 @@
 			</form>
 		</Dialog.Content>
 	</Dialog.Root>
+{/if}
+
+{#if allowing && access?.profiles?.[allowing.id]}
+	{const id = $derived(allowing.id)}
+	<BrowserAgents
+		profile={allowing}
+		missing={tools?.installed === false}
+		access={access.profiles[id]!}
+		refresh={async () => {
+			await loadAccess();
+			return access?.profiles?.[id];
+		}}
+		onclose={() => {
+			allowing = undefined;
+			void loadAccess();
+		}}
+	/>
 {/if}
 
 {#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

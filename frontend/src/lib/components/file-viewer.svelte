@@ -112,7 +112,11 @@
 				file = kept;
 			}
 			if (file) problem = errorText(e);
-			else error = errorText(e);
+			else {
+				error = errorText(e);
+				// Not later, when it would take the keyboard from wherever it is by then.
+				files.jump = undefined;
+			}
 		}
 	}
 
@@ -161,6 +165,21 @@
 	// A text that was read again goes into the editor that is there.
 	$effect(() => {
 		if (shown === 'text') viewer?.update(file!.text);
+	});
+
+	// A file that was asked for from a terminal gets the keyboard, so that Escape and what is typed
+	// next do not reach the program there. A covered one keeps its line until Show.
+	$effect(() => {
+		const jump = files.jump;
+		if (jump?.path !== path || !file) return;
+		if (shown === 'text') {
+			if (!viewer) return;
+			viewer.jump(jump.line, jump.column);
+		} else {
+			section?.focus();
+			if (shown === 'covered') return;
+		}
+		files.jump = undefined;
 	});
 
 	/** Opens the search of the file. Returns false if there is no text to search. */

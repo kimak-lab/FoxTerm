@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	"foxterm/internal/delegate"
+	"foxterm/internal/files"
 	"foxterm/internal/remote/wire"
 	"foxterm/internal/session"
 )
@@ -30,11 +31,14 @@ const (
 	// FeaturePortsOnly is not about what the app knows: the client says with it that this connection is
 	// only for ports. The host then says so in its log, and refuses the operations for anything else.
 	FeaturePortsOnly = "ports-only"
+	// FeatureFiles means that the app knows the operations for the files of a project. A client must not
+	// send them to a host without it.
+	FeatureFiles = "files"
 )
 
 // Hello is what this app starts a connection with.
 func Hello(app string) wire.Hello {
-	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents, FeaturePorts}}
+	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents, FeaturePorts, FeatureFiles}}
 }
 
 // PortsHello is what a client starts its connection for ports with.
@@ -86,7 +90,8 @@ const (
 const (
 	// PortOn has PortOnArgs, and turns a port on for this connection. It is needed before PortOpen.
 	PortOn = "port-on"
-	// PortOff has PortArgs. As an event, it says that the host has turned the port off.
+	// PortOff has PortArgs. As an event, it has PortOffEvent, and says that the host has turned the port
+	// off.
 	PortOff = "port-off"
 	// PortOpen has PortOpenArgs. It is answered once the host is connected to the port.
 	PortOpen = "port-open"
@@ -95,6 +100,23 @@ const (
 	// PortClose has PortStreamArgs, and is not answered. It breaks a stream off.
 	PortClose = "port-close"
 )
+
+// Operations that read the folders and files of a project of the host, see package files. They change
+// nothing, and there is none for agents. What is large is answered in pieces, see FilePart, so that
+// what is typed and shown in the terminals goes in between.
+const (
+	// FilesList has FilesArgs. The pieces of its answer are a files.Listing as JSON.
+	FilesList = "files-list"
+	// FilesRead has ReadFileArgs, and is answered with a FileStart. Its pieces are the text of the file.
+	FilesRead = "files-read"
+	// FilesMore has MoreArgs, and is answered with the FilePart after the one that named it.
+	FilesMore = "files-more"
+	// FilesExist has FilesExistArgs. The answer says for each path whether it is a file.
+	FilesExist = "files-exist"
+)
+
+// MaxFilesExist is how many paths FilesExist looks at in one request.
+const MaxFilesExist = 16
 
 // Request is a message from the client.
 type Request struct {
@@ -217,6 +239,13 @@ type (
 		ProjectID string `json:"projectId"`
 		Port      int    `json:"port"`
 	}
+	// PortOffEvent says which port the host has turned off.
+	PortOffEvent struct {
+		PortArgs
+		// Gone means that the project was removed, and not that the user of the host has turned the port
+		// off. The list of projects without it may arrive after this, on the other connection.
+		Gone bool `json:"gone,omitempty"`
+	}
 	PortOnArgs struct {
 		PortArgs
 		// Again means that the client turns the port on by itself, such as after a connection was lost,
@@ -237,6 +266,37 @@ type (
 	}
 	PortStreamArgs struct {
 		Stream uint32 `json:"stream"`
+	}
+	// FilesArgs says which folder of which project is meant. Path is relative to the folder of the
+	// project and separated by "/" on every system, and is empty for that folder itself. The host
+	// decides where the project is.
+	FilesArgs struct {
+		ProjectID string `json:"projectId"`
+		Path      string `json:"path"`
+	}
+	ReadFileArgs struct {
+		ProjectID string `json:"projectId"`
+		Path      string `json:"path"`
+		// Reveal asks for the text of a file with a secret name, after the user asked to see it.
+		Reveal bool `json:"reveal,omitempty"`
+	}
+	FilesExistArgs struct {
+		ProjectID string   `json:"projectId"`
+		Paths     []string `json:"paths"`
+	}
+	MoreArgs struct {
+		Next uint64 `json:"next"`
+	}
+	// FilePart is a piece of a larger answer.
+	FilePart struct {
+		Data []byte `json:"data,omitempty"`
+		// Next is what to ask FilesMore with for the piece after this one. It is 0 for the last one.
+		Next uint64 `json:"next,omitempty"`
+	}
+	// FileStart is what files.Read says about a file, without Text: that is in the pieces.
+	FileStart struct {
+		files.File
+		FilePart
 	}
 	OfTerminal struct {
 		Terminal string `json:"terminal"`

@@ -84,7 +84,18 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			"browser", "browsers", "set-browser", "find-browsers",
 			// So are its profiles, which hold the logins of the user.
 			"profile", "profiles", "list-profiles", "create-profile", "new-profile", "rename-profile", "delete-profile", "set-profile",
-			"open-profile", "browser-profiles", "remote-profiles", "remote-create-profile", "remote-delete-profile"} {
+			"open-profile", "browser-profiles", "remote-profiles", "remote-create-profile", "remote-delete-profile",
+			// And so is opening a page in a browser.
+			"open", "open-page", "open-url", "open-browser", "open-default-browser", "remote-open-page", "remote-open-url",
+			// Only the user decides, in the app window, which agents may use a profile, or sees who may.
+			"grant", "grants", "revoke", "allow", "allow-agents", "set-grant", "list-grants", "agent-access", "set-agent-access",
+			"allow-browser", "allow-profile", "browser-access", "profile-access", "set-profile-access", "remote-grant", "remote-allow-profile",
+			"remote-agent-access", "remote-set-agent-access",
+			// Nor reads or changes the sites that agents may not open.
+			"sites", "banned-sites", "list-banned-sites", "ban", "ban-site", "unban", "unban-site", "reset-banned-sites", "set-sites",
+			"block-site", "allow-site", "remote-banned-sites", "remote-ban-site", "remote-unban-site",
+			// Nor sees which agent uses a browser, or stops it.
+			"uses", "browser-uses", "stop-browser", "stop-profile", "remote-browser-uses", "remote-stop-browser"} {
 			if code, body := post(t, socket, op, []byte(`{"id":"x","remoteAccess":true}`)); code != 404 {
 				t.Errorf("%s: %d %s", op, code, body)
 			}

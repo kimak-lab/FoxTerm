@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
 	import GripIcon from '@lucide/svelte/icons/grip-vertical';
 	import FitIcon from '@lucide/svelte/icons/scaling';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize-2';
@@ -6,6 +7,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { SessionService } from '../../../bindings/foxterm';
 	import type { Answer } from '../../../bindings/foxterm/internal/session';
+	import { browserUses } from '#lib/browser-uses.svelte.ts';
 	import KindIcon from '#lib/components/kind-icon.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
@@ -31,6 +33,8 @@
 	let error = $state('');
 	let opening = $state(false);
 	let confirming = $state(false);
+	/** The terminal whose missing browser the user has seen. */
+	let dismissed = $state('');
 
 	// Read separately, so that a status change does not remount the terminal.
 	const id = $derived(t.id);
@@ -134,6 +138,11 @@
 			{const origin = $derived(`opened by an agent on ${t.origin?.name}`)}
 			<span class="text-muted-foreground min-w-0 shrink-[999] truncate" title={origin}>· {origin}</span>
 		{/if}
+		{#if browserUses.of(t.id)}
+			<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Using the browser">
+				<BrowserInUseIcon class="size-3.5" /><span class="sr-only">Using the browser</span>
+			</span>
+		{/if}
 		<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
 		<div data-action class="flex shrink-0">
 			{#if t.controller && !offline}
@@ -162,6 +171,14 @@
 
 	{#if error || t.error}
 		<p class="text-destructive bg-destructive/10 border-b px-3 py-1.5 text-xs wrap-anywhere" role="alert">{error || t.error}</p>
+	{/if}
+	{#if t.browserError && t.status !== Status.Ended && dismissed !== t.id}
+		<div class="flex items-center gap-2 border-b bg-amber-500/10 py-1 pr-1 pl-3 text-xs" role="status">
+			<p class="min-w-0 flex-1 wrap-anywhere">No browser for this agent{projects.on(t.id)}: {t.browserError}</p>
+			<Button variant="ghost" size="icon-xs" aria-label="Dismiss the message about the browser" title="Dismiss" onclick={() => (dismissed = t.id)}>
+				<XIcon />
+			</Button>
+		</div>
 	{/if}
 	{#if t.question}
 		<SendQuestion question={t.question} confirmId={t.confirmId} busy={confirming} onanswer={answer} />

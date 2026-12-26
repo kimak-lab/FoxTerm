@@ -261,10 +261,10 @@ func (c *conn) turnOff(port api.PortArgs, result string) bool {
 	return true
 }
 
-// tellPortOff tells the client that the host has turned a port off. It does not wait for a connection
-// that is busy.
-func (c *conn) tellPortOff(port api.PortArgs) {
-	go c.portMessage(api.PortOff, port)
+// tellPortOff tells the client that the host has turned a port off, and whether because its project is
+// gone. It does not wait for a connection that is busy.
+func (c *conn) tellPortOff(port api.PortArgs, gone bool) {
+	go c.portMessage(api.PortOff, api.PortOffEvent{PortArgs: port, Gone: gone})
 }
 
 // TurnOffPort turns off a port that a device has on, and closes its connections at once. The user of
@@ -279,7 +279,7 @@ func (s *Server) TurnOffPort(deviceID, projectID string, port int) {
 	s.mu.Unlock()
 	for _, c := range conns {
 		if c.device == deviceID && c.turnOff(key, "ok: turned off here") {
-			c.tellPortOff(key)
+			c.tellPortOff(key, false)
 			off = true
 		}
 	}
@@ -317,7 +317,7 @@ func (c *conn) syncPorts() {
 		name, found := c.projectName(port.ProjectID)
 		if !found {
 			if c.turnOff(port, "ok: the project was removed") {
-				c.tellPortOff(port)
+				c.tellPortOff(port, true)
 				changed = true
 			}
 			continue

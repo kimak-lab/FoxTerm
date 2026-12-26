@@ -9,8 +9,9 @@ type agent struct {
 	// modes are the permission modes it supports besides AutoMode and DefaultMode. The first is
 	// used when none is given.
 	modes []string
-	// command returns the program, its arguments, and extra environment variables.
-	command func(cfg Config, id string, t spec) (path string, args, env []string, err error)
+	// command returns the program, its arguments, and extra environment variables. browser is nil for a
+	// session that gets no browser.
+	command func(cfg Config, id string, t spec, browser *MCPServer) (path string, args, env []string, err error)
 	// program is the path or name of the CLI, and models asks it for its models.
 	program func(cfg Config) string
 	models  modelQuery

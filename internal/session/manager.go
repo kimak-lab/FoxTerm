@@ -114,6 +114,12 @@ type Config struct {
 	OnChange func()
 	// OnAnswer is called when the user has answered an agent on another computer.
 	OnAnswer func(i Info, ok bool)
+	// Browser gives the MCP server of the browser to an AI CLI session that is about to be opened, and
+	// that the user allows to use one. It returns nothing for any other, and an error that says why one
+	// that is allowed gets none; that one opens anyway. It is called without the lock of the Manager, so
+	// it may call it, and it is never called for a session that an agent on another computer opened. It
+	// can be nil.
+	Browser func(Info) (*MCPServer, error)
 }
 
 // StartOptions selects the project by ProjectID, or by Cwd if ProjectID is empty.
@@ -157,6 +163,8 @@ type Info struct {
 	Question *SendQuestion `json:"question,omitempty"`
 	// Unsent is why the last text of an agent on another computer was not sent, or "".
 	Unsent Unsent `json:"unsent,omitempty"`
+	// BrowserError is why a session that the user allows to use a browser was opened without one, or "".
+	BrowserError string `json:"browserError,omitempty"`
 	// Turn is the last turn of an AI CLI that has ended, or nil before the first one. It is never set by a
 	// computer with an earlier version.
 	Turn *Turn `json:"turn,omitempty"`
@@ -191,6 +199,10 @@ type session struct {
 	// hungUp means that FoxTerm has told the program to stop. It is only told once: a program can save its
 	// state when it gets a hangup.
 	hungUp atomic.Bool
+	// browser is the server that the program was given, nil for none, and browserError why it got none
+	// although it is allowed. Both are set when the program starts.
+	browser      *MCPServer
+	browserError string
 	// sending serializes MCP input, so that two texts do not get mixed up.
 	sending sync.Mutex
 	// resizing keeps the sizes of the emulator and the program the same.
@@ -281,7 +293,7 @@ func (m *Manager) infoLocked(s *session) Info {
 		ID: s.id, ProjectID: s.project.id, Project: s.project.name, Kind: s.spec.Kind, Name: s.spec.Name, Cwd: s.spec.Cwd,
 		Status: s.state.status(), SessionID: s.state.sessionID, Resumable: s.state.conversation != "",
 		LastMessage: s.state.lastMessage, Error: s.state.err, Waiting: s.state.waiting(), events: s.state.events,
-		Origin: s.spec.Origin, Unsent: s.unsent,
+		Origin: s.spec.Origin, Unsent: s.unsent, BrowserError: s.browserError,
 	}
 	if s.term != nil {
 		i.Controller = s.term.controlledBy()
@@ -431,8 +443,13 @@ func (m *Manager) StartAgent(o StartOptions) (Info, error) {
 func (m *Manager) Start(o StartOptions) (Info, error) { return m.start(o, nil) }
 
 func (m *Manager) start(o StartOptions, from *Origin) (Info, error) {
+	var browser *preparedBrowser
+	if from == nil {
+		browser = m.browserForStart(o)
+	}
+	defer browser.discard()
 	m.mu.Lock()
-	s, err := m.createLocked(o, from)
+	s, err := m.createLocked(o, from, browser)
 	if err != nil {
 		m.mu.Unlock()
 		return Info{}, err
@@ -445,7 +462,7 @@ func (m *Manager) start(o StartOptions, from *Origin) (Info, error) {
 	return info, nil
 }
 
-func (m *Manager) createLocked(o StartOptions, from *Origin) (*session, error) {
+func (m *Manager) createLocked(o StartOptions, from *Origin, browser *preparedBrowser) (*session, error) {
 	o.Kind = cmp.Or(o.Kind, Claude)
 	var p *project
 	if o.ProjectID != "" {
@@ -476,7 +493,7 @@ func (m *Manager) createLocked(o StartOptions, from *Origin) (*session, error) {
 	if a, ok := agents[o.Kind]; ok {
 		t.Model, t.PermissionMode = o.Model, cmp.Or(o.PermissionMode, a.modes[0])
 	}
-	s, err := m.launchLocked(p, t)
+	s, err := m.launchLocked(p, t, browser)
 	if err != nil {
 		return nil, err
 	}
@@ -545,13 +562,15 @@ func (m *Manager) Open(id string) (Info, error) {
 		}
 	}
 
+	browser := m.askBrowser(m.info(old))
+	defer browser.discard()
 	m.mu.Lock()
 	i := slices.Index(m.sessions, old)
 	if i < 0 {
 		m.mu.Unlock()
 		return Info{}, errors.New("The terminal has already been opened or closed.")
 	}
-	s, err := m.launchLocked(old.project, old.specLocked())
+	s, err := m.launchLocked(old.project, old.specLocked(), browser)
 	if err != nil {
 		m.mu.Unlock()
 		return Info{}, err
@@ -605,8 +624,9 @@ func CheckAgent(kind Kind, model, permissionMode string) error {
 }
 
 // launchLocked starts the terminal's program. The caller registers the session before releasing
-// Manager.mu, so that the first hook cannot arrive before that.
-func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
+// Manager.mu, so that the first hook cannot arrive before that. The program takes the browser that was
+// prepared for it, if that still fits.
+func (m *Manager) launchLocked(p *project, t spec, browser *preparedBrowser) (*session, error) {
 	if m.closed {
 		return nil, errors.New("The app is shutting down.")
 	}
@@ -618,6 +638,10 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 		term: newTerminal(defaultCols, defaultRows), input: newQueue(),
 		exit: make(chan struct{}), changed: make(chan struct{}),
 	}
+	var server *MCPServer
+	if browser.fits(p, t) {
+		s.id, server, s.browserError = browser.info.ID, browser.server, browser.problem
+	}
 	s.term.configure(m.cfg.Options)
 	s.term.onControl = m.cfg.OnChange
 	var cmd *exec.Cmd
@@ -626,7 +650,7 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 		cmd.Env = ShellEnv(m.cfg.Env)
 	} else {
 		a := agents[t.Kind]
-		path, args, env, err := a.command(m.cfg, s.id, t)
+		path, args, env, err := a.command(m.cfg, s.id, t, server)
 		if err != nil {
 			return nil, err
 		}
@@ -650,6 +674,10 @@ func (m *Manager) launchLocked(p *project, t spec) (*session, error) {
 	s.pty, err = pty.Start(cmd, defaultCols, defaultRows)
 	if err != nil {
 		return nil, fmt.Errorf("Cannot run %s: %w", cmd.Path, err)
+	}
+	if server != nil {
+		// The session closes it from now on.
+		s.browser, browser.server = server, nil
 	}
 	return s, nil
 }
@@ -691,6 +719,9 @@ func (m *Manager) run(s *session) {
 		case <-time.After(500 * time.Millisecond):
 		}
 		s.input.close()
+		if s.browser != nil && s.browser.Close != nil {
+			s.browser.Close()
+		}
 		// The conversation may have been deleted. The next open then starts fresh.
 		lost := failed && s.spec.Conversation != "" && strings.Contains(s.term.text(0), agents[s.spec.Kind].lost)
 		m.update(s, func() {
@@ -788,7 +819,11 @@ func (m *Manager) Shutdown() {
 	m.closed = true
 	all := slices.Clone(m.sessions)
 	m.mu.Unlock()
-	each(all, (*session).terminate)
+	// Releasing ends the goroutine that reads each emulator, so that a manager can be collected.
+	each(all, func(s *session) {
+		s.terminate()
+		s.release()
+	})
 }
 
 // title records the status shown in the terminal title.

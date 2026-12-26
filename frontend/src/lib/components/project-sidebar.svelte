@@ -1,4 +1,5 @@
 <script lang="ts">
+	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import CableIcon from '@lucide/svelte/icons/cable';
 	import LaptopIcon from '@lucide/svelte/icons/laptop';
@@ -10,6 +11,7 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import { onDestroy, tick } from 'svelte';
+	import { browserUses } from '#lib/browser-uses.svelte.ts';
 	import KindIcon from '#lib/components/kind-icon.svelte';
 	import ProjectMenu, { type ProjectActions } from '#lib/components/project-menu.svelte';
 	import SidebarResizer from '#lib/components/sidebar-resizer.svelte';
@@ -188,6 +190,7 @@
 {#snippet rows(list: Project[])}
 	{#each list as p, i (p.id)}
 		{const ports = $derived(projects.portsOn(p.id))}
+		{const using = $derived(browserUses.in(p).map((u) => u.info.name).join(', '))}
 		{#if !p.pinned && list[i - 1]?.pinned}
 			<li role="separator" class="bg-sidebar-border mx-2 my-1 h-px"></li>
 		{/if}
@@ -216,6 +219,11 @@
 							{#if settings.muted(p.id)}
 								<span class="text-muted-foreground shrink-0" title="Notifications muted">
 									<BellOffIcon class="size-3.5!" /><span class="sr-only">Notifications muted</span>
+								</span>
+							{/if}
+							{#if using}
+								<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Browser in use by {using}">
+									<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Browser in use by {using}</span>
 								</span>
 							{/if}
 							{#if ports}
@@ -251,6 +259,11 @@
 										<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(t)}>
 											<KindIcon kind={t.kind} named />
 											<span class="truncate">{t.name}</span>
+											{#if browserUses.of(t.id)}
+												<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Using the browser">
+													<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Using the browser</span>
+												</span>
+											{/if}
 											<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
 										</button>
 									{/snippet}

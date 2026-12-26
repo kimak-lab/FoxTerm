@@ -80,8 +80,9 @@ func runApp() error {
 		Hook:    []string{exe, "hook"},
 		Socket:  socket,
 		// Captured before Wails can add variables of its own.
-		Env:   os.Environ(),
-		Store: store,
+		Env:     os.Environ(),
+		Store:   store,
+		Browser: browsers.sessionBrowser,
 		OnChange: func() {
 			wake(changed)
 			remote.Changed()
@@ -124,6 +125,8 @@ func runApp() error {
 		// Without the middleware, markup in the page could call Go.
 		Assets: application.AssetOptions{Handler: application.AssetFileServerFS(assets), Middleware: webguard.Middleware},
 		OnShutdown: func() {
+			// First, so that the browsers of agents end the way that keeps their logins.
+			browsers.close()
 			computers.Close()
 			remote.Close()
 			manager.Shutdown()
@@ -150,6 +153,7 @@ func runApp() error {
 		URL:              "/",
 	})
 	prefs.app, prefs.window, prefs.manager, prefs.remote = app, window, manager, remote.Set
+	browsers.selected, browsers.projects = prefs.selectBrowser, manager.Projects
 	prefs.changed = func() { app.Event.Emit("settings", prefs.Get()) }
 	prefs.notifying = func(on bool) {
 		if !on {
@@ -215,6 +219,8 @@ func runApp() error {
 					projects := manager.Projects()
 					app.Event.Emit("projects", projects)
 					prefs.keepMuted("", projects)
+					// Not here, because closing a browser takes a while.
+					go browsers.enforce()
 				case <-computersChanged:
 					app.Event.Emit("remote-computers", computers.List())
 				case <-looked:
@@ -244,6 +250,12 @@ func runApp() error {
 		go func() {
 			for range remoteChanged {
 				app.Event.Emit("remote-access")
+			}
+		}()
+		// On its own, so that nothing delays how fast the window shows that an agent uses a browser.
+		go func() {
+			for range browsers.changes {
+				app.Event.Emit("browser-uses", browsers.Uses())
 			}
 		}()
 		if err := computers.Start(); err != nil {

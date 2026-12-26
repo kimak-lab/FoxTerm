@@ -8,6 +8,8 @@ import { SessionService } from '../../bindings/foxterm';
 import { Kind } from '../../bindings/foxterm/internal/session';
 import { sendsAltBackspace, sendsQueued } from '#lib/keys.ts';
 import { loopbackLink, type LoopbackLink } from '#lib/links.ts';
+import { filesPanel } from '#lib/files.svelte.ts';
+import { pathLinks, type PathTarget } from '#lib/paths.ts';
 import { projects } from '#lib/projects.svelte.ts';
 import { settings } from '#lib/settings.svelte.ts';
 import { TypingQueue } from '#lib/typing.ts';
@@ -103,6 +105,29 @@ const openLink = (id: string) => (_: MouseEvent, url: string) => {
 	if (link) openPort(id, link);
 	else void Browser.OpenURL(url);
 };
+
+/**
+ * Links paths in a terminal of this computer to the files of its project. Files of projects on
+ * another computer cannot be shown yet.
+ */
+function fileLinks(term: Terminal, id: string) {
+	const project = () => projects.local.find((p) => p.terminals?.some((t) => t.id === id));
+	return pathLinks(term, {
+		context() {
+			const found = project();
+			const cwd = found?.terminals?.find((t) => t.id === id)?.cwd;
+			return found && { projectId: found.id, project: found.path, cwd: cwd || found.path, windows: System.IsWindows() };
+		},
+		exists: async (projectId, paths) => (await SessionService.FilesExist(projectId, paths)) ?? [],
+		open(projectId, { path, line, column }: PathTarget) {
+			const found = project();
+			if (found?.id !== projectId) return;
+			const files = filesPanel.of(found);
+			files.open = true;
+			files.openAt(path, line, column);
+		}
+	});
+}
 
 /** The emulator on the Go side already answers terminal queries, so xterm.js must not answer too. */
 function silenceReplies(term: Terminal) {
@@ -226,6 +251,8 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	const fit = new FitAddon();
 	term.loadAddon(fit);
 	term.loadAddon(new WebLinksAddon(openLink(id)));
+	// After the one for addresses, which comes first where the two overlap.
+	if (!isRemote(id)) term.registerLinkProvider(fileLinks(term, id));
 	silenceReplies(term);
 	term.open(host);
 

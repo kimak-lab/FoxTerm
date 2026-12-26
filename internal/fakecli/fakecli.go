@@ -101,6 +101,64 @@ func flagValue(flag string) string {
 	return ""
 }
 
+// MCPQuestion is a prompt that the fake CLIs answer with what they were given about MCP servers, as
+// JSON. It is empty without any.
+const MCPQuestion = "which mcp servers?"
+
+// MCPServers is that answer.
+type MCPServers struct {
+	// Claude Code reads Servers from the file of --mcp-config, and Allow from the permissions of
+	// --settings. Strict is whether it was told to leave out the servers of the user.
+	Servers map[string]struct {
+		Command string
+		Args    []string
+		Env     map[string]string
+	} `json:"mcpServers,omitempty"`
+	Allow  []string `json:"allow,omitempty"`
+	Strict bool     `json:"strict,omitempty"`
+	// Codex gets them as options.
+	Options []string `json:"options,omitempty"`
+}
+
+func answer(s MCPServers) string {
+	body, err := json.Marshal(s)
+	if err != nil {
+		panic(err)
+	}
+	return string(body)
+}
+
+func claudeServers() string {
+	var out MCPServers
+	if file := flagValue("--mcp-config"); file != "" {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			panic(err)
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			panic(err)
+		}
+	}
+	var settings struct {
+		Permissions struct{ Allow []string }
+	}
+	if err := json.Unmarshal([]byte(flagValue("--settings")), &settings); err != nil {
+		panic(err)
+	}
+	out.Allow, out.Strict = settings.Permissions.Allow, slices.Contains(os.Args, "--strict-mcp-config")
+	return answer(out)
+}
+
+func codexServers() string {
+	var out MCPServers
+	for i, a := range os.Args {
+		if a == "-c" && i+1 < len(os.Args) && strings.HasPrefix(os.Args[i+1], "mcp_servers.") {
+			out.Options = append(out.Options, os.Args[i+1])
+		}
+	}
+	return answer(out)
+}
+
 // fakeModels answers a request for the models, then waits for more input like the real CLIs.
 func fakeModels(answers ...string) {
 	in := bufio.NewScanner(os.Stdin)
@@ -179,6 +237,8 @@ func fakeClaude() {
 			fmt.Println("Allow rm x?")
 		case "exit":
 			os.Exit(3)
+		case MCPQuestion:
+			fire("Stop", map[string]any{"last_assistant_message": claudeServers()})
 		case "fail":
 			fire("StopFailure", map[string]any{"error": "rate_limit"})
 		case "interrupt":
@@ -255,6 +315,11 @@ func fakeCodex() {
 		}
 		fire("UserPromptSubmit", nil)
 		title("⠋ Working")
+		if line == MCPQuestion {
+			fire("Stop", map[string]any{"last_assistant_message": codexServers()})
+			title("Ready")
+			continue
+		}
 		if line == "need permission" {
 			asking = true
 			fire("PermissionRequest", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "rm x", "description": "why"}})

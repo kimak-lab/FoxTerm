@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
@@ -98,6 +99,40 @@ func (s *SessionService) ReadFile(projectID, path string, reveal bool) (files.Fi
 		return files.File{}, err
 	}
 	return files.Read(dir, path, reveal)
+}
+
+// maxChecked is how many paths FilesExist looks at in one call.
+const maxChecked = 16
+
+// FilesExist tells for each path, as for ReadFile, whether it is a file of a project of this computer.
+// The UI asks about paths that a terminal shows, so they can be anything. Those after the first 16 get
+// no answer but false.
+func (s *SessionService) FilesExist(projectID string, paths []string) ([]bool, error) {
+	dir, err := s.manager.ProjectFolder(projectID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]bool, len(paths))
+	for i, path := range paths[:min(len(paths), maxChecked)] {
+		out[i] = files.IsFile(dir, path)
+	}
+	return out, nil
+}
+
+// FindFiles returns the files of a project of this computer, to search them by name. It can take
+// seconds in a large project, and stops when the UI cancels the call.
+func (s *SessionService) FindFiles(ctx context.Context, projectID string) (files.Found, error) {
+	dir, err := s.manager.ProjectFolder(projectID)
+	if err != nil {
+		return files.Found{}, err
+	}
+	found, err := files.Find(ctx, dir)
+	// No error if the UI cancelled the call: it does not wait for the answer anymore, and the runtime
+	// of the page would report the error as one that nothing handles.
+	if ctx.Err() != nil {
+		return files.Found{}, nil
+	}
+	return found, err
 }
 
 // WatchFiles replaces what is watched for the files panel by folders and files of a project of this

@@ -17,7 +17,15 @@ empty space around them is changed; their shapes are those of the official files
 - Codex: the OpenAI Blossom, "OAI_OpenAI-Blossom_Black.svg" from the [brand page of OpenAI](https://openai.com/brand/),
   under its usage terms.
 
-## Go standard library and runtime go1.27.3, golang.org/x/mod v0.41.0, golang.org/x/sync v0.23.0, golang.org/x/sys v0.48.0, golang.org/x/term v0.46.0, golang.org/x/time v0.15.0
+## Software that FoxTerm downloads when you ask for it
+
+The following is not part of the source code or the binaries of FoxTerm. If you choose **Download with
+npm** in the settings of the browser, npm gets it from the npm registry into the data folder of FoxTerm:
+
+- [chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) 1.17.0 by Google, under the
+  BSD 3-Clause license, with the licenses of the software that it includes, which are in its package.
+
+## Go standard library and runtime go1.27.3, golang.org/x/mod v0.41.0, golang.org/x/net v0.60.0, golang.org/x/sync v0.23.0, golang.org/x/sys v0.48.0, golang.org/x/term v0.46.0, golang.org/x/text v0.42.0, golang.org/x/time v0.15.0
 
 ````text
 Copyright 2009 The Go Authors.
@@ -465,6 +473,24 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+````
+
+## github.com/coder/websocket v1.8.14
+
+````text
+Copyright (c) 2025 Coder
+
+Permission to use, copy, modify, and distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ````
 
 ## github.com/creack/pty v1.1.24

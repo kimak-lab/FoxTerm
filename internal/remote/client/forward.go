@@ -597,9 +597,9 @@ func (f *forwarder) event(l *link, name string, data []byte) {
 			err = l.mux.Drop(a.Stream)
 		}
 	case api.PortOff:
-		var key api.PortArgs
-		if err = json.Unmarshal(data, &key); err == nil {
-			f.turnedOffThere(key)
+		var off api.PortOffEvent
+		if err = json.Unmarshal(data, &off); err == nil {
+			f.turnedOffThere(off)
 		}
 	}
 	if err != nil {
@@ -607,10 +607,13 @@ func (f *forwarder) event(l *link, name string, data []byte) {
 	}
 }
 
-// turnedOffThere marks a port off that the user of the host has turned off. It is not turned on again
-// by itself.
-func (f *forwarder) turnedOffThere(key api.PortArgs) {
-	message := fmt.Sprintf("%s turned this port off.", f.name())
+// turnedOffThere takes a port off that the host has turned off. It is not turned on again by itself.
+// It is marked as off if the user of the host has done it, and is just gone like its project otherwise.
+func (f *forwarder) turnedOffThere(off api.PortOffEvent) {
+	key, message := off.PortArgs, ""
+	if !off.Gone {
+		message = fmt.Sprintf("%s turned this port off.", f.name())
+	}
 	f.mu.Lock()
 	// Not one that was turned on just now, and that the host has not been asked about.
 	if p := f.on[key]; p != nil && p.again {

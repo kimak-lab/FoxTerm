@@ -23,20 +23,26 @@ var hidden []string
 // a security boundary: whoever can run programs as the user can read the folder.
 func Hide(folder string) { hidden = append(hidden, folder) }
 
-// isHidden reports whether the path without links, in the project folder dir that root has open, is
-// in a hidden folder. It compares the folders themselves, not their names, which can be spelled in
-// more than one way.
-func isHidden(root *os.Root, dir, resolved string) (bool, error) {
+// hiddenFolders returns the hidden folders that exist.
+func hiddenFolders() ([]fs.FileInfo, error) {
 	var folders []fs.FileInfo
 	for _, folder := range hidden {
 		if info, err := os.Stat(folder); err == nil {
 			folders = append(folders, info)
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return false, fail(err)
+			return nil, fail(err)
 		}
 	}
-	if len(folders) == 0 {
-		return false, nil
+	return folders, nil
+}
+
+// isHidden reports whether the path without links, in the project folder dir that root has open, is
+// in a hidden folder. It compares the folders themselves, not their names, which can be spelled in
+// more than one way.
+func isHidden(root *os.Root, dir, resolved string) (bool, error) {
+	folders, err := hiddenFolders()
+	if err != nil || len(folders) == 0 {
+		return false, err
 	}
 	is := func(info fs.FileInfo) bool {
 		return slices.ContainsFunc(folders, func(folder fs.FileInfo) bool { return os.SameFile(folder, info) })

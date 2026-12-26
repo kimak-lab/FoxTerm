@@ -784,7 +784,7 @@ func TestClientWithoutPorts(t *testing.T) {
 	old := api.Hello("client-0")
 	old.Features = []string{api.FeatureAgents}
 	version, hello, err := wire.Greet(tls, old)
-	if err != nil || version != 1 || !slices.Equal(hello.Features, []string{api.FeatureAgents, api.FeaturePorts}) {
+	if err != nil || version != 1 || !slices.Equal(hello.Features, []string{api.FeatureAgents, api.FeaturePorts, api.FeatureFiles}) {
 		t.Fatal(version, hello, err)
 	}
 	d := &device{t: t, raw: raw, tls: tls, w: wire.NewWriter(tls, wire.MaxToHost), answers: map[uint64]chan api.Message{},

@@ -184,6 +184,18 @@ func Read(dir, name string, reveal bool) (File, error) {
 	return out, nil
 }
 
+// IsFile reports whether name is a file of the project in dir that Read would open. Nothing of it is
+// opened or read.
+func IsFile(dir, name string) bool {
+	root, resolved, _, err := resolve(dir, name)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	info, err := root.Lstat(resolved)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // fill reads the text of a file from r.
 func (f *File) fill(r io.Reader) error {
 	data, err := io.ReadAll(io.LimitReader(r, MaxSize+1))

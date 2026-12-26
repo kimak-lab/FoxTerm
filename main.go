@@ -17,6 +17,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"foxterm/internal/browser"
 	"foxterm/internal/control"
 	"foxterm/internal/mcpserver"
 	"foxterm/internal/remote/client"
@@ -54,6 +55,9 @@ func main() {
 		err = runHook(os.Getenv(session.HookSocketEnv), os.Getenv(session.HookIDEnv))
 	case len(args) == 3 && args[0] == "hook":
 		err = runHook(args[1], args[2])
+	case len(args) > 0 && args[0] == browser.ProxyCommand:
+		// What an AI CLI runs for the browser tools of a session. It never opens the app.
+		err = browser.RunProxy(args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case toastStart(runtime.GOOS, args):
 		err = runApp()
 	default:

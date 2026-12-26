@@ -24,7 +24,7 @@ type app struct {
 	ended map[string]session.Info
 }
 
-func newApp(t *testing.T) *app {
+func newApp(t *testing.T, change ...func(*session.Config)) *app {
 	t.Helper()
 	// Removed after the sessions in it have ended, as Windows requires.
 	a := &app{t: t, cwd: t.TempDir(), ended: map[string]session.Info{}}
@@ -43,7 +43,7 @@ func newApp(t *testing.T) *app {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	a.Manager, err = session.NewManager(session.Config{
+	cfg := session.Config{
 		Options: session.Options{Claude: exe, Codex: exe, Shell: exe},
 		Hook:    []string{exe, "hook"}, Socket: socket, Env: append(os.Environ(), fakecli.FastExit, fakecli.Shell),
 		OnChange: func() {
@@ -55,7 +55,11 @@ func newApp(t *testing.T) *app {
 				}
 			}
 		},
-	})
+	}
+	for _, c := range change {
+		c(&cfg)
+	}
+	a.Manager, err = session.NewManager(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

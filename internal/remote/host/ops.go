@@ -17,6 +17,9 @@ type op struct {
 	late bool
 	// agent operations have their own limit, and are never waited for.
 	agent bool
+	// files operations read the files of a project. They have their own limit for each device, and are
+	// never waited for, see files.go.
+	files bool
 	run   func(*conn, api.Request) (any, error)
 }
 
@@ -154,6 +157,11 @@ var ops = map[string]op{
 	})},
 	"defaults":    {late: true, run: with(func(c *conn, _ struct{}) (any, error) { return c.server.cfg.Defaults(), nil })},
 	"list-folder": {late: true, run: with(func(_ *conn, a api.FolderArgs) (any, error) { return listFolder(a) })},
+
+	api.FilesList:  {files: true, late: true, run: with((*conn).filesList)},
+	api.FilesRead:  {files: true, late: true, run: with((*conn).filesRead)},
+	api.FilesMore:  {files: true, late: true, run: with((*conn).filesMore)},
+	api.FilesExist: {files: true, late: true, run: with((*conn).filesExist)},
 
 	// In order, because streams are numbered in the order in which they are opened. None of them waits:
 	// port-open connects and answers by itself.
