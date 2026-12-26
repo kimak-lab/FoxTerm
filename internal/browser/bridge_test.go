@@ -755,6 +755,7 @@ func TestBridgeFiltersCommands(t *testing.T) {
 			refused = append(refused, command{"Target.createTarget", nav(address), ""})
 		}
 	}
+	f.watched() // FoxTerm attaches to the page itself, at any time until here.
 	before := f.received()
 	for _, c := range refused {
 		if failure(a.call(c.method, c.params, c.session)) == "" {

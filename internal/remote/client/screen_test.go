@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -228,11 +229,20 @@ func TestScreenOfOldHost(t *testing.T) {
 	eventually(t, "online", isOnline(c))
 	p := showScreen(t, c, false)
 	eventually(t, "the reason", p.is(ScreenStopped))
-	if s := p.state(); !strings.Contains(s.Message, "too old") {
+	want := "FoxTerm on Desktop is too old for this."
+	if runtime.GOOS != "linux" {
+		want = "FoxTerm on Desktop cannot share its screen. For now, this only works on Linux."
+	}
+	if s := p.state(); s.Message != want {
 		t.Errorf("%+v", s)
 	}
 	if !isOnline(c)() {
 		t.Error("the connection for terminals has ended")
+	}
+	for os, want := range map[string]string{"": "too old", "linux": "too old", "windows": "only works on Linux", "darwin": "only works on Linux"} {
+		if err := (&screenViewer{client: c}).unable(os); !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", os, err)
+		}
 	}
 }
 
