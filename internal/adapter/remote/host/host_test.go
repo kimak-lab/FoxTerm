@@ -445,7 +445,10 @@ func (a *app) everything(project session.Project, terminal string) map[string]an
 		"agent-stop":   agent,
 		"screen-open":  struct{}{}, "screen-close": struct{}{}, "screen-ack": api.AckArgs{Bytes: 1},
 		"screen-pointer": api.ScreenPointerArgs{X: 0.5, Y: 0.5}, "screen-control": api.ScreenControlArgs{Take: true},
-		"screen-input": inputs(api.ScreenInputOne{Kind: "move"}),
+		"screen-input":      inputs(api.ScreenInputOne{Kind: "move"}),
+		"screen-clip-offer": api.ScreenClipArgs{Offer: 1, Kinds: []string{"text"}}, "screen-clip-open": api.ScreenClipOpenArgs{Stream: 1, Offer: 1, Kind: "text"},
+		"screen-clip-refuse": api.ScreenClipAskArgs{Ask: 1}, "screen-clip-window": api.PortWindowArgs{Stream: 1, Bytes: 1},
+		"screen-clip-close": api.PortStreamArgs{Stream: 1},
 	}
 }
 

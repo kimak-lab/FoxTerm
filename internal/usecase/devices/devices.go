@@ -37,6 +37,8 @@ type Store struct {
 type screenChoice struct {
 	// Stopped means that nobody can open it, until the owner allows it again.
 	Stopped bool `json:"stopped"`
+	// NoClipboard means that whoever has control cannot copy and paste between the two computers.
+	NoClipboard bool `json:"noClipboard,omitempty"`
 }
 
 // Open reads the vault, and creates it with a new key the first time.
@@ -93,12 +95,12 @@ func (s *Store) SetScreenStopped(stopped bool) error {
 	s.screenSaving.Lock()
 	defer s.screenSaving.Unlock()
 	s.mu.Lock()
-	holds, done := s.screenHolds, s.screenSaved && s.screen.Stopped == stopped
+	holds, done, next := s.screenHolds, s.screenSaved && s.screen.Stopped == stopped, s.screen
 	s.mu.Unlock()
 	if done {
 		return nil
 	}
-	next := screenChoice{Stopped: stopped}
+	next.Stopped = stopped
 	body, err := json.Marshal(next)
 	if err != nil {
 		return err
@@ -113,6 +115,35 @@ func (s *Store) SetScreenStopped(stopped bool) error {
 		return nil
 	}
 	s.screen, s.screenSaved = next, true
+	return nil
+}
+
+// ScreenClipboard reports whether whoever has control of the screen can copy and paste between the computers.
+func (s *Store) ScreenClipboard() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.screen.NoClipboard
+}
+
+// SetScreenClipboard saves what the owner has decided about it.
+func (s *Store) SetScreenClipboard(on bool) error {
+	s.screenSaving.Lock()
+	defer s.screenSaving.Unlock()
+	s.mu.Lock()
+	next := s.screen
+	s.mu.Unlock()
+	next.NoClipboard = !on
+	body, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := s.vault.Screen().Write(body); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// The owner may have stopped sharing meanwhile, which is saved next.
+	s.screen.NoClipboard, s.screenSaved = next.NoClipboard, s.screen.Stopped == next.Stopped
 	return nil
 }
 

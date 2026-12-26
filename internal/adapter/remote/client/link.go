@@ -35,8 +35,8 @@ type link struct {
 	output func(watch uint32, data []byte)
 	// features are the ones of the app on the host, see api.Hello.
 	features []string
-	// mux has the streams of a connection for ports, and is nil for one for terminals. It is set
-	// before run.
+	// mux has the streams of a connection for ports, or for the clipboard of a screen, and is nil for one
+	// for terminals. It is set before run.
 	mux *wire.Mux
 	// picture gets the pictures of a connection for the screen, in parts and in order, and reports false
 	// if one is wrong. It is nil for another one, and set before run.
@@ -62,6 +62,21 @@ func newLink(conn *wire.Conn, event func(string, []byte), output func(uint32, []
 		conn: conn, w: wire.NewWriter(conn, wire.MaxToHost), event: event, output: output,
 		waiting: map[uint64]chan api.Message{}, done: make(chan struct{}), files: make(chan struct{}, 1), placed: make(chan struct{}, 1),
 	}
+}
+
+// newMux returns the streams of this connection. window and end are the operations about them.
+func (l *link) newMux(window, end string) *wire.Mux {
+	return wire.NewMux(wire.MuxConfig{
+		Data: func(id uint32, data []byte) error {
+			err := l.w.Stream(id, data)
+			if err != nil {
+				l.close(errLost)
+			}
+			return err
+		},
+		Window: func(id uint32, n int) { l.tell(window, api.PortWindowArgs{Stream: id, Bytes: n}) },
+		Abort:  func(id uint32) { l.tell(end, api.PortStreamArgs{Stream: id}) },
+	})
 }
 
 // run reads messages until the connection ends.

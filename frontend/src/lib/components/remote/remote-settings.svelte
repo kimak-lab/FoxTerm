@@ -227,7 +227,7 @@
 		</div>
 	</Field.Set>
 
-	{#if access?.on}<ScreenSharing stopped={access.screenStopped} />{/if}
+	{#if access?.on}<ScreenSharing stopped={access.screenStopped} clipboard={access.screenClipboard} />{/if}
 
 	<Field.Set>
 		<Field.Legend>Security</Field.Legend>

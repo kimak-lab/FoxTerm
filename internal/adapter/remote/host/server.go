@@ -70,6 +70,8 @@ type Config struct {
 	OnComments func()
 	// Screen shares the screen of this computer. It is nil on a system where that is not possible.
 	Screen screen.System
+	// ClipFiles copies files between the clipboards of the two computers. Without it, only text and images are.
+	ClipFiles screen.ClipFileSystem
 	// Files reads the files of projects, and the folders of this computer.
 	Files files.Reader
 	// Addrs returns the addresses of this computer. A connection from one of them is refused, and without
@@ -199,7 +201,7 @@ func (s *Server) handle(raw net.Conn) {
 	}
 	hello := api.Hello(s.cfg.App)
 	if s.screens != nil {
-		hello.Features = append(hello.Features, api.FeatureScreen)
+		hello.Features = append(hello.Features, api.FeatureScreen, api.FeatureScreenClipboard)
 	}
 	_, client, err := wire.Welcome(tls, hello)
 	if err != nil {
@@ -215,6 +217,7 @@ func (s *Server) handle(raw net.Conn) {
 	c := newConn(s, raw, tls, caller.From)
 	c.portsOnly = slices.Contains(client.Features, api.FeaturePortsOnly)
 	c.screenOnly = !c.portsOnly && slices.Contains(client.Features, api.FeatureScreenOnly)
+	c.clipKnown = c.screenOnly && slices.Contains(client.Features, api.FeatureScreenClipboard)
 	special := c.portsOnly || c.screenOnly
 	c.presenceKnown = !special && slices.Contains(client.Features, api.FeaturePresence)
 	c.followKnown = c.presenceKnown && slices.Contains(client.Features, api.FeatureFollow)

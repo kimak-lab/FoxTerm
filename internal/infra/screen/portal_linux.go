@@ -53,15 +53,16 @@ type portal struct {
 	// closed is closed once the system has ended the session.
 	closed chan struct{}
 
-	stream  uint32 // the PipeWire node
-	mapping string // see region
-	x, y    int32  // of the stream among the screens
-	control bool   // the user has allowed input
+	stream  uint32     // the PipeWire node
+	mapping string     // see region
+	x, y    int32      // of the stream among the screens
+	control bool       // the user has allowed input
+	clip    *clipboard // nil if the user has not allowed it
 }
 
 // openPortal opens a session. token is empty for one that the user is asked about. The new token is
-// empty if the user does not want the choice to be kept.
-func openPortal(ctx context.Context, conn *dbus.Conn, source uint32, token string, keep bool) (_ *portal, next string, err error) {
+// empty if the user does not want the choice to be kept. clip asks for the clipboard too.
+func openPortal(ctx context.Context, conn *dbus.Conn, source uint32, token string, keep, clip bool) (_ *portal, next string, err error) {
 	p := &portal{conn: conn, closed: make(chan struct{})}
 	defer func() {
 		if err != nil {
@@ -105,6 +106,11 @@ func openPortal(ctx context.Context, conn *dbus.Conn, source uint32, token strin
 		return nil, "", err
 	}
 
+	var board *clipboard
+	if clip {
+		board = p.askClipboard(prepare)
+	}
+
 	start := ctx
 	if token != "" {
 		var cancel context.CancelFunc
@@ -120,6 +126,9 @@ func openPortal(ctx context.Context, conn *dbus.Conn, source uint32, token strin
 	next, _ = r["restore_token"].Value().(string)
 	granted, _ := r["devices"].Value().(uint32)
 	p.control = granted&devices == devices
+	if on, _ := r["clipboard_enabled"].Value().(bool); on {
+		p.clip = board
+	}
 	var streams []struct {
 		Node  uint32
 		Props options

@@ -78,9 +78,10 @@ type share struct {
 	since   time.Time
 	// byHost means that the user of this computer has started it, so it goes on while nobody watches.
 	byHost  bool
-	unwatch func() // of screen.System.WatchLock
+	unwatch func() // of screen.System.WatchLock and screen.Clipboard.Watch
 	viewers []*screenViewer
 	holder  *screenViewer
+	clip    *clip // of holder, nil if it cannot copy and paste, see clip.go
 	locked  bool
 	// heard means that WatchLock has told about a change, which is newer than what Status says.
 	heard bool
@@ -117,6 +118,7 @@ type screenViewer struct {
 	pointer      *api.ScreenPointerArgs
 	tellState    bool
 	tellPointers bool
+	tellClip     bool
 }
 
 type queuedPicture struct {
@@ -213,6 +215,10 @@ func (x *screens) begin(capture screen.Capture, byHost bool, again *share, e acc
 	next := &share{capture: capture, since: time.Now(), byHost: byHost}
 	// Before the status is read, so that no change in between is missed.
 	next.unwatch = x.system.WatchLock(func(locked bool) { x.lockChanged(next, locked) })
+	if b := capture.Clipboard(); b != nil {
+		unlock, stop := next.unwatch, b.Watch(func(kinds []screen.ClipKind) { x.hereCopied(next, kinds) })
+		next.unwatch = func() { unlock(); stop() }
+	}
 	status := x.system.Status(x.ctx)
 	x.input.Lock()
 	x.mu.Lock()
@@ -247,14 +253,21 @@ func (x *screens) begin(capture screen.Capture, byHost bool, again *share, e acc
 		next.restarts = 1
 		if capture.CanControl() {
 			next.holder = again.holder
+			if x.clipboardLocked(next) == api.ClipOn {
+				next.clip, again.clip = again.clip, nil
+			}
 		}
 		if time.Since(again.since) < restartedLately {
 			next.restarts += again.restarts
 		}
 	}
+	if before != nil {
+		before.endClipLocked()
+	}
 	x.share = next
 	x.stateChangedLocked()
 	x.mu.Unlock()
+	x.offerHere(next)
 	x.input.Unlock()
 	if before != nil {
 		x.finish(before)
@@ -361,6 +374,7 @@ func (x *screens) end(s *share, result string, reason *api.Error) {
 	}
 	s = x.share
 	x.share = nil
+	s.endClipLocked()
 	for _, v := range s.viewers {
 		v.ended = reason
 		v.dropQueue()
@@ -548,12 +562,13 @@ func (x *screens) remove(v *screenViewer) {
 	held := s.holder == v
 	if held {
 		s.holder = nil
+		s.endClipLocked()
 	}
 	x.stateChangedLocked()
 	last := len(s.viewers) == 0
 	x.mu.Unlock()
 	if held {
-		s.capture.Release()
+		s.letGo()
 	}
 	x.input.Unlock()
 	x.left(v)
@@ -583,7 +598,7 @@ func (x *screens) feed(v *screenViewer) {
 	}
 	for ok := true; ok; {
 		x.mu.Lock()
-		for !v.gone && v.ended == nil && !v.tellState && !v.tellPointers && len(v.queue) == 0 {
+		for !v.gone && v.ended == nil && !v.tellState && !v.tellClip && !v.tellPointers && len(v.queue) == 0 {
 			v.wake.Wait()
 		}
 		s := x.share
@@ -601,6 +616,16 @@ func (x *screens) feed(v *screenViewer) {
 			state := x.stateLocked(s, v)
 			x.mu.Unlock()
 			ok = event(api.ScreenChanged, state)
+		case v.tellClip:
+			v.tellClip = false
+			held := s.clip
+			if held == nil || held.viewer != v {
+				x.mu.Unlock()
+				continue
+			}
+			news := held.copiedNews()
+			x.mu.Unlock()
+			ok = event(api.ScreenClipCopied, news)
 		case v.tellPointers:
 			v.tellPointers = false
 			list := api.ScreenPointerList{Pointers: []api.ScreenPointerOf{}}
@@ -677,7 +702,7 @@ func (x *screens) stateChangedLocked() {
 
 func (x *screens) stateLocked(s *share, you *screenViewer) api.ScreenState {
 	c := you.conn
-	out := api.ScreenState{Kind: string(s.capture.Kind()), Locked: s.locked, Viewers: []api.ScreenViewer{},
+	out := api.ScreenState{Kind: string(s.capture.Kind()), Locked: s.locked, Viewers: []api.ScreenViewer{}, Clipboard: x.clipboardLocked(s),
 		CanControl: s.capture.CanControl() && c.server.cfg.Access.Can(c.device, api.ScreenControl) == nil}
 	if s.holder != nil {
 		out.Holder = s.holder.conn.device
@@ -760,17 +785,19 @@ func (x *screens) control(c *conn, take bool) error {
 	e.Event, e.Result = "screen-control", "ok: given up"
 	before := s.holder
 	s.holder = nil
+	s.endClipLocked()
 	if take {
 		e.Result = "ok: taken"
 		if before != nil {
 			e.Other = before.entry.Device
 		}
 		s.holder = v
+		x.startClipLocked(s)
 	}
 	x.stateChangedLocked()
 	x.mu.Unlock()
 	if before != nil {
-		s.capture.Release()
+		s.letGo()
 	}
 	x.log(e)
 	x.server.cfg.OnChange()
@@ -790,9 +817,10 @@ func (x *screens) loseControl(c *conn, e access.Event) {
 	}
 	e.Other = s.holder.entry.Device
 	s.holder = nil
+	s.endClipLocked()
 	x.stateChangedLocked()
 	x.mu.Unlock()
-	s.capture.Release()
+	s.letGo()
 	x.log(e)
 	x.server.cfg.OnChange()
 }
@@ -824,6 +852,7 @@ func (x *screens) typed(c *conn, list []api.ScreenInputOne) error {
 	switch {
 	case dead:
 		s.holder = nil
+		s.endClipLocked()
 		x.stateChangedLocked()
 	case holds && s.locked && slices.ContainsFunc(list, func(i api.ScreenInputOne) bool { return i.Kind == "key" || i.Kind == "button" }):
 		s.typedAt = time.Now()
@@ -833,6 +862,7 @@ func (x *screens) typed(c *conn, list []api.ScreenInputOne) error {
 		return errScreenNoControl
 	}
 	if dead {
+		s.letGo()
 		e := x.here("screen-control", "ok: the desktop does not take input anymore")
 		e.Other = v.entry.Device
 		x.log(e)

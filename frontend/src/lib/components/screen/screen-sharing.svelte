@@ -3,6 +3,7 @@
 	import { RemoteAccessService, Extension, ScreenKind as Kind } from '#lib/infra/backend.ts';
 	import type { ScreenStatus as Status } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { screenSharing as sharing } from '#lib/state/screen-sharing.svelte.ts';
@@ -10,9 +11,11 @@
 	interface Props {
 		/** The user has stopped sharing, so that nobody can open the screen. */
 		stopped: boolean;
+		/** Whoever has control can copy and paste between the two computers. */
+		clipboard: boolean;
 	}
 
-	let { stopped }: Props = $props();
+	let { stopped, clipboard }: Props = $props();
 
 	let status = $state.raw<Status>();
 	let error = $state('');
@@ -68,6 +71,15 @@
 		}
 	}
 
+	async function copyAndPaste(on: boolean) {
+		error = '';
+		try {
+			await RemoteAccessService.SetScreenClipboard(on);
+		} catch (e) {
+			error = errorText(e);
+		}
+	}
+
 	const locked: Partial<Record<Extension, string>> = {
 		[Extension.ExtensionMissing]:
 			'When this computer is locked, GNOME shows its screen to nobody. The GNOME extension “Allow Locked Remote Desktop” changes that. It is not installed, and FoxTerm does not install it.',
@@ -96,7 +108,7 @@
 							Every device above can open this screen at any time, also when nobody is here, and use the mouse and keyboard.
 						{:else}
 							You choose a screen once in a dialog of your desktop. Then every device above can open it at any time, also when nobody is here, and use the
-							mouse and keyboard. Turn on “Allow Remote Interaction” and keep “Remember this selection” on in that dialog.
+							mouse and keyboard. Turn on “Allow Remote Interaction” and keep “Allow Clipboard Access” and “Remember this selection” on in that dialog.
 						{/if}
 					</p>
 				</div>
@@ -106,6 +118,18 @@
 				</Button>
 			</div>
 			{#if note}<p class="rounded-lg border border-amber-500/70 px-3 py-2 text-sm" role="status">{note}</p>{/if}
+			<div class="flex flex-wrap items-center gap-3">
+				<div class="min-w-0 flex-1 basis-64 text-sm">
+					<label for="screen-clipboard">Copy and paste between the two computers</label>
+					<p class="text-muted-foreground" id="screen-clipboard-about">
+						Text, pictures, and files, for the device that has control. What is copied on it can be read by the programs here while it has control.
+						{#if clipboard && status.setUp && !status.clipboard}
+							This does not work yet: set up the screen again, and keep “Allow Clipboard Access” on in the dialog.
+						{/if}
+					</p>
+				</div>
+				<Switch id="screen-clipboard" aria-describedby="screen-clipboard-about" bind:checked={() => clipboard, copyAndPaste} />
+			</div>
 			<div class="flex flex-wrap items-center gap-3">
 				<div class="min-w-0 flex-1 basis-64 text-sm">
 					<p>Share something else now</p>

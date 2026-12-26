@@ -130,7 +130,7 @@ func TestScreenIsWatched(t *testing.T) {
 		t.Fatal("the screen is captured before anybody has opened it")
 	}
 	state := d.openScreen()
-	want := api.ScreenState{Kind: "screen", CanControl: true, Viewers: []api.ScreenViewer{{ID: info.ID, Person: api.Person{ID: api.OwnerID}, Device: "Laptop", You: true}}}
+	want := api.ScreenState{Kind: "screen", CanControl: true, Clipboard: api.ClipNotAllowed, Viewers: []api.ScreenViewer{{ID: info.ID, Person: api.Person{ID: api.OwnerID}, Device: "Laptop", You: true}}}
 	if fmt.Sprint(state) != fmt.Sprint(want) {
 		t.Errorf("%+v, want %+v", state, want)
 	}

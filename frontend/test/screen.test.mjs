@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addInput, controlText, drawnSize, failures, leavesScreen, notches, partOf, pressAll, readScreenMessage, SHORTCUTS } from '../src/lib/domain/screen.ts';
+import { addInput, clipboardProblem, controlText, drawnSize, failures, leavesScreen, moveText, notches, partOf, pressAll, readScreenMessage, SHORTCUTS } from '../src/lib/domain/screen.ts';
 
 const text = (value) => new Uint8Array([0, ...new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value))]);
 
@@ -81,4 +81,19 @@ test('says who has control', () => {
 test('gives up on a decoder that keeps failing', () => {
 	const tooMany = failures(3, 1000);
 	assert.deepEqual([tooMany(0), tooMany(500), tooMany(1400), tooMany(1450)], [false, false, false, true]);
+});
+
+test('says why nothing can be copied between the two computers', () => {
+	const info = { kind: 'screen', canControl: true, viewers: [] };
+	for (const clipboard of [undefined, '', 'on', 'something new']) assert.equal(clipboardProblem({ ...info, clipboard }, 'Mini'), '');
+	assert.match(clipboardProblem({ ...info, clipboard: 'off' }, 'Mini'), /turned off on Mini/);
+	assert.match(clipboardProblem({ ...info, clipboard: 'not-allowed' }, 'Mini'), /set up the screen again on Mini/);
+	assert.match(clipboardProblem({ ...info, clipboard: 'old' }, 'Mini'), /update FoxTerm on Mini/);
+});
+
+test('says which files are copied where', () => {
+	const move = { id: 1, toHost: true, count: 1, size: 5_400_000_000, done: 0, asks: true };
+	assert.equal(moveText(move, 'Mini'), 'Copy 1 file (5.4 GB) to Mini?');
+	assert.equal(moveText({ ...move, toHost: false, asks: false, count: 12, done: 999, size: 25_000 }, 'Mini'), 'Copying 12 files from Mini: 999 bytes of 25 KB');
+	assert.equal(readScreenMessage(new TextEncoder().encode('\0{"type":"moves"}'))?.type, 'moves');
 });

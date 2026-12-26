@@ -33,8 +33,10 @@ type page struct {
 	pointers []api.ScreenPointerOf
 	delay    int64
 	notices  []string
-	ended    chan struct{} // the app or the window has closed it
-	served   chan struct{} // ServeScreen has returned
+	moves    []clipMoveNews   // the last ones
+	seen     [][]clipMoveNews // all of them
+	ended    chan struct{}    // the app or the window has closed it
+	served   chan struct{}    // ServeScreen has returned
 }
 
 func (p *page) Send(m []byte) error {
@@ -67,6 +69,9 @@ func (p *page) Send(m []byte) error {
 		p.pointers = n.Pointers
 	case "delay":
 		p.delay = n.Delay
+	case "moves":
+		p.moves = n.Moves
+		p.seen = append(p.seen, n.Moves)
 	case "notice":
 		p.notices = append(p.notices, n.Message)
 	}

@@ -22,6 +22,14 @@ type System struct {
 	awake    int
 	forgets  int
 	hold     chan struct{}
+	board    *Clipboard
+}
+
+// AllowClipboard decides what the user chooses about the clipboard. With nil, it is not allowed.
+func (s *System) AllowClipboard(board *Clipboard) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.board, s.status.Clipboard = board, board != nil
 }
 
 // New returns a computer that can share its screen, which is set up and not locked. Its user allows
@@ -163,7 +171,7 @@ func (s *System) Open(ctx context.Context, kind screen.Kind, ask bool) (screen.C
 	if !ask && (kind != screen.Monitor || !s.status.SetUp) {
 		return nil, screen.ErrNotSetUp
 	}
-	c := &Capture{kind: kind, control: s.control, pictures: make(chan screen.Picture, 64), done: make(chan struct{}), down: map[string]bool{}}
+	c := &Capture{kind: kind, control: s.control, board: s.board, pictures: make(chan screen.Picture, 64), done: make(chan struct{}), down: map[string]bool{}}
 	s.opened = append(s.opened, c)
 	return c, nil
 }
@@ -204,6 +212,7 @@ func (s *System) KeepAwake() (release func(), err error) {
 type Capture struct {
 	kind     screen.Kind
 	control  bool
+	board    *Clipboard
 	pictures chan screen.Picture
 
 	mu     sync.Mutex
@@ -265,6 +274,13 @@ func (c *Capture) Pictures() <-chan screen.Picture { return c.pictures }
 func (c *Capture) CanControl() bool                { c.mu.Lock(); defer c.mu.Unlock(); return c.control }
 func (c *Capture) Err() error                      { c.mu.Lock(); defer c.mu.Unlock(); return c.err }
 
+func (c *Capture) Clipboard() screen.Clipboard {
+	if c.board == nil || c.kind != screen.Monitor {
+		return nil
+	}
+	return c.board
+}
+
 // EndInput lets the desktop take no input anymore, while the pictures go on.
 func (c *Capture) EndInput() { c.mu.Lock(); c.control = false; c.mu.Unlock() }
 
@@ -301,6 +317,9 @@ func (c *Capture) Key(code string, down bool) bool {
 		return false
 	}
 	c.press("key "+code, down)
+	if c.board != nil && down {
+		c.board.pressed(code)
+	}
 	return true
 }
 

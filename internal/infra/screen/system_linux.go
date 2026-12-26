@@ -19,6 +19,9 @@ import (
 
 const (
 	tokenFile = "screen.token"
+	// clipboardFile is there if the clipboard was allowed together with the token. The clipboard is not asked
+	// for with another token: a portal that does not take it then would use the token up.
+	clipboardFile = "screen.clipboard"
 	// inspectTimeout is long, because GStreamer looks through all of its plugins the first time.
 	inspectTimeout = 20 * time.Second
 	callTimeout    = 5 * time.Second
@@ -133,7 +136,7 @@ func (s *system) noPortal(ctx context.Context) string {
 }
 
 func (s *system) Status(ctx context.Context) screen.Status {
-	out := screen.Status{SetUp: s.token() != ""}
+	out := screen.Status{SetUp: s.token() != "", Clipboard: s.clipboard()}
 	if out.Problem = s.missing(ctx); out.Problem == "" {
 		out.Problem = s.noPortal(ctx)
 	}
@@ -178,7 +181,27 @@ func (s *system) keep(token string) error {
 	return err
 }
 
+func (s *system) clipboard() bool {
+	info, err := os.Lstat(filepath.Join(s.folder, clipboardFile))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// keepClipboard notes whether the user has allowed the clipboard with the token.
+func (s *system) keepClipboard(allowed bool) error {
+	file := filepath.Join(s.folder, clipboardFile)
+	if allowed {
+		return os.WriteFile(file, nil, 0o600)
+	}
+	if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 func (s *system) Forget() error {
+	if err := s.keepClipboard(false); err != nil {
+		return err
+	}
 	err := os.Remove(filepath.Join(s.folder, tokenFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

@@ -140,7 +140,7 @@ func (c *conn) portOn(args api.PortOnArgs) (any, error) {
 		if !c.server.takePorts(c) {
 			return nil, errPortNotOn // the connection has ended
 		}
-		mux = c.newMux()
+		mux = c.newMux(api.PortWindow, api.PortClose)
 	}
 	// Before the port is on, so that the log cannot say that it was turned off first.
 	c.server.cfg.Access.Log.Add(e)
@@ -265,7 +265,7 @@ func (c *conn) turnOff(port api.PortArgs, result string) bool {
 // tellPortOff tells the client that the host has turned a port off, and whether because its project is
 // gone. It does not wait for a connection that is busy.
 func (c *conn) tellPortOff(port api.PortArgs, gone bool) {
-	go c.portMessage(api.PortOff, api.PortOffEvent{PortArgs: port, Gone: gone})
+	go c.message(api.PortOff, api.PortOffEvent{PortArgs: port, Gone: gone})
 }
 
 // TurnOffPort turns off a port that a device has on, and closes its connections at once. The user of
@@ -350,7 +350,7 @@ func (c *conn) endPorts() {
 func (c *conn) forPorts() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.mux != nil
+	return c.mux != nil && !c.screenOnly
 }
 
 func (c *conn) appendPorts(list []ActivePort) []ActivePort {
@@ -382,7 +382,7 @@ func sortPorts(list []ActivePort) []ActivePort {
 }
 
 // newMux returns the streams of this connection.
-func (c *conn) newMux() *wire.Mux {
+func (c *conn) newMux(window, end string) *wire.Mux {
 	return wire.NewMux(wire.MuxConfig{
 		Data: func(id uint32, data []byte) error {
 			data = slices.Clone(data) // it is written after this returns
@@ -391,13 +391,13 @@ func (c *conn) newMux() *wire.Mux {
 			}
 			return nil
 		},
-		Window: func(id uint32, n int) { c.portMessage(api.PortWindow, api.PortWindowArgs{Stream: id, Bytes: n}) },
-		Abort:  func(id uint32) { c.portMessage(api.PortClose, api.PortStreamArgs{Stream: id}) },
+		Window: func(id uint32, n int) { c.message(window, api.PortWindowArgs{Stream: id, Bytes: n}) },
+		Abort:  func(id uint32) { c.message(end, api.PortStreamArgs{Stream: id}) },
 	})
 }
 
-// portMessage sends an event about ports, before any output.
-func (c *conn) portMessage(event string, data any) {
+// message sends an event before any output.
+func (c *conn) message(event string, data any) {
 	m := api.Message{Event: event, Data: marshal(data)}
 	c.send(c.first, func(w *wire.Writer) error { return w.JSON(m) })
 }

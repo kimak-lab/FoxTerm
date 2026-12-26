@@ -396,17 +396,7 @@ func (f *forwarder) connect(terminals *link) error {
 	l := newLink(conn, nil, func(uint32, []byte) {})
 	l.features = hello.Features
 	l.event = func(name string, data []byte) { f.event(l, name, data) }
-	l.mux = wire.NewMux(wire.MuxConfig{
-		Data: func(id uint32, data []byte) error {
-			err := l.w.Stream(id, data)
-			if err != nil {
-				l.close(errLost)
-			}
-			return err
-		},
-		Window: func(id uint32, n int) { l.tell(api.PortWindow, api.PortWindowArgs{Stream: id, Bytes: n}) },
-		Abort:  func(id uint32) { l.tell(api.PortClose, api.PortStreamArgs{Stream: id}) },
-	})
+	l.mux = l.newMux(api.PortWindow, api.PortClose)
 	stop := context.AfterFunc(ctx, func() { l.close(errLost) })
 	defer stop()
 	read := make(chan struct{})

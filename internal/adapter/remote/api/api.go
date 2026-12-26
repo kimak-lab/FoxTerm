@@ -62,6 +62,9 @@ const (
 	// FeatureScreenOnly is like FeaturePortsOnly, for the screen: the host sends pictures only on such a
 	// connection, and refuses the operations for anything else on it.
 	FeatureScreenOnly = "screen-only"
+	// FeatureScreenClipboard means that the app knows the operations for the clipboard of the screen. A
+	// client must not send them to a host without it, and a host sends their events only to a client with it.
+	FeatureScreenClipboard = "screen-clipboard"
 )
 
 // Hello is what this app starts a connection with.
@@ -79,7 +82,7 @@ func PortsHello(app string) wire.Hello {
 // ScreenHello is what a client starts its connection for the screen with.
 func ScreenHello(app string) wire.Hello {
 	h := Hello(app)
-	h.Features = append(h.Features, FeatureScreenOnly)
+	h.Features = append(h.Features, FeatureScreenOnly, FeatureScreenClipboard)
 	return h
 }
 
@@ -224,6 +227,32 @@ const (
 	ScreenControl = "screen-control"
 	// ScreenInput has ScreenInputArgs. It is refused unless the client has control.
 	ScreenInput = "screen-input"
+
+	// The next ones are for copying on one of the two computers and pasting on the other. They only do
+	// something for the client that has control, while ScreenState.Clipboard is ClipOn. Each side only says
+	// what kinds of things it has, see screen.ClipKind, and sends the contents when they are asked for. They
+	// go in a stream like those of ports, which the client always opens, also for what the host receives.
+
+	// ScreenClipOffer has ScreenClipArgs, and is not answered. It says what was copied on the client, and
+	// goes in one order with ScreenInput: a key after it pastes that.
+	ScreenClipOffer = "screen-clip-offer"
+	// ScreenClipOpen has ScreenClipOpenArgs, and is answered with ScreenClipOpened once the stream may begin.
+	ScreenClipOpen = "screen-clip-open"
+	// ScreenClipRefuse has ScreenClipAskArgs, and is not answered. The client does not send what
+	// ScreenClipWanted has asked for.
+	ScreenClipRefuse = "screen-clip-refuse"
+	// ScreenClipWindow and ScreenClipClose are like PortWindow and PortClose, in both directions.
+	ScreenClipWindow = "screen-clip-window"
+	ScreenClipClose  = "screen-clip-close"
+)
+
+// The values of ScreenState.Clipboard.
+const (
+	ClipOn = "on"
+	// ClipOff means that the owner of the host has turned it off.
+	ClipOff = "off"
+	// ClipNotAllowed means that the dialog of the system for the screen did not allow it.
+	ClipNotAllowed = "not-allowed"
 )
 
 // MaxScreenInputs is how many inputs a ScreenInput has at most.
@@ -335,6 +364,8 @@ const (
 	ScreenNoControl Code = "screen-no-control"
 	// ScreenGone means that sharing has ended by itself, such as because the window was closed.
 	ScreenGone Code = "screen-gone"
+	// ScreenClipGone means that the clipboard has something else now, or that the client may not have it.
+	ScreenClipGone Code = "screen-clip-gone"
 )
 
 type Error struct {
@@ -369,6 +400,10 @@ const (
 	ScreenPointers = "screen-pointers"
 	// ScreenEnded has an Error that says why. No pictures follow until the client opens the screen again.
 	ScreenEnded = "screen-ended"
+	// ScreenClipCopied has ScreenClipCopiedOf: something was copied on the host.
+	ScreenClipCopied = "screen-clip-copied"
+	// ScreenClipWanted has ScreenClipWantedOf: a program on the host wants what the client has offered.
+	ScreenClipWanted = "screen-clip-wanted"
 )
 
 // Control is a terminal that someone has control of, as the receiver may know it.
@@ -566,6 +601,48 @@ type (
 		// Locked means that the screen of the host is locked.
 		Locked  bool           `json:"locked,omitempty"`
 		Viewers []ScreenViewer `json:"viewers"`
+		// Clipboard says whether whoever has control can copy and paste between the two computers: ClipOn,
+		// ClipOff, ClipNotAllowed, or empty if there is nothing to say, such as while a window is shared.
+		Clipboard string `json:"clipboard,omitempty"`
+	}
+	// ScreenClipArgs says what was copied on the client.
+	ScreenClipArgs struct {
+		// Offer counts up from 1 on a connection.
+		Offer int `json:"offer"`
+		// Kinds has none if the client does not give it away.
+		Kinds []string `json:"kinds"`
+	}
+	// ScreenClipCopiedOf is ScreenClipArgs for the host. After is the last offer of the client that came
+	// before this. If the client has made another one since, that one is newer for both.
+	ScreenClipCopiedOf struct {
+		ScreenClipArgs
+		After int `json:"after"`
+	}
+	ScreenClipWantedOf struct {
+		// Ask is a number for ScreenClipOpen or ScreenClipRefuse.
+		Ask   uint64 `json:"ask"`
+		Offer int    `json:"offer"`
+		Kind  string `json:"kind"`
+	}
+	ScreenClipAskArgs struct {
+		Ask uint64 `json:"ask"`
+	}
+	// ScreenClipOpenArgs opens a stream. With Ask, the client sends what the host wants, and for files Count
+	// and Size say how much that is. Otherwise, the host sends its Offer as Kind. Text and images are sent as
+	// they are, and files as a tar archive.
+	ScreenClipOpenArgs struct {
+		Stream uint32 `json:"stream"`
+		Ask    uint64 `json:"ask,omitempty"`
+		Offer  int    `json:"offer,omitempty"`
+		Kind   string `json:"kind,omitempty"`
+		ScreenClipOpened
+	}
+	// ScreenClipOpened says how many files the sender has, and how many bytes.
+	ScreenClipOpened struct {
+		Count int   `json:"count,omitempty"`
+		Size  int64 `json:"size,omitempty"`
+		// Skipped counts the links and special files that are left out.
+		Skipped int `json:"skipped,omitempty"`
 	}
 	// ScreenViewer is a device that watches.
 	ScreenViewer struct {

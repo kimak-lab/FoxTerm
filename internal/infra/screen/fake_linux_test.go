@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"os"
@@ -95,6 +96,117 @@ type fakeDesktop struct {
 	extension map[string]dbus.Variant
 	session   dbus.ObjectPath
 	input     *fakeInput
+
+	clipboard bool // the user allows it
+	asked     bool // RequestClipboard was called for the session
+	offered   []string
+	copied    map[string][]byte // by another program
+	serial    uint32
+	pasted    map[uint32]chan []byte // what a program gets, after SelectionWriteDone. nil if that failed.
+	written   map[uint32]chan []byte // what was written, before SelectionWriteDone
+}
+
+// copy puts something into the clipboard, as another program does.
+func (d *fakeDesktop) copy(contents map[string][]byte) {
+	types := []string{}
+	for t := range contents {
+		types = append(types, t)
+	}
+	d.set(func() { d.copied, d.offered = contents, nil })
+	d.owner(types, false)
+}
+
+func (d *fakeDesktop) owner(types []string, mine bool) {
+	d.mu.Lock()
+	session := d.session
+	d.mu.Unlock()
+	_ = d.conn.Emit(portalPath, clipboardInterface+".SelectionOwnerChanged", session, options{"mime_types": dbus.MakeVariant(types), "session_is_owner": dbus.MakeVariant(mine)})
+}
+
+// paste asks for the clipboard, as another program does.
+func (d *fakeDesktop) paste(mime string) <-chan []byte {
+	d.mu.Lock()
+	d.serial++
+	serial, session, got := d.serial, d.session, make(chan []byte, 1)
+	d.pasted[serial] = got
+	d.mu.Unlock()
+	_ = d.conn.Emit(portalPath, clipboardInterface+".SelectionTransfer", session, mime, serial)
+	return got
+}
+
+// pipe returns the number of the end for the other side too, which gets a copy of it.
+func (d *fakeDesktop) pipe(reads bool) (r, w *os.File, theirs dbus.UnixFD, err error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if r, w, err = os.Pipe(); err != nil {
+		return nil, nil, 0, err
+	}
+	end := w
+	if reads {
+		end = r
+	}
+	theirs = dbus.UnixFD(end.Fd())
+	closeEnd := func() { d.mu.Lock(); end.Close(); d.mu.Unlock() }
+	time.AfterFunc(200*time.Millisecond, closeEnd) // they have theirs by then
+	return r, w, theirs, nil
+}
+
+func (d *fakeDesktop) clipboardMethods() map[string]any {
+	return map[string]any{
+		"RequestClipboard": func(dbus.ObjectPath, options) *dbus.Error {
+			d.called("clipboard")
+			d.set(func() { d.asked = true })
+			return nil
+		},
+		"SetSelection": func(_ dbus.ObjectPath, o options) *dbus.Error {
+			types := mimeTypes(o["mime_types"])
+			d.set(func() { d.offered, d.copied = types, nil })
+			d.owner(types, len(types) > 0)
+			return nil
+		},
+		"SelectionRead": func(_ dbus.ObjectPath, mime string) (dbus.UnixFD, *dbus.Error) {
+			d.mu.Lock()
+			data, ok := d.copied[mime]
+			d.mu.Unlock()
+			if !ok {
+				return 0, dbus.MakeFailedError(fmt.Errorf("no %s", mime))
+			}
+			_, w, theirs, err := d.pipe(true)
+			if err != nil {
+				return 0, dbus.MakeFailedError(err)
+			}
+			go func() { _, _ = w.Write(data); w.Close() }()
+			return theirs, nil
+		},
+		"SelectionWrite": func(_ dbus.ObjectPath, serial uint32) (dbus.UnixFD, *dbus.Error) {
+			r, _, theirs, err := d.pipe(false)
+			if err != nil {
+				return 0, dbus.MakeFailedError(err)
+			}
+			all := make(chan []byte, 1)
+			go func() {
+				data, _ := io.ReadAll(r)
+				r.Close()
+				all <- data
+			}()
+			d.set(func() { d.written[serial] = all })
+			d.called("write")
+			return theirs, nil
+		},
+		"SelectionWriteDone": func(_ dbus.ObjectPath, serial uint32, ok bool) *dbus.Error {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			all, got := d.written[serial], d.pasted[serial]
+			go func() {
+				data := <-all
+				if !ok {
+					data = nil
+				}
+				got <- data
+			}()
+			return nil
+		},
+	}
 }
 
 func newDesktop(t *testing.T) *fakeDesktop {
@@ -121,7 +233,8 @@ func newDesktop(t *testing.T) *fakeDesktop {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &fakeDesktop{t: t, bus: strings.TrimSpace(address), streams: true, granted: devices, next: "token-1", extension: map[string]dbus.Variant{}}
+	d := &fakeDesktop{t: t, bus: strings.TrimSpace(address), streams: true, granted: devices, next: "token-1", extension: map[string]dbus.Variant{},
+		clipboard: true, pasted: map[uint32]chan []byte{}, written: map[uint32]chan []byte{}}
 	if d.conn, err = dbus.Connect(d.bus); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +252,7 @@ func newDesktop(t *testing.T) *fakeDesktop {
 		"CreateSession": func(o options, from dbus.Sender) (dbus.ObjectPath, *dbus.Error) {
 			token, _ := o["session_handle_token"].Value().(string)
 			d.mu.Lock()
+			d.asked = false
 			d.session = dbus.ObjectPath("/org/freedesktop/portal/desktop/session/x/" + token)
 			_ = d.conn.ExportMethodTable(map[string]any{"Close": func() *dbus.Error { d.called("session close"); return nil }}, d.session, sessionInterface)
 			session := string(d.session)
@@ -163,6 +277,9 @@ func newDesktop(t *testing.T) *fakeDesktop {
 				return d.request(from, o), nil
 			}
 			r := options{"devices": dbus.MakeVariant(d.granted)}
+			if d.asked {
+				r["clipboard_enabled"] = dbus.MakeVariant(d.clipboard)
+			}
 			if d.next != "" {
 				r["restore_token"] = dbus.MakeVariant(d.next)
 			}
@@ -184,6 +301,7 @@ func newDesktop(t *testing.T) *fakeDesktop {
 			return dbus.UnixFD(fd), nil
 		},
 	})
+	export(portalName, portalPath, clipboardInterface, d.clipboardMethods())
 	export(portalName, portalPath, screenCast, map[string]any{
 		"SelectSources": func(_ dbus.ObjectPath, o options, from dbus.Sender) (dbus.ObjectPath, *dbus.Error) {
 			d.called(fmt.Sprintf("sources %v", o["types"].Value()))

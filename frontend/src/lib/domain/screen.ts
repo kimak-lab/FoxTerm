@@ -20,6 +20,19 @@ export interface ScreenInfo {
 	holder?: string;
 	locked?: boolean;
 	viewers: ScreenViewer[];
+	/** Whether whoever has control can copy and paste between the two computers. Nothing if that is unknown. */
+	clipboard?: 'on' | 'off' | 'not-allowed' | 'old' | '';
+}
+
+/** Files on their way between the two computers, as clipMoveNews. */
+export interface FileMove {
+	id: number;
+	toHost: boolean;
+	count: number;
+	size: number;
+	done: number;
+	/** The user has to agree first. */
+	asks: boolean;
 }
 
 export interface ScreenNews {
@@ -50,6 +63,7 @@ export type ScreenMessage =
 	| ScreenPicture
 	| { type: 'pointers'; pointers?: Pointer[] }
 	| { type: 'delay'; delay: number }
+	| { type: 'moves'; moves?: FileMove[] }
 	| { type: 'notice'; message: string };
 
 const PICTURE_HEAD = 6;
@@ -63,7 +77,7 @@ export function readScreenMessage(data: Uint8Array): ScreenMessage | undefined {
 	if (data[0] !== 0) return;
 	try {
 		const message = JSON.parse(new TextDecoder().decode(data.subarray(1)));
-		if (['state', 'pointers', 'delay', 'notice'].includes(message?.type)) return message;
+		if (['state', 'pointers', 'delay', 'moves', 'notice'].includes(message?.type)) return message;
 	} catch {
 		// Not for this window.
 	}
@@ -134,6 +148,37 @@ export function controlText(info: ScreenInfo) {
 	const holder = info.viewers.find((v) => v.id === info.holder);
 	if (!holder) return info.canControl ? 'Nobody has control' : 'View only';
 	return holder.you ? 'You have control' : `${holder.person.name || holder.device} has control`;
+}
+
+/** Why nothing can be copied between the two computers, or nothing if it can. */
+export function clipboardProblem(info: ScreenInfo, name: string) {
+	switch (info.clipboard) {
+		case 'off':
+			return `Copying between the two computers is turned off on ${name}, in Settings > Remote access.`;
+		case 'not-allowed':
+			return `To copy between the two computers, set up the screen again on ${name}, in Settings > Remote access, and keep “Allow Clipboard Access” on in the dialog.`;
+		case 'old':
+			return `To copy between the two computers, update FoxTerm on ${name}.`;
+	}
+	return '';
+}
+
+export function sizeText(bytes: number) {
+	const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+	let unit = 0;
+	while (bytes >= 1000 && unit < units.length - 1) {
+		bytes /= 1000;
+		unit++;
+	}
+	return `${unit > 0 && bytes < 10 ? bytes.toFixed(1) : Math.round(bytes)} ${units[unit]}`;
+}
+
+/** What is copied where, in words. */
+export function moveText(m: FileMove, name: string) {
+	const what = m.count === 1 ? '1 file' : `${m.count} files`;
+	const where = m.toHost ? `to ${name}` : `from ${name}`;
+	if (m.asks) return `Copy ${what} (${sizeText(m.size)}) ${where}?`;
+	return `Copying ${what} ${where}: ${sizeText(m.done)} of ${sizeText(m.size)}`;
 }
 
 /** Remembers failures of the decoder, and tells when there are too many to go on. */

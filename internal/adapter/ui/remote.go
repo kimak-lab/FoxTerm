@@ -85,6 +85,11 @@ func (s *RemoteAccessService) StopScreen() error { return s.host.StopScreen() }
 
 func (s *RemoteAccessService) AllowScreen() error { return s.host.AllowScreen() }
 
+// SetScreenClipboard lets whoever has control of the screen copy and paste between the two computers.
+func (s *RemoteAccessService) SetScreenClipboard(on bool) error {
+	return s.host.SetScreenClipboard(on)
+}
+
 // TakeBackScreen takes control of the screen from the device that has it.
 func (s *RemoteAccessService) TakeBackScreen() { s.host.TakeBackScreen() }
 

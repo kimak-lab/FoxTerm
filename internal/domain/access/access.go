@@ -59,6 +59,8 @@ var rights = map[Role][]string{
 		// Use the mouse and the keyboard of this computer, with everything that the owner can do there. A role
 		// that can only watch must not get them.
 		"screen-control", "screen-input",
+		// Copy and paste between the two computers while it has control. The same is true for them.
+		"screen-clip-offer", "screen-clip-open", "screen-clip-refuse", "screen-clip-window", "screen-clip-close",
 		// These also need the owner to allow agents on the device, see Agents.
 		"agent-list", "agent-start", "agent-draft", "agent-submit", "agent-wait", "agent-read", "agent-stop",
 	},

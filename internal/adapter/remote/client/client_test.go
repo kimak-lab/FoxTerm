@@ -26,6 +26,7 @@ import (
 	"foxterm/internal/domain/session"
 	"foxterm/internal/fakecli"
 	"foxterm/internal/infra/agentcli"
+	"foxterm/internal/infra/clipfiles"
 	localfiles "foxterm/internal/infra/files"
 	"foxterm/internal/infra/hostkeys"
 	localports "foxterm/internal/infra/local"
@@ -43,6 +44,9 @@ type app struct {
 	server  *host.Server
 	socket  string
 	stop    func()
+	// files are those of the host, and desk is what new clients get.
+	files *clipfiles.System
+	desk  *clipDesk
 }
 
 func startApp(t *testing.T, folder, store string) *app {
@@ -76,7 +80,8 @@ func startAppScreen(t *testing.T, folder, store string, system shared.System) *a
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.server = host.New(host.Config{Manager: a.manager, Access: a.access, App: "host", Files: localfiles.System{}, Addrs: localports.Addrs, Screen: system, Defaults: func() api.Defaults {
+	a.files = clipfiles.New(filepath.Join(dir, "clipboard"))
+	a.server = host.New(host.Config{ClipFiles: a.files, Manager: a.manager, Access: a.access, App: "host", Files: localfiles.System{}, Addrs: localports.Addrs, Screen: system, Defaults: func() api.Defaults {
 		return api.Defaults{Kind: session.Codex}
 	}, Identify: guest})
 	hooks, ok, err := socket.Listen(filepath.Join(dir, "s"))
@@ -213,7 +218,7 @@ func (a *app) client(open Open) (*Client, *screen) {
 
 func (a *app) clientWith(key ed25519.PrivateKey, hostKey ed25519.PublicKey, open Open) (*Client, *screen) {
 	s := newScreen()
-	c := Start(Config{Host: Host{ID: "h1", Name: "Desktop", Address: "desktop", Key: hostKey}, Key: key, App: "client", Open: open,
+	c := Start(Config{desk: a.desk, Host: Host{ID: "h1", Name: "Desktop", Address: "desktop", Key: hostKey}, Key: key, App: "client", Open: open,
 		OnOutput: s.add, OnChange: func() {}})
 	a.t.Cleanup(c.Close)
 	return c, s

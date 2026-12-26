@@ -1,5 +1,5 @@
 import { Stream } from '#lib/infra/desktop.ts';
-import { addInput, failures, readScreenMessage, type Pointer, type ScreenInput, type ScreenNews, type ScreenPicture } from '#lib/domain/screen.ts';
+import { addInput, failures, readScreenMessage, type FileMove, type Pointer, type ScreenInput, type ScreenNews, type ScreenPicture } from '#lib/domain/screen.ts';
 
 /** How long moves wait for more of them. Keys and buttons do not wait. */
 const MOVE_EVERY = 8;
@@ -15,6 +15,8 @@ export class RemoteScreen {
 	pointers = $state.raw<Pointer[]>([]);
 	/** How long a message takes to the other computer and back, in milliseconds. */
 	delay = $state(0);
+	/** Files on their way between the two computers. */
+	moves = $state.raw<FileMove[]>([]);
 	/** What did not work. */
 	notice = $state('');
 	/** Why there is nothing more to see. */
@@ -86,6 +88,11 @@ export class RemoteScreen {
 		this.#send({ type: 'control', take });
 	}
 
+	/** Lets files go on, or cancels them. */
+	answerMove(id: number, take: boolean) {
+		this.#send({ type: 'move', id, take });
+	}
+
 	/** Does something on the other computer. The app and the host ignore it without control. */
 	input(...list: ScreenInput[]) {
 		if (!this.controlling) return;
@@ -140,6 +147,9 @@ export class RemoteScreen {
 			case 'delay':
 				this.delay = message.delay;
 				break;
+			case 'moves':
+				this.moves = message.moves ?? [];
+				break;
 			case 'notice':
 				this.notice = message.message;
 				break;
@@ -150,6 +160,7 @@ export class RemoteScreen {
 	#forget() {
 		this.#dropDecoder();
 		this.#inputs = [];
+		this.moves = [];
 		this.pointers = [];
 		this.delay = 0;
 		this.size = { width: 0, height: 0 };

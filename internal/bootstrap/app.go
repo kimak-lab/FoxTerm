@@ -20,6 +20,7 @@ import (
 	"foxterm/internal/domain/session"
 	"foxterm/internal/infra/agentcli"
 	"foxterm/internal/infra/browser"
+	"foxterm/internal/infra/clipfiles"
 	"foxterm/internal/infra/files"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/local"
@@ -115,18 +116,22 @@ func runApp(build Build) error {
 	if runtime.GOOS == "linux" {
 		shared = localscreen.New(string(vault))
 	}
+	// What was copied between two computers. It is large, so it is not with the other data, which may be saved.
+	copied := clipfiles.New(filepath.Join(cacheFolder(data), "clipboard"))
+	go copied.Clean()
 	remote = host.NewSwitch(host.SwitchConfig{
 		Vault: vault, Socket: remoteSocket, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
 		Defaults: window.RemoteDefaults, OnChange: window.RemoteChanged, OnPresence: window.PeopleChanged,
 		OnControl: window.ControlChanged, OnDraft: window.Draft, OnNews: window.News,
 		Comments: storage.At(filepath.Join(data, "comments.json")), OnComments: window.CommentsChanged,
-		Screen: shared,
+		Screen: shared, ClipFiles: copied,
 	})
 	computers := client.NewComputers(client.ComputersConfig{
 		Folder: vault, App: build.Version, Open: ssh.SSH{Env: os.Environ()}.Open,
 		OnOutput: window.Output, OnChange: window.ComputersChanged, OnProjects: window.ProjectsOf,
 		OnPresence: window.PeopleChanged, OnControl: window.ControlChanged, OnControlNews: window.News,
 		OnDraft: window.Draft, OnComments: window.CommentsChanged,
+		Clipboard: ui.Clipboard(), ClipFiles: copied,
 	})
 	err = window.Open(ui.Parts{
 		Manager: manager, Host: remote, Computers: computers, Browsers: browsers, Languages: languages,
@@ -160,6 +165,15 @@ func runApp(build Build) error {
 		}
 	}()
 	return window.Run()
+}
+
+// cacheFolder is the folder for what can be deleted at any time.
+func cacheFolder(data string) string {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return data
+	}
+	return filepath.Join(cache, filepath.Base(data))
 }
 
 // openWorktrees reads the worktrees that FoxTerm has made. Their list is next to the one of projects.

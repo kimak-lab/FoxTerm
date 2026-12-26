@@ -50,6 +50,8 @@ type conn struct {
 	portsOnly bool
 	// screenOnly is the same for api.FeatureScreenOnly.
 	screenOnly bool
+	// clipKnown means that it also has api.FeatureScreenClipboard.
+	clipKnown bool
 	// presenceKnown means that the client has api.FeaturePresence, on a connection for terminals.
 	presenceKnown bool
 	// followKnown means that it also has api.FeatureFollow.
@@ -92,7 +94,8 @@ type conn struct {
 	acked        *sync.Cond
 
 	// The ports that are on for this connection, and their streams, see ports.go. Only the goroutine
-	// that reads sets mux, which is nil until the first port is turned on.
+	// that reads sets mux, which is nil until the first port is turned on. On a connection for the screen,
+	// the streams are for the clipboard, see clip.go.
 	mux     *wire.Mux
 	ports   map[api.PortArgs]onPort
 	streams map[uint32]portStream
@@ -178,7 +181,8 @@ func forPortsToo(op string) bool {
 // that is only for them.
 func forScreen(op string) bool {
 	switch op {
-	case api.ScreenOpen, api.ScreenClose, api.ScreenAck, api.ScreenPointer, api.ScreenControl, api.ScreenInput:
+	case api.ScreenOpen, api.ScreenClose, api.ScreenAck, api.ScreenPointer, api.ScreenControl, api.ScreenInput,
+		api.ScreenClipOffer, api.ScreenClipOpen, api.ScreenClipRefuse, api.ScreenClipWindow, api.ScreenClipClose:
 		return true
 	}
 	return false

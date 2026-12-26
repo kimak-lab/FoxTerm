@@ -93,6 +93,12 @@ var ops = map[string]op{
 	api.ScreenPointer: {ordered: true, late: true, run: with((*conn).screenPointer)},
 	api.ScreenControl: {ordered: true, run: with((*conn).screenControl)},
 	api.ScreenInput:   {ordered: true, run: with((*conn).screenInput)},
+	// The clipboard goes in one order with the input. What arrives late is still what was copied last.
+	api.ScreenClipOffer:  {ordered: true, late: true, run: with((*conn).clipOffer)},
+	api.ScreenClipOpen:   {ordered: true, late: true, run: (*conn).clipOpen},
+	api.ScreenClipRefuse: {ordered: true, late: true, run: with((*conn).clipRefuse)},
+	api.ScreenClipWindow: {ordered: true, late: true, run: with((*conn).portWindow)},
+	api.ScreenClipClose:  {ordered: true, late: true, run: with((*conn).portClose)},
 
 	// The counts come as an event, so that older ones cannot arrive after newer ones. The others save a
 	// file, so they run side by side with what is typed.

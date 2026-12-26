@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ClipboardIcon from '@lucide/svelte/icons/clipboard-x';
 	import FitIcon from '@lucide/svelte/icons/scan';
 	import KeyboardIcon from '@lucide/svelte/icons/keyboard';
 	import LockIcon from '@lucide/svelte/icons/lock';
@@ -9,7 +10,7 @@
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { BADGE_COLORS, colorOf, type Someone } from '#lib/domain/people.ts';
 	import { RemoteScreen } from '#lib/state/screen.svelte.ts';
-	import { controlText, drawnSize, LEAVE_KEYS, leavesScreen, notches, partOf, pressAll, SHORTCUTS, type ScreenViewer } from '#lib/domain/screen.ts';
+	import { clipboardProblem, controlText, drawnSize, LEAVE_KEYS, leavesScreen, moveText, notches, partOf, pressAll, SHORTCUTS, type ScreenViewer } from '#lib/domain/screen.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { cn } from '#lib/utils.js';
 	import PersonBadge from '#lib/components/common/person-badge.svelte';
@@ -31,6 +32,7 @@
 	const name = $derived(screen.news?.name ?? 'the other computer');
 	const label = (v: ScreenViewer) => v.person.name || v.device;
 	const someone = (v: ScreenViewer) => ({ id: v.id, person: v.person, device: v.device, you: v.you }) as Someone;
+	const noClipboard = $derived(info && screen.controlling ? clipboardProblem(info, name) : '');
 	const problem = $derived(screen.failed || (screen.news?.status !== 'on' ? screen.news?.message : '') || '');
 	const waiting = $derived(
 		!screen.news || screen.news.status === 'connecting' ? `Connecting to ${screen.news?.name ?? 'the other computer'}…` : 'Waiting for the first picture…'
@@ -192,6 +194,16 @@
 				</Popover.Root>
 			{/if}
 			<p class="text-muted-foreground min-w-0 truncate" role="status">{controlText(info)}</p>
+			{#if noClipboard}
+				<Popover.Root>
+					<Popover.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} size="sm" variant="ghost" class="text-amber-700 dark:text-amber-400" title={noClipboard}><ClipboardIcon /> No copy and paste</Button>
+						{/snippet}
+					</Popover.Trigger>
+					<Popover.Content align="start" class="w-80 p-3 text-sm wrap-anywhere">{noClipboard}</Popover.Content>
+				</Popover.Root>
+			{/if}
 			{#if info.locked}
 				<span class="flex shrink-0 items-center gap-1 text-amber-700 dark:text-amber-400" title="Take control and type the password to unlock it. It is locked again after you leave.">
 					<LockIcon class="size-3.5" /> Locked
@@ -221,6 +233,18 @@
 	{#if screen.notice}
 		<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{screen.notice}</p>
 	{/if}
+	{#each screen.moves as m (m.id)}
+		{const text = $derived(moveText(m, name))}
+		<div class="bg-card flex min-h-9 items-center gap-2 border-b px-3 py-1 text-xs">
+			<p class="min-w-0 wrap-anywhere tabular-nums" role={m.asks ? 'alert' : undefined}>{text}</p>
+			{#if m.asks}
+				<Button size="sm" class="ml-auto" onclick={() => screen.answerMove(m.id, true)}>Copy</Button>
+			{:else}
+				<progress class="h-1.5 min-w-16 flex-1 accent-blue-500" max={m.size || 1} value={m.done} aria-label="Files copied"></progress>
+			{/if}
+			<Button size="sm" variant="outline" onclick={() => screen.answerMove(m.id, false)}>Cancel</Button>
+		</div>
+	{/each}
 	<div class={cn('relative min-h-0 flex-1 bg-neutral-900', fit ? 'overflow-hidden' : 'overflow-auto')} {@attach measure}>
 		<!-- All keys and clicks on it belong to the other computer, which has its own names for what is there. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->

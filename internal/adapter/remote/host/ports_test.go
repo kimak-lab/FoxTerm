@@ -27,14 +27,16 @@ import (
 )
 
 // forPorts makes the connection of a device one for ports, as far as the device goes.
-func (d *device) forPorts() {
+func (d *device) forPorts() { d.withStreams(api.PortWindow, api.PortClose) }
+
+func (d *device) withStreams(window, end string) {
 	request := func(op string, args any) {
 		_ = d.w.JSON(api.Request{Op: op, At: time.Now().UnixMilli(), Args: marshal(args)})
 	}
 	d.mux.Store(wire.NewMux(wire.MuxConfig{
 		Data:   func(id uint32, data []byte) error { return d.w.Stream(id, data) },
-		Window: func(id uint32, n int) { request(api.PortWindow, api.PortWindowArgs{Stream: id, Bytes: n}) },
-		Abort:  func(id uint32) { request(api.PortClose, api.PortStreamArgs{Stream: id}) },
+		Window: func(id uint32, n int) { request(window, api.PortWindowArgs{Stream: id, Bytes: n}) },
+		Abort:  func(id uint32) { request(end, api.PortStreamArgs{Stream: id}) },
 	}))
 }
 
@@ -46,12 +48,12 @@ func (d *device) streamEvent(m api.Message) bool {
 	}
 	var err error
 	switch m.Event {
-	case api.PortWindow:
+	case api.PortWindow, api.ScreenClipWindow:
 		var a api.PortWindowArgs
 		if err = json.Unmarshal(m.Data, &a); err == nil {
 			err = mux.Credit(a.Stream, a.Bytes)
 		}
-	case api.PortClose:
+	case api.PortClose, api.ScreenClipClose:
 		var a api.PortStreamArgs
 		if err = json.Unmarshal(m.Data, &a); err == nil {
 			err = mux.Drop(a.Stream)

@@ -13,6 +13,7 @@ import (
 
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/domain/access"
+	shared "foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/store"
 )
@@ -29,6 +30,7 @@ type Computers struct {
 	hosts   *Hosts // nil if there was no list that could be read yet
 	ports   *Ports // nil until it is needed
 	clients map[string]*Client
+	desk    *clipDesk
 	place   place // where the user is, see presence.go
 }
 
@@ -64,10 +66,15 @@ type ComputersConfig struct {
 	// OnProjects, if set, is told all projects of a computer, with its IDs, each time it sends them, and
 	// none once it is removed.
 	OnProjects func(computer string, projects []session.Project)
+
+	// Clipboard is the one of this computer, for copying and pasting between it and one whose screen a window
+	// shows. Without it, or without ClipFiles for files, that does not work.
+	Clipboard LocalClipboard
+	ClipFiles shared.ClipFileSystem
 }
 
 func NewComputers(cfg ComputersConfig) *Computers {
-	return &Computers{cfg: cfg, clients: map[string]*Client{}}
+	return &Computers{cfg: cfg, clients: map[string]*Client{}, desk: newDesk(cfg.Clipboard, cfg.ClipFiles)}
 }
 
 // Start connects to the computers that were added earlier.
@@ -248,7 +255,7 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 		return err
 	}
 	one := Start(Config{
-		Host: h, Key: key, App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
+		Host: h, Key: key, desk: c.desk, App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
 		OnPresence: c.cfg.OnPresence, OnControl: c.cfg.OnControl, OnControlNews: c.cfg.OnControlNews,
 		OnDraft:    c.cfg.OnDraft,
 		OnComments: c.cfg.OnComments,

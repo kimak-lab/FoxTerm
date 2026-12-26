@@ -23,16 +23,20 @@ func (s *system) SetUp(ctx context.Context) (control bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	p, next, err := openPortal(ctx, conn, sourceMonitor, "", true)
+	p, next, err := openPortal(ctx, conn, sourceMonitor, "", true, true)
 	if err != nil {
 		return false, s.notOpened(ctx, "", err)
 	}
 	control = p.control
+	clip := p.clip != nil
 	p.close()
 	if next == "" {
 		return false, errNotKept
 	}
-	return control, s.keep(next)
+	if err := s.keep(next); err != nil {
+		return control, err
+	}
+	return control, s.keepClipboard(clip)
 }
 
 var errNotKept = errors.New("The desktop did not keep the choice. Try again, and let it remember the selection in the dialog.")
@@ -63,7 +67,7 @@ func (s *system) Open(ctx context.Context, kind screen.Kind, ask bool) (screen.C
 	if kind == screen.Window {
 		source = sourceWindow
 	}
-	p, next, err := openPortal(ctx, conn, source, token, !ask)
+	p, next, err := openPortal(ctx, conn, source, token, !ask, kind == screen.Monitor && (ask || s.clipboard()))
 	if err != nil {
 		return nil, s.notOpened(ctx, token, err)
 	}
@@ -256,7 +260,13 @@ func (c *capture) Close() {
 func (c *capture) Kind() screen.Kind               { return c.kind }
 func (c *capture) Pictures() <-chan screen.Picture { return c.pictures }
 func (c *capture) CanControl() bool                { return c.input != nil && c.input.works() }
-func (c *capture) Err() error                      { c.mu.Lock(); defer c.mu.Unlock(); return c.err }
+func (c *capture) Clipboard() screen.Clipboard {
+	if c.portal.clip == nil {
+		return nil // and not an interface with nil in it
+	}
+	return c.portal.clip
+}
+func (c *capture) Err() error { c.mu.Lock(); defer c.mu.Unlock(); return c.err }
 
 func (c *capture) Move(x, y float64) {
 	if c.input == nil {

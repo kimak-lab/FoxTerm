@@ -62,7 +62,7 @@ const (
 )
 
 // screenNews is a JSON message to the page. Type is "state", which has all of the first part, "pointers",
-// "delay", or "notice".
+// "delay", "moves", or "notice".
 type screenNews struct {
 	Type string `json:"type"`
 
@@ -76,16 +76,20 @@ type screenNews struct {
 	Pointers []api.ScreenPointerOf `json:"pointers,omitempty"`
 	// Delay is how long a message takes to the host and back, in milliseconds.
 	Delay int64 `json:"delay,omitempty"`
+	// Moves are the files on their way between the two computers.
+	Moves []clipMoveNews `json:"moves,omitempty"`
 }
 
 // screenMessage is a message of the page.
 type screenMessage struct {
-	// Type is "drawn" for each picture, "visible", "pointer", "control", "input", or "retry".
+	// Type is "drawn" for each picture, "visible", "pointer", "control", "input", "retry", or "move". That has
+	// the ID of a clipMoveNews, and Take says whether it may go on.
 	Type    string `json:"type"`
 	Visible bool   `json:"visible"`
 	Take    bool   `json:"take"`
 	api.ScreenPointerArgs
 	Inputs []api.ScreenInputOne `json:"inputs"`
+	ID     int                  `json:"id"`
 }
 
 // screenViewer is one window that shows the screen.
@@ -111,6 +115,13 @@ type screenViewer struct {
 	hidden        bool
 	acks          chan struct{}
 	requests      chan api.Request // of link, in order
+
+	// clip is set while things can be copied between the two computers, see clipboard.go. offers counts what
+	// was copied here meanwhile.
+	clip     *clipSide
+	offers   int
+	moves    []*clipMove
+	lastMove int
 }
 
 // ServeScreen shows the screen of the host in a page, until the connection to the page ends. Only one is
@@ -238,6 +249,7 @@ func (v *screenViewer) showOf(l *link, event bool, n screenNews) {
 	}
 	v.shown = n
 	v.tellLocked(n)
+	v.clipLocked(l, n.Screen)
 }
 
 // receive takes a message of the page. It must not wait for the network: what the user does gets the time
@@ -257,6 +269,9 @@ func (v *screenViewer) receive(m screenMessage) {
 	case "visible":
 		v.hidden = !m.Visible
 		poke(v.acks)
+		return
+	case "move":
+		v.answerMoveLocked(m.ID, m.Take)
 		return
 	}
 	if v.link == nil {
@@ -416,6 +431,9 @@ func (v *screenViewer) connect(terminals *link) error {
 	ended := make(chan *api.Error, 1)
 	l.event = func(name string, data []byte) { v.event(l, ended, name, data) }
 	l.picture = v.assemble(l)
+	if cfg.desk != nil && slices.Contains(hello.Features, api.FeatureScreenClipboard) {
+		l.mux = l.newMux(api.ScreenClipWindow, api.ScreenClipClose)
+	}
 	stop := context.AfterFunc(ctx, func() { l.close(errLost) })
 	defer stop()
 	read := make(chan struct{})
@@ -423,6 +441,9 @@ func (v *screenViewer) connect(terminals *link) error {
 	defer func() {
 		l.close(errLost)
 		<-read
+		if l.mux != nil {
+			l.mux.Wait()
+		}
 	}()
 	if err := l.ping(ctx); err != nil {
 		return err
@@ -435,6 +456,7 @@ func (v *screenViewer) connect(terminals *link) error {
 	defer func() {
 		v.mu.Lock()
 		v.link = nil
+		v.endClipLocked()
 		// The page does not get old pictures of a connection that is gone.
 		v.out = slices.DeleteFunc(v.out, func(m []byte) bool {
 			old := m[0] == viewPicture
@@ -464,7 +486,7 @@ func (v *screenViewer) connect(terminals *link) error {
 	if err := l.call(open, api.ScreenOpen, struct{}{}, &state); err != nil {
 		return err
 	}
-	v.showOf(l, false, screenNews{Status: ScreenOn, Screen: cleanScreen(state)})
+	v.showOf(l, false, screenNews{Status: ScreenOn, Screen: v.screenOf(l, state)})
 	select {
 	case reason := <-ended:
 		return reason
@@ -485,7 +507,7 @@ func (v *screenViewer) event(l *link, ended chan<- *api.Error, name string, data
 	case api.ScreenChanged:
 		var state api.ScreenState
 		if err = json.Unmarshal(data, &state); err == nil {
-			v.showOf(l, true, screenNews{Status: ScreenOn, Screen: cleanScreen(state)})
+			v.showOf(l, true, screenNews{Status: ScreenOn, Screen: v.screenOf(l, state)})
 		}
 	case api.ScreenPointers:
 		var list api.ScreenPointerList
@@ -506,15 +528,28 @@ func (v *screenViewer) event(l *link, ended chan<- *api.Error, name string, data
 			default:
 			}
 		}
+	default:
+		err = v.clipEvent(l, name, data)
 	}
 	if err != nil {
 		l.close(errLost)
 	}
 }
 
+// screenOf returns what the page is told about the screen.
+func (v *screenViewer) screenOf(l *link, s api.ScreenState) *api.ScreenState {
+	switch {
+	case v.client.cfg.desk == nil:
+		s.Clipboard = "" // it does not work here
+	case l.mux == nil:
+		s.Clipboard = clipOld
+	}
+	return cleanScreen(s)
+}
+
 // cleanScreen makes what another computer says about its screen safe to show.
 func cleanScreen(s api.ScreenState) *api.ScreenState {
-	s.Kind, s.Holder = access.CleanName(s.Kind), access.CleanName(s.Holder)
+	s.Kind, s.Holder, s.Clipboard = access.CleanName(s.Kind), access.CleanName(s.Holder), access.CleanName(s.Clipboard)
 	s.Viewers = slices.Clone(s.Viewers[:min(len(s.Viewers), maxPointers)])
 	for i := range s.Viewers {
 		o := &s.Viewers[i]

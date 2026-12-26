@@ -64,6 +64,8 @@ type SwitchConfig struct {
 	OnComments func()
 	// Screen shares the screen of this computer, see Config.Screen.
 	Screen screen.System
+	// ClipFiles is the one of Config.
+	ClipFiles screen.ClipFileSystem
 	// Files and Addrs are for the server, see Config.
 	Files files.Reader
 	Addrs func() ([]netip.Addr, error)
@@ -228,7 +230,7 @@ func (w *Switch) set(on bool) error {
 	}
 	server = New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange,
 		OnPresence: w.cfg.OnPresence, OnControl: w.cfg.OnControl, OnNews: w.cfg.OnNews, Identify: w.cfg.Identify, drafts: w.drafts,
-		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, Files: w.cfg.Files, Addrs: w.cfg.Addrs})
+		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs})
 	store.Log.Add(access.Event{Event: "remote-access", Result: "on"})
 	w.mu.Lock()
 	w.server, w.listener = server, listener
@@ -344,6 +346,8 @@ type SwitchState struct {
 	Devices []DeviceInfo `json:"devices"`
 	// ScreenStopped means that the user has stopped sharing the screen, so that no device can open it.
 	ScreenStopped bool `json:"screenStopped"`
+	// ScreenClipboard means that whoever has control of the screen can copy and paste between the computers.
+	ScreenClipboard bool `json:"screenClipboard"`
 	State
 }
 
@@ -368,7 +372,7 @@ func (w *Switch) State() (SwitchState, error) {
 		for _, d := range store.Devices() {
 			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added, Agents: agentAccess(w.cfg.Manager, d)})
 		}
-		out.ScreenStopped = store.ScreenStopped()
+		out.ScreenStopped, out.ScreenClipboard = store.ScreenStopped(), store.ScreenClipboard()
 	}
 	w.mu.Lock()
 	out.Problem = w.problem
@@ -510,6 +514,15 @@ func (w *Switch) AllowScreen() error {
 	x.log(x.here("screen-allow", "ok"))
 	w.cfg.OnChange()
 	return nil
+}
+
+// SetScreenClipboard lets whoever has control of the screen copy and paste between the two computers.
+func (w *Switch) SetScreenClipboard(on bool) error {
+	x, err := w.screens()
+	if err != nil {
+		return err
+	}
+	return x.setClipboard(on)
 }
 
 // Screen returns what is shared of the screen now, or nil.

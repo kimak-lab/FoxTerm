@@ -269,7 +269,7 @@ The same number on both computers avoids all of these. If another program on the
 
 ## Open the screen of the host
 
-See the whole screen of the host in a window of the client, and use its mouse and keyboard. Up to five devices can watch at the same time, and one of them at a time has control. The video goes over ssh like everything else. There is no sound, no shared clipboard, and no file transfer.
+See the whole screen of the host in a window of the client, and use its mouse and keyboard. Up to five devices can watch at the same time, and one of them at a time has control. The video goes over ssh like everything else. You can copy and paste text, pictures, and files between the two computers. There is no sound.
 
 > [!WARNING]
 > A device that opens the screen sees everything on it, not only FoxTerm: messages, passwords that are shown, and other apps. With control, it can do what you can do at the computer. After you have set this up, every device that you have approved can open the screen at any time, also when nobody is at the host.
@@ -279,7 +279,7 @@ Only Linux with Wayland can share its screen. It has been checked in a GNOME 50 
 ### Set it up
 
 1. On the host, open **Settings > Remote access**, and choose **Set up…** under **Screen**. If a package is missing, its name is shown there. FoxTerm needs GStreamer with its base and good plugins and its PipeWire plugin.
-2. In the dialog of your desktop, choose the screen, keep **Remember this selection** on, turn on **Allow Remote Interaction**, and choose **Share**. Without the last switch, devices can only watch.
+2. In the dialog of your desktop, choose the screen, keep **Remember this selection** on, turn on **Allow Remote Interaction**, keep **Allow Clipboard Access** on, and choose **Share**. Without the first switch, devices can only watch. Without the second one, nothing can be copied between the two computers.
 3. On the client, choose the screen button next to the name of the host in the sidebar.
 
 Nothing is captured until a device opens the screen, and capturing ends when the last one leaves.
@@ -293,6 +293,22 @@ To show only one window, choose **Share a window…** on the host instead. Devic
 If the client loses its connection or its window loses the focus, the host releases all keys that were held. A device that has control and is silent for four seconds loses it.
 
 A slow network gets fewer pictures, not older ones. On 20 Mbit/s and more, the picture was smooth in a test with a simulated network. On 8 Mbit/s, there were about 7 pictures in a second.
+
+### Copy and paste
+
+While a device has control, copy on one computer and paste on the other as you would on one: with the keyboard, or with a right click and **Paste**. This works in both directions, for text, pictures, and files and folders from the file manager. Both computers need Linux with Wayland and a version of FoxTerm that has this.
+
+- **Files** are sent when you paste them. The window with the screen shows how far they are, with **Cancel**, and asks first above 100 MB. They are always copied, also after **Cut**. Links and special files are left out.
+- **Space:** files first arrive in `~/.cache/foxterm/clipboard`, and the file manager then copies them to where you paste. So they need twice their size until FoxTerm deletes that copy, after 24 hours.
+- **Limits:** 1 MB of text and 32 MB for a picture, which is sent as PNG. Files only need enough free space.
+- **Not while** the host is locked, or shares only one window.
+
+> [!WARNING]
+> While a device has control, programs on the host can read what is copied on that device, also before you paste it. GNOME reads text and pictures as soon as they are copied. FoxTerm leaves out what a password manager marks as a secret, but not every one does that. Release control before you copy something that the host must not see.
+
+If the client shows **No copy and paste**, the screen was set up before FoxTerm had this, or without **Allow Clipboard Access**. Choose **Set up again…** on the host. To turn it off, use **Copy and paste between the two computers** in **Settings > Remote access** on the host. What was copied is not in the log, only its kind and size.
+
+It has been tested in GNOME sessions without a monitor, one computer at a time, and with a simulated connection. Two real computers, Qt apps, and KDE Plasma have not been tried yet.
 
 ### Stop
 

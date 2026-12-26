@@ -62,6 +62,9 @@ type Config struct {
 	OnDraft func(api.DraftState)
 	// OnComments is called when CommentCounts has changed.
 	OnComments func()
+
+	// desk is the clipboard of this computer, or nil if FoxTerm cannot use it.
+	desk *clipDesk
 }
 
 // Status is the state of the connection.

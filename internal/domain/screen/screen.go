@@ -63,7 +63,9 @@ type Status struct {
 	// Problem says what is missing, such as a package, if it is not supported. It is for the user.
 	Problem string `json:"problem"`
 	// SetUp means that Open works without a dialog, see System.SetUp.
-	SetUp     bool      `json:"setUp"`
+	SetUp bool `json:"setUp"`
+	// Clipboard means that the user has also allowed the clipboard then.
+	Clipboard bool      `json:"clipboard"`
 	Locked    bool      `json:"locked"`
 	Extension Extension `json:"extension"`
 }
@@ -100,6 +102,8 @@ type Capture interface {
 	Err() error
 	// CanControl reports whether the user has allowed input in the dialog.
 	CanControl() bool
+	// Clipboard is the one of the desktop, or nil if the user has not allowed it, or if this is a window.
+	Clipboard() Clipboard
 	Input
 	// Close ends the capture, and releases everything that Input has pressed.
 	Close()

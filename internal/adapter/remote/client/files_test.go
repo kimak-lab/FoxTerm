@@ -208,31 +208,32 @@ func TestStrangeFiles(t *testing.T) {
 
 // slow passes on what the host sends at a limited speed. It takes no more than it has passed on, so
 // that the host has to wait, as with a real network.
-func slow(open Open, bytesPerSecond int) Open {
+func slow(open Open, bytesPerSecond int) Open { return limited(open, bytesPerSecond, false) }
+
+// slowBoth also limits what the client sends.
+func slowBoth(open Open, bytesPerSecond int) Open { return limited(open, bytesPerSecond, true) }
+
+func limited(open Open, bytesPerSecond int, both bool) Open {
 	return func(ctx context.Context, address, command string) (net.Conn, string, error) {
 		server, command, err := open(ctx, address, command)
 		if err != nil {
 			return nil, "", err
 		}
 		client, inner := net.Pipe()
-		go func() {
-			_, _ = io.Copy(server, inner)
-			server.Close()
-		}()
-		go func() {
-			defer inner.Close()
+		slowly := func(to, from net.Conn) {
+			defer to.Close()
 			buffer := make([]byte, 4<<10)
 			// When the line is free again. So the speed holds, also if sleeping takes longer than asked.
 			free := time.Now()
 			for {
-				n, err := server.Read(buffer)
+				n, err := from.Read(buffer)
 				if n > 0 {
 					if now := time.Now(); free.Before(now.Add(-10 * time.Millisecond)) {
 						free = now
 					}
 					free = free.Add(time.Duration(n) * time.Second / time.Duration(bytesPerSecond))
 					time.Sleep(time.Until(free))
-					if _, err := inner.Write(buffer[:n]); err != nil {
+					if _, err := to.Write(buffer[:n]); err != nil {
 						return
 					}
 				}
@@ -240,7 +241,16 @@ func slow(open Open, bytesPerSecond int) Open {
 					return
 				}
 			}
-		}()
+		}
+		go slowly(inner, server)
+		if both {
+			go slowly(server, inner)
+		} else {
+			go func() {
+				_, _ = io.Copy(server, inner)
+				server.Close()
+			}()
+		}
 		return client, command, nil
 	}
 }

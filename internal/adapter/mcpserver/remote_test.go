@@ -179,6 +179,9 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			// The screen of a computer is only for people: no agent sees it, shares it, or uses its mouse and keyboard.
 			"screens", "share-screen", "share-window", "stop-screen", "allow-screen", "set-up-screen", "open-screen", "watch-screen", "screen-status",
 			"screen-open", "screen-close", "screen-ack", "screen-pointer", "screen-control", "screen-input", "take-back-screen",
+			// The clipboard of the user can have anything in it, such as a password.
+			"clipboard", "read-clipboard", "write-clipboard", "copy", "paste", "screen-clip-offer", "screen-clip-open", "screen-clip-refuse",
+			"screen-clip-window", "screen-clip-close", "remote-clipboard", "remote-screen-clip-open", "agent-clipboard", "agent-screen-clip-open",
 			"remote-screen", "remote-screen-open", "remote-screen-control", "remote-screen-input", "agent-screen", "agent-screen-open", "agent-screen-input",
 			// So is who may type into a terminal.
 			"control", "take-control", "control-ask", "control-answer", "ask-control", "answer-control", "give-control", "keep-control",
