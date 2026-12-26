@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 
+	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/session"
 )
 
@@ -44,6 +45,8 @@ type Settings struct {
 	Claude   Agent        `json:"claude"`
 	Codex    Agent        `json:"codex"`
 	Programs Programs     `json:"programs"`
+	// Editors are the choices for opening projects in an editor.
+	Editors Editors `json:"editors"`
 	// ConfirmSend asks the user before an agent submits text over MCP.
 	ConfirmSend bool `json:"confirmSend"`
 	// CheckUpdates lets the app look for updates by itself.
@@ -113,6 +116,21 @@ type Programs struct {
 	Shell  string `json:"shell"`
 	// Browser opens web pages with the profiles of FoxTerm.
 	Browser string `json:"browser"`
+}
+
+// Editors are the choices for opening projects in an editor.
+type Editors struct {
+	// Last is the editor that was used last, by the ID of the computer that has the project: "" for this one.
+	Last map[string]editor.ID `json:"last"`
+	// Programs are absolute paths. Without one, the app looks for the editor itself.
+	Programs map[editor.ID]string `json:"programs"`
+}
+
+func badLast(_ string, id editor.ID) bool { return !id.Known() }
+
+// badProgram is for the same reason as the check of the browser below. "" is as good as no entry.
+func badProgram(id editor.ID, path string) bool {
+	return !id.Known() || path != "" && !filepath.IsAbs(path)
 }
 
 func Default() Settings {
@@ -233,5 +251,27 @@ var rules = []struct {
 			return nil
 		},
 		func(s *Settings, d Settings) { s.Programs.Browser = d.Programs.Browser },
+	},
+	{
+		func(s Settings) error {
+			for computer, id := range s.Editors.Last {
+				if badLast(computer, id) {
+					return fmt.Errorf("Unknown editor: %s", id)
+				}
+			}
+			return nil
+		},
+		func(s *Settings, _ Settings) { maps.DeleteFunc(s.Editors.Last, badLast) },
+	},
+	{
+		func(s Settings) error {
+			for id, path := range s.Editors.Programs {
+				if badProgram(id, path) {
+					return fmt.Errorf("The program of an editor must be an absolute path: %s", path)
+				}
+			}
+			return nil
+		},
+		func(s *Settings, _ Settings) { maps.DeleteFunc(s.Editors.Programs, badProgram) },
 	},
 }

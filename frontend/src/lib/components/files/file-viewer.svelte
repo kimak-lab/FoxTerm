@@ -10,7 +10,8 @@
 	import { on } from '#lib/infra/events.ts';
 	import { onMount, tick, untrack } from 'svelte';
 	import { LanguageService, SessionService } from '#lib/infra/backend.ts';
-	import type { ProjectFile as FileData, Server } from '#lib/domain/types.ts';
+	import type { ProjectFile as FileData, Project, Server } from '#lib/domain/types.ts';
+	import OpenInButton from '#lib/components/editors/open-in-button.svelte';
 	import FileName from '#lib/components/files/file-name.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
@@ -25,6 +26,7 @@
 	import { cutShort, notesOf, shownOf, sizeText, stillRevealed } from '#lib/domain/viewer.ts';
 
 	interface Props {
+		project: Project;
 		files: ProjectFiles;
 		path: string;
 		/** The language server for this kind of file, if there is support for it. */
@@ -33,7 +35,7 @@
 	}
 
 	/** One file, for as long as it is shown: give another file another viewer. */
-	let { files, path, server, onclose }: Props = $props();
+	let { project, files, path, server, onclose }: Props = $props();
 
 	/** How long to wait before reading again a file that seems to be only partly written. */
 	const SETTLE = 400;
@@ -356,6 +358,7 @@
 				<SearchIcon />
 			</Button>
 		{/if}
+		<OpenInButton {project} what="file" place={() => ({ path, folder: false, ...viewer?.place() })} />
 		<Button variant="ghost" size="icon-xs" aria-label="Close file" title="Close file" onclick={onclose}><XIcon /></Button>
 	</header>
 	{#if error}

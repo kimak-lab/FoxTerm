@@ -24,6 +24,7 @@
 	import { fontFamily } from '#lib/infra/themes.ts';
 	import { updates } from '#lib/state/update.svelte.ts';
 	import BrowserSettings from '#lib/components/browser/browser-settings.svelte';
+	import EditorSettings from '#lib/components/editors/editor-settings.svelte';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import NotificationSettings from '#lib/components/settings/notification-settings.svelte';
 	import Picker from '#lib/components/common/picker.svelte';
@@ -152,6 +153,8 @@
 						</Field.Field>
 					</Field.Group>
 				</Field.Set>
+
+				<EditorSettings />
 
 				<Field.Set>
 					<Field.Legend>Updates</Field.Legend>

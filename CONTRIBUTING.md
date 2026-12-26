@@ -72,6 +72,7 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/domain/shared` | The authority of the shared draft that several people write together, and the rules for comments. It knows nothing about the network |
 | `internal/domain/notify` | Which terminals the user sees, and when to tell them about a session that needs them |
 | `internal/domain/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
+| `internal/domain/editor` | What an editor is started with to open a project, also one on another computer |
 | `internal/domain/access` | Which devices may connect, and what each may do |
 | `internal/usecase/sessions` | The running terminals: starting them, typing, control, and storing projects |
 | `internal/usecase/{comments,devices,worktrees,notices}` | Comments on sessions, approved devices, worktrees of sessions, and what notifications say |
@@ -82,6 +83,7 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/adapter/remote` | Remote access: the connection (`wire`, `api`, `connect`, `ssh`), and both sides of it (`host`, `client`) |
 | `internal/infra/{pty,emulator,agentcli,procenv}` | Running programs in a terminal (a PTY on Linux and macOS, ConPTY on Windows), reading their screen, and the commands and environment of the AI CLIs |
 | `internal/infra/{browser,lsp,worktree,screen,files}` | Browsers and their profiles, language servers, Git worktrees, sharing the screen, and reading files |
+| `internal/infra/{editor,programs}` | Editors that projects open in, and finding and starting programs of the user, which browsers use too |
 | `internal/infra/{storage,settings,hostkeys,socket,update}` | Stored files, the settings, the keys of remote access, the place of the socket, and signed releases |
 | `internal/infra/local` | The ports of the sessions, put together for this computer |
 | `internal/fakecli`, `internal/attack` | Only for tests: the fake Claude and Codex, and the attacker page. They are in no layer, and not in the app |
@@ -138,6 +140,7 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 - The user must see all of the text of an agent on another computer before it is typed, unless they turned that off for the computer, in the window of the host. Also then, ask if there may be other text in the terminal. No operation of a device or an agent may change this choice. Do not trust text from another computer: clean it on the computer that receives it, and keep it between the markers in the results of tools. What has to be outside of them must be short, and the result must say that it is data.
 - A language server can run code of its project, so `internal/infra/lsp` only runs one that the user has allowed in the app window: nothing that agents or other computers reach may use it. Go alone speaks to the servers and builds their settings, and never sends `workspace/executeCommand`. What a server says comes from the files of the project: show it as text, never as HTML or Markdown.
 - `internal/adapter/remote/wire` and `internal/adapter/remote/api` must stay compatible with the previous release, or raise the version of the protocol, because the two computers are not updated at the same time.
+- Only the user may open an editor, in the app window: it runs a program, and a window that an agent opens could run code of a project. Nothing that agents or other computers reach may use `EditorService` or `internal/infra/editor`. The page only names an editor and a project: Go finds the program, the folder, and the address of the other computer.
 - Code for one system goes in files such as `lock_windows.go` and `lock_unix.go`, or behind a check of `runtime.GOOS` if it compiles everywhere.
 - Never change `build/release.pub` or its copies in `install.sh`, `install.ps1`, and the README. Installed apps only accept updates signed with that key.
 - If you add, remove, or upgrade a dependency that ends up in the binary, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Its license must allow use in an Apache 2.0 project.

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"foxterm/internal/domain/browser"
+	"foxterm/internal/infra/programs"
 )
 
 // candidates are the browsers of Linux, in the order of preference. root stands in for / in tests.
@@ -56,7 +57,7 @@ func candidates(root string, getenv func(string) string) []candidate {
 // installOf tells a snap and a Flatpak from where the program is, or what it links to: each command
 // of a snap links to the snap program itself.
 func installOf(path string) browser.Install {
-	for _, p := range []string{path, resolve(path)} {
+	for _, p := range []string{path, programs.Resolve(path)} {
 		switch {
 		case strings.Contains(p, "/flatpak/"):
 			return browser.Flatpak

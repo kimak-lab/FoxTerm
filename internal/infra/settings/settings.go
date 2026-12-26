@@ -12,6 +12,7 @@ import (
 
 	"foxterm/internal/domain/settings"
 	"foxterm/internal/infra/browser"
+	"foxterm/internal/infra/editor"
 	"foxterm/internal/infra/storage"
 )
 
@@ -66,6 +67,14 @@ func Check(s, old settings.Settings) error {
 		}
 		if _, err := exec.LookPath(p[0]); err != nil {
 			return fmt.Errorf("This is not a program that can be run: %s", p[0])
+		}
+	}
+	for id, p := range s.Editors.Programs {
+		if p == "" || p == old.Editors.Programs[id] {
+			continue
+		}
+		if err := editor.Check(p); err != nil {
+			return err
 		}
 	}
 	if p := s.Programs.Browser; p != "" && p != old.Programs.Browser {

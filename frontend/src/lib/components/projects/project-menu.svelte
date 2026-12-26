@@ -17,7 +17,10 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import type { Snippet } from 'svelte';
+	import { asksForMenu, openMenu } from '#lib/components/common/context-menu-key.ts';
+	import OpenInMenu from '#lib/components/editors/open-in-menu.svelte';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
+	import { wholeProject } from '#lib/domain/editors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { savedTerminals } from '#lib/state/labels.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
@@ -38,15 +41,10 @@
 	const up = $derived(step(siblings, project.id, -1));
 	const down = $derived(step(siblings, project.id, 1));
 
-	/** Opens the menu below the element. The webview only sends a contextmenu event for the mouse. */
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+		if (!asksForMenu(e)) return;
 		e.preventDefault();
-		const target = e.currentTarget as HTMLElement;
-		const box = target.getBoundingClientRect();
-		target.dispatchEvent(
-			new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 8, clientY: box.bottom })
-		);
+		openMenu(e.currentTarget as HTMLElement);
 	}
 </script>
 
@@ -75,6 +73,7 @@
 		<ContextMenu.Item onSelect={() => actions.rename(project)}><PencilIcon /> Rename…</ContextMenu.Item>
 		<ContextMenu.Item onSelect={() => actions.changeFolder(project)}><FolderInputIcon /> Change folder…</ContextMenu.Item>
 		<ContextMenu.Separator />
+		<OpenInMenu {project} place={wholeProject} />
 		{#if !projects.computerOf(project.id)}
 			<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> Open folder</ContextMenu.Item>
 			<ContextMenu.Item onSelect={() => actions.worktrees(project)}><GitBranchIcon /> Worktrees…</ContextMenu.Item>

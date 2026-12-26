@@ -155,6 +155,15 @@ Choose **Files** at the top of a project to read its files beside its terminals.
 - **Go to file** (`Ctrl+P` in the panel, not in a terminal) searches files by name. It leaves out what Git ignores.
 - A path in a terminal, such as `src/cart.ts:42`, is a link if it is a file of the project: a click opens it at that line.
 
+#### Open in an editor
+
+To change files, open them in VS Code, Cursor, or Zed. The button with the arrow at the top of the panel opens the project, and the one above an open file opens that file at the line that you are reading. Right-click a file or folder in the tree, or a project in the sidebar, for the same. The editor always gets a new window, and FoxTerm remembers which one you used last.
+
+- FoxTerm looks for the editors in the usual places and on `PATH`, but never inside your project folders. Choose another program in **Settings > General**. On Windows, it must be an `.exe` file.
+- VS Code and Cursor cannot go to a line in a file with a colon in its path.
+- A project of another computer opens [over ssh](docs/remote-access.md#open-a-project-of-the-host-in-an-editor), in the editor on this computer.
+- Agents cannot open an editor.
+
 #### Go to definition, information, and errors
 
 For Go, and for TypeScript and JavaScript, the panel can also ask a language server. This is off until you turn it on for a project with the **Language support** button of the panel. **A language server can run code from the project**, so only turn it on for a project that you trust. The dialog shows what would run, and from where.

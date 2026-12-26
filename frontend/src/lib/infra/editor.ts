@@ -275,6 +275,8 @@ export interface Viewer {
 	showProblems(): void;
 	/** The place of the cursor. */
 	cursor(): Position;
+	/** The place that the user looks at: that of the cursor, or the first line in view if the cursor is not there. */
+	place(): Position;
 	/** Shows what there is to say about the place of the cursor. */
 	describe(): void;
 	destroy(): void;
@@ -417,6 +419,15 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 		});
 	}
 
+	const cursor = () => positionOf(view.state.doc, view.state.selection.main.head);
+
+	function place() {
+		const { scrollTop, clientHeight } = view.scrollDOM;
+		const line = view.lineBlockAt(view.state.selection.main.head);
+		if (line.bottom > scrollTop && line.top < scrollTop + clientHeight) return cursor();
+		return positionOf(view.state.doc, view.lineBlockAtHeight(scrollTop).from);
+	}
+
 	return {
 		view,
 		update,
@@ -446,7 +457,8 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 		showProblems() {
 			openLintPanel(view);
 		},
-		cursor: () => positionOf(view.state.doc, view.state.selection.main.head),
+		cursor,
+		place,
 		describe() {
 			view.focus();
 			support?.describe(view);

@@ -17,6 +17,7 @@ import (
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/adapter/webguard"
 	"foxterm/internal/domain/browser"
+	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/files"
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
@@ -54,6 +55,7 @@ type Parts struct {
 	Worktrees worktrees.Sessions
 	Browsers  AppBrowsers
 	Languages AppLanguages
+	Editors   Editors
 	// FindFiles returns the files of a folder, and Watcher watches the ones that the user sees.
 	FindFiles func(ctx context.Context, dir string) (files.Found, error)
 	Watcher   files.Watcher
@@ -190,6 +192,17 @@ func (a *App) Open(parts Parts) error {
 				openDefault: func(address string) error { return application.Get().Browser.OpenURL(address) },
 			}),
 			application.NewService(&LanguageService{servers: parts.Languages}),
+			application.NewService(&EditorService{
+				editors: parts.Editors, folder: parts.Manager.ProjectFolder, avoid: a.prefs.projectFolders,
+				computer: func(id string) (client.State, error) {
+					c, err := parts.Computers.Get(id)
+					if err != nil {
+						return client.State{}, err
+					}
+					return c.State(), nil
+				},
+				chosen: func() map[editor.ID]string { return a.prefs.get().Editors.Programs }, used: a.prefs.keepEditor,
+			}),
 		},
 		// Without the middleware, markup in the page could call Go.
 		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(a.cfg.Assets), Middleware: webguard.Middleware},

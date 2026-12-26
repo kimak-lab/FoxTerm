@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
 )
@@ -104,6 +106,21 @@ func TestRelativeBrowserIsDropped(t *testing.T) {
 	}
 }
 
+func TestInvalidEditorsAreDropped(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := json.Marshal(exe)
+	s, _, err := load(t, `{"editors":{"last":{"":"zed","pc":"vim","mac":"cursor"},"programs":{"zed":`+string(path)+`,"cursor":"cursor","vim":"/usr/bin/vim"}}}`)
+	want := settings.Editors{
+		Last: map[string]editor.ID{"": editor.Zed, "mac": editor.Cursor}, Programs: map[editor.ID]string{editor.Zed: exe},
+	}
+	if err != nil || !reflect.DeepEqual(s.Editors, want) {
+		t.Errorf("got %+v (%v)", s.Editors, err)
+	}
+}
+
 func TestCorruptFileIsKept(t *testing.T) {
 	for _, body := range []string{"{corrupt", `{"theme":"light","fontSize":"big"}`} {
 		s, path, err := load(t, body)
@@ -127,6 +144,7 @@ func TestSaveAndLoad(t *testing.T) {
 		Notifications: settings.Notifications{Enabled: true, Send: true, Details: true, Sound: true,
 			Muted:     []settings.MutedProject{{ID: "one", Name: "playground"}, {ID: "pc:two", Name: "api"}},
 			Computers: map[string]settings.OtherSessions{"pc": settings.AgentSessions, "other": settings.NoSessions}},
+		Editors: settings.Editors{Last: map[string]editor.ID{"": editor.Cursor}, Programs: map[editor.ID]string{editor.Zed: exe}},
 	}
 	if err := Check(want, settings.Default()); err != nil {
 		t.Fatal(err)
@@ -160,6 +178,10 @@ func TestCheck(t *testing.T) {
 		"relative browser": func(s *settings.Settings) { s.Programs.Browser = "google-chrome" },
 		"missing browser":  func(s *settings.Settings) { s.Programs.Browser = file + "x" },
 		"not a browser":    func(s *settings.Settings) { s.Programs.Browser = file },
+		"unknown editor":   func(s *settings.Settings) { s.Editors.Last = map[string]editor.ID{"": "vim"} },
+		"relative editor":  func(s *settings.Settings) { s.Editors.Programs = map[editor.ID]string{editor.Zed: "zed"} },
+		"missing editor":   func(s *settings.Settings) { s.Editors.Programs = map[editor.ID]string{editor.Zed: file + "x"} },
+		"not an editor":    func(s *settings.Settings) { s.Editors.Programs = map[editor.ID]string{editor.Zed: file} },
 		"other sessions": func(s *settings.Settings) {
 			s.Notifications.Computers = map[string]settings.OtherSessions{"pc": "some"}
 		},
@@ -174,6 +196,7 @@ func TestCheck(t *testing.T) {
 	old := settings.Default()
 	old.Programs.Claude = "/gone"
 	old.Programs.Browser = filepath.Join(filepath.Dir(file), "gone")
+	old.Editors.Programs = map[editor.ID]string{editor.Zed: old.Programs.Browser}
 	s := old
 	s.FontSize = 14
 	if err := Check(s, old); err != nil {

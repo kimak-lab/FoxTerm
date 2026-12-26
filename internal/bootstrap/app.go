@@ -21,6 +21,7 @@ import (
 	"foxterm/internal/infra/agentcli"
 	"foxterm/internal/infra/browser"
 	"foxterm/internal/infra/clipfiles"
+	"foxterm/internal/infra/editor"
 	"foxterm/internal/infra/files"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/local"
@@ -135,6 +136,7 @@ func runApp(build Build) error {
 	})
 	err = window.Open(ui.Parts{
 		Manager: manager, Host: remote, Computers: computers, Browsers: browsers, Languages: languages,
+		Editors:   editor.System{Env: env},
 		Terminals: client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers),
 		Worktrees: worktrees.Sessions{Store: trees, Manager: manager},
 		FindFiles: files.Find, Watcher: &files.Watcher{},

@@ -10,13 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"foxterm/internal/domain/browser"
-	"foxterm/internal/infra/realpath"
+	"foxterm/internal/infra/programs"
 )
 
 // candidate is one browser that FoxTerm knows.
@@ -40,23 +39,11 @@ func Find(avoid ...string) []browser.Browser {
 func find(list []candidate, pathList string, avoid []string) []browser.Browser {
 	found := []browser.Browser{}
 	for _, c := range list {
-		paths := slices.Clone(c.paths)
-		// The paths from this index on are from PATH.
-		fromPath := len(paths)
-		for _, folder := range filepath.SplitList(pathList) {
-			// A relative folder depends on where FoxTerm was started.
-			if !filepath.IsAbs(folder) {
-				continue
-			}
-			for _, command := range c.commands {
-				paths = append(paths, filepath.Join(folder, command))
-			}
-		}
+		paths := slices.DeleteFunc(slices.Clone(c.paths), func(path string) bool {
+			return !filepath.IsAbs(path) || !programs.Runnable(path)
+		})
 		var best *browser.Browser
-		for i, path := range paths {
-			if !filepath.IsAbs(path) || !runnable(path) || i >= fromPath && inAny(path, avoid) {
-				continue
-			}
+		for _, path := range append(paths, programs.InPath(c.commands, pathList, avoid)...) {
 			install := installOf(path)
 			b := browser.Browser{Name: c.name, Path: path, Install: install, Supported: install == browser.Regular}
 			if best == nil || b.Supported {
@@ -87,7 +74,7 @@ func Check(path string) error {
 	if !filepath.IsAbs(path) {
 		return fmt.Errorf("The program must be an absolute path: %s", path)
 	}
-	if !runnable(path) {
+	if !programs.Runnable(path) {
 		return fmt.Errorf("This is not a program that can be run: %s", path)
 	}
 	return checkSystem(path)
@@ -123,27 +110,5 @@ func AgentsMayUse(b browser.Browser) error {
 	return nil
 }
 
-func runnable(path string) bool {
-	_, err := exec.LookPath(path)
-	return err == nil
-}
-
-// inAny reports whether path, or what it links to, is in one of the folders.
-func inAny(path string, folders []string) bool {
-	return slices.ContainsFunc(folders, func(folder string) bool {
-		return in(path, folder) || in(resolve(path), resolve(folder))
-	})
-}
-
-func in(path, folder string) bool {
-	rel, err := filepath.Rel(folder, path)
-	return err == nil && filepath.IsLocal(rel)
-}
-
-// resolve follows the links in path. It returns path itself if that fails.
-func resolve(path string) string {
-	if real, err := realpath.Resolve(path); err == nil {
-		return real
-	}
-	return path
-}
+// in reports whether path is folder, or something in it, going by the names only.
+func in(path, folder string) bool { return programs.In(path, folder) }

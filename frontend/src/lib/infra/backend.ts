@@ -2,6 +2,7 @@
 // bindings, so a Go package that moves changes nothing else here.
 export {
 	BrowserService,
+	EditorService,
 	LanguageService,
 	NotificationService,
 	RemoteAccessService,

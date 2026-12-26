@@ -3,6 +3,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Connection, RemoteComputersService } from '#lib/infra/backend.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
+	import { editors } from '#lib/state/editors.svelte.ts';
 	import { follow } from '#lib/state/follow.svelte.ts';
 	import { connectionLabel } from '#lib/state/labels.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
@@ -21,6 +22,10 @@
 {#if browserUses.error}
 	<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{browserUses.error}</p>
 {/if}
+<!-- Over the page, because a row would change the size of the terminals for a moment. -->
+<div class="pointer-events-none fixed right-4 bottom-4 z-50 max-w-sm" role="status">
+	{#if editors.message}<p class="bg-popover text-popover-foreground rounded-lg border px-3 py-2 text-xs shadow-md wrap-anywhere">{editors.message}</p>{/if}
+</div>
 {#if shell.error}
 	<div class="text-destructive bg-destructive/10 flex items-center gap-2 border-b py-1 pr-2 pl-3 text-xs" role="alert">
 		<p class="min-w-0 flex-1 wrap-anywhere">{shell.error}</p>

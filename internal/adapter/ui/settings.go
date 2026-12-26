@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,6 +13,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"foxterm/internal/domain/browser"
+	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
 	"foxterm/internal/usecase/notices"
@@ -108,14 +110,18 @@ func (s *SettingsService) Get() SettingsState {
 
 // findBrowsers does not take what PATH finds in the folder of a project, where agents write.
 func (s *SettingsService) findBrowsers() []browser.Browser {
-	var projects []string
+	return s.system.Browsers(s.projectFolders()...)
+}
+
+// projectFolders returns the folders of the projects of this computer.
+func (s *SettingsService) projectFolders() (folders []string) {
 	// There is none yet while the app starts.
 	if s.manager != nil {
 		for _, p := range s.manager.Projects() {
-			projects = append(projects, p.Path)
+			folders = append(folders, p.Path)
 		}
 	}
-	return s.system.Browsers(projects...)
+	return folders
 }
 
 // Save checks and stores the settings, then applies them right away.
@@ -162,6 +168,30 @@ func (s *SettingsService) keepMuted(computer string, projects []session.Project)
 	next.Notifications.Muted = muted
 	if err := s.system.Save(next); err != nil {
 		log.Printf("cannot save the muted projects: %v", err)
+	}
+	s.mu.Lock()
+	s.current = next
+	s.mu.Unlock()
+	s.changed()
+}
+
+// keepEditor remembers the editor that the user has opened a project of a computer with, of this one if computer is
+// empty.
+func (s *SettingsService) keepEditor(computer string, id editor.ID) {
+	s.saving.Lock()
+	defer s.saving.Unlock()
+	next := s.get()
+	if next.Editors.Last[computer] == id {
+		return
+	}
+	last := maps.Clone(next.Editors.Last)
+	if last == nil {
+		last = map[string]editor.ID{}
+	}
+	last[computer] = id
+	next.Editors.Last = last
+	if err := s.system.Save(next); err != nil {
+		log.Printf("cannot save the last editor: %v", err)
 	}
 	s.mu.Lock()
 	s.current = next

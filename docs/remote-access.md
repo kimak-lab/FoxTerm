@@ -117,6 +117,23 @@ A large file takes a while over a slow connection, and other folders and files w
 
 **Go to file**, which searches files by name, only works for projects of the computer that you sit at.
 
+## Open a project of the host in an editor
+
+On the client, VS Code, Cursor, or Zed can open a project of the host, or a folder or file of it: use the button at the top of the **Files** panel, or right-click in its tree or on the project in the sidebar. The editor runs on the client, and changes the files on the host.
+
+> [!NOTE]
+> This has only been checked with automatic tests so far, not with the editors and two computers.
+
+FoxTerm only starts the editor, with the address that you added the computer with. The editor then makes an ssh connection of its own:
+
+- VS Code needs the **Remote - SSH** extension. Cursor and Zed bring what they need. Each of them installs a part of itself on the host when it first connects.
+- There are reports that Cursor does nothing if it is open already. Close it first if that happens.
+- The editor may ask you to log in or to trust the host. What goes wrong there only shows in the editor.
+- An address such as `name@host`, `ssh://name@host:2222`, or a name from `~/.ssh/config` works. For anything else, give the computer a name in `~/.ssh/config`, and add it again with that name.
+- It also works while FoxTerm is not connected to the host, as long as the project is still in the sidebar.
+
+Only do this with your own computers. The editor can run code of the project on the host, and a host that someone else controls may be able to reach the client through it.
+
 ## Let agents use another computer
 
 An AI agent on the client, such as Claude Code, can open Claude Code and Codex sessions on the host, give them prompts, and read their answers. This is off until you allow it on the host, for each device. Both computers need a version of FoxTerm that has this.
@@ -330,11 +347,12 @@ Do not work around this. A port that your router forwards, a jump host, or a pub
 
 ## Take access away
 
-Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, it does not see [the screen](#open-the-screen-of-the-host) anymore, and it cannot connect again without a new approval. Three things stay:
+Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, it does not see [the screen](#open-the-screen-of-the-host) anymore, and it cannot connect again without a new approval. Four things stay:
 
 - What the device has already shown or copied cannot be taken back.
 - Its ssh key still works. Remove its line from the `authorized_keys` file too. Someone who has that key can log in to the host and do much more than FoxTerm allows.
 - Terminals that it has opened keep running.
+- An [editor](#open-a-project-of-the-host-in-an-editor) that has a project of the host open stays connected. It uses ssh, and not FoxTerm.
 
 If a computer is lost, do both. **Replace…** next to the key of the computer removes all devices at once. Every client must then remove the host and add it again.
 

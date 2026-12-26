@@ -8,6 +8,7 @@
 	import { on } from '#lib/infra/events.ts';
 	import { onDestroy, tick, untrack } from 'svelte';
 	import { LanguageService, Connection, Status } from '#lib/infra/backend.ts';
+	import OpenInButton from '#lib/components/editors/open-in-button.svelte';
 	import FileTree from '#lib/components/files/file-tree.svelte';
 	import FileViewer from '#lib/components/files/file-viewer.svelte';
 	import FindFile from '#lib/components/files/find-file.svelte';
@@ -20,6 +21,7 @@
 	import { serverFor } from '#lib/domain/lsp.ts';
 	import { needsYou } from '#lib/state/labels.ts';
 	import type { Computer, Info, Project } from '#lib/domain/types.ts';
+	import { wholeProject } from '#lib/domain/editors.ts';
 	import { cn } from '#lib/utils.js';
 
 	interface Props {
@@ -144,6 +146,8 @@
 				<span class="text-muted-foreground min-w-0 truncate text-xs" title="The files are on {computer.name}">on {computer.name}</span>
 			{/if}
 			<div class="ml-auto"></div>
+			<!-- Also while the other computer is not connected: the editor has a connection of its own. -->
+			<OpenInButton {project} what="project" place={() => wholeProject} />
 			{#if computer}
 				<!-- Not disabled, which would take the keyboard away when the connection is lost. -->
 				<Button
@@ -206,13 +210,13 @@
 								if (files.file !== undefined) filesPanel.treeSize = size;
 							}}
 						>
-							<FileTree {files} label="Files of {project.name}" />
+							<FileTree {project} {files} label="Files of {project.name}" />
 						</Resizable.Pane>
 						{#if files.file !== undefined}
 							<Resizable.Handle withHandle aria-label="Resize the file tree" />
 							<Resizable.Pane order={1} defaultSize={100 - filesPanel.treeSize} minSize={25}>
 								{#key files.file}
-									<FileViewer bind:this={viewer} {files} path={files.file} {server} onclose={closeFile} />
+									<FileViewer bind:this={viewer} {project} {files} path={files.file} {server} onclose={closeFile} />
 								{/key}
 							</Resizable.Pane>
 						{/if}
