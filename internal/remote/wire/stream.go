@@ -29,15 +29,6 @@ const (
 	streamCredit = StreamWindow / 4
 	// connCredit is the same for the window of the connection, which counts what has arrived.
 	connCredit = 32 << 10
-	// The window of the connection starts at minConnWindow, and stays between the two.
-	minConnWindow = 128 << 10
-	maxConnWindow = 4 << 20
-	// targetDelay is how long bytes may wait on their way. The window of the connection grows while
-	// they wait for less, and shrinks while they wait for more.
-	targetDelay = 10 * time.Millisecond
-	// Small writes that follow each other share one note of the time of sending, see Mux.marks.
-	markEvery = time.Millisecond
-	markBytes = 4 << 10
 	// smallBuffer is the size of the buffer for received bytes, if fewer arrive.
 	smallBuffer = 4 << 10
 )
@@ -95,21 +86,8 @@ type Mux struct {
 	// got counts the received bytes that are not yet in credits.
 	got int
 
-	// The window of the connection for what is sent.
-	window int
-	// inFlight counts the bytes that were sent and have no credit yet.
-	inFlight    int
-	sent, acked int
-	// marks has when the bytes up to a count were sent.
-	marks []mark
-	// base is the shortest time that bytes have taken until their credit came back.
-	base time.Duration
-}
-
-// mark says when the bytes from the mark before it up to end were sent.
-type mark struct {
-	end, size int
-	at        time.Time
+	// window is the one of the connection for what is sent. Credit for stream 0 says what has arrived.
+	window Window
 }
 
 type stream struct {
@@ -137,7 +115,7 @@ type stream struct {
 func NewMux(cfg MuxConfig) *Mux {
 	m := &Mux{
 		cfg: cfg, wake: make(chan struct{}, 1), done: make(chan struct{}), turn: make(chan struct{}, 1),
-		streams: map[uint32]*stream{}, credits: map[uint32]int{}, window: minConnWindow,
+		streams: map[uint32]*stream{}, credits: map[uint32]int{}, window: NewWindow(),
 	}
 	m.room = sync.NewCond(&m.mu)
 	m.work.Go(m.control)
@@ -274,8 +252,7 @@ func (m *Mux) pass(s *stream, data []byte) bool {
 	m.turn <- struct{}{}
 	defer func() { <-m.turn }()
 	m.mu.Lock()
-	// One frame is always allowed, however small the window is.
-	for m.inFlight > 0 && m.inFlight+len(data) > m.window && !s.gone {
+	for !m.window.HasRoom(len(data)) && !s.gone {
 		m.room.Wait()
 	}
 	if s.gone {
@@ -284,8 +261,7 @@ func (m *Mux) pass(s *stream, data []byte) bool {
 	}
 	s.credit -= len(data)
 	if len(data) > 0 {
-		m.inFlight += len(data)
-		m.markLocked(len(data), time.Now())
+		m.window.Sent(len(data), time.Now())
 	}
 	m.mu.Unlock()
 	if m.cfg.Data(s.id, data) != nil {
@@ -293,41 +269,6 @@ func (m *Mux) pass(s *stream, data []byte) bool {
 		return false
 	}
 	return true
-}
-
-// markLocked notes when n more bytes were sent. Few bytes that follow each other closely share a
-// mark, so that a program that writes byte by byte does not make many of them. Larger writes keep
-// their own time, which is more exact.
-func (m *Mux) markLocked(n int, now time.Time) {
-	m.sent += n
-	if i := len(m.marks) - 1; i >= 0 {
-		if last := &m.marks[i]; now.Sub(last.at) < markEvery && last.size+n <= markBytes {
-			last.end, last.size = m.sent, last.size+n
-			return
-		}
-	}
-	m.marks = append(m.marks, mark{m.sent, n, now})
-}
-
-// adaptLocked changes the window of the connection after n bytes have arrived. It grows while they
-// take about as long as the fastest ones, and shrinks when they wait in a queue on the way.
-func (m *Mux) adaptLocked(n int, now time.Time) {
-	m.acked += n
-	i := 0
-	for i < len(m.marks) && m.marks[i].end <= m.acked {
-		i++
-	}
-	if i == 0 {
-		return
-	}
-	rtt := now.Sub(m.marks[i-1].at)
-	m.marks = m.marks[i:]
-	if m.base == 0 || rtt < m.base {
-		m.base = rtt
-	}
-	off := float64(targetDelay-(rtt-m.base)) / float64(targetDelay)
-	off = max(-1, min(1, off))
-	m.window = max(minConnWindow, min(maxConnWindow, m.window+int(off*float64(n)/4)))
 }
 
 // receive copies from the queue to TCP.
@@ -431,11 +372,9 @@ func (m *Mux) Credit(id uint32, n int) error {
 		return ErrStreamProtocol
 	}
 	if id == 0 {
-		if n > m.inFlight {
+		if !m.window.Arrived(n, time.Now()) {
 			return ErrStreamProtocol
 		}
-		m.inFlight -= n
-		m.adaptLocked(n, time.Now())
 		m.room.Broadcast()
 		return nil
 	}

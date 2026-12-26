@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net"
@@ -10,6 +11,7 @@ import (
 
 	"foxterm/internal/remote/access"
 	"foxterm/internal/remote/api"
+	"foxterm/internal/screen"
 	"foxterm/internal/session"
 	"foxterm/internal/shared"
 )
@@ -56,6 +58,8 @@ type SwitchConfig struct {
 	// the app window may have to read them again.
 	Comments   string
 	OnComments func()
+	// Screen shares the screen of this computer, see Config.Screen.
+	Screen screen.System
 }
 
 func NewSwitch(cfg SwitchConfig) *Switch {
@@ -217,7 +221,7 @@ func (w *Switch) set(on bool) error {
 	}
 	server = New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange,
 		OnPresence: w.cfg.OnPresence, OnControl: w.cfg.OnControl, OnNews: w.cfg.OnNews, Identify: w.cfg.Identify, drafts: w.drafts,
-		comments: w.comments, OnComments: w.cfg.OnComments})
+		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen})
 	store.Log.Add(access.Event{Event: "remote-access", Result: "on"})
 	w.mu.Lock()
 	w.server, w.listener = server, listener
@@ -332,6 +336,8 @@ type SwitchState struct {
 	// Problem says why it is not on although the settings say so.
 	Problem string       `json:"problem"`
 	Devices []DeviceInfo `json:"devices"`
+	// ScreenStopped means that the user has stopped sharing the screen, so that no device can open it.
+	ScreenStopped bool `json:"screenStopped"`
 	State
 }
 
@@ -356,6 +362,7 @@ func (w *Switch) State() (SwitchState, error) {
 		for _, d := range store.Devices() {
 			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added, Agents: agentAccess(w.cfg.Manager, d)})
 		}
+		out.ScreenStopped = store.ScreenStopped()
 	}
 	w.mu.Lock()
 	out.Problem = w.problem
@@ -443,6 +450,84 @@ func (w *Switch) TurnOffPort(deviceID, projectID string, port int) error {
 	}
 	s.TurnOffPort(deviceID, projectID, port)
 	return nil
+}
+
+// screens returns what shares the screen while remote access is on.
+func (w *Switch) screens() (*screens, error) {
+	s, err := w.running()
+	if err != nil {
+		return nil, err
+	}
+	if s.screens == nil {
+		return nil, screen.ErrNotSupported
+	}
+	return s.screens, nil
+}
+
+// SetUpScreen lets the user choose the screen that devices can open, in a dialog of the system. It returns
+// once they have. control reports whether devices can use the mouse and keyboard there.
+func (w *Switch) SetUpScreen(ctx context.Context) (control bool, err error) {
+	x, err := w.screens()
+	if err != nil {
+		return false, err
+	}
+	return x.setUp(ctx)
+}
+
+// ShareScreen lets the user choose a screen or a window, and shares it until StopScreen.
+func (w *Switch) ShareScreen(ctx context.Context, kind screen.Kind) error {
+	x, err := w.screens()
+	if err != nil {
+		return err
+	}
+	return x.start(ctx, kind)
+}
+
+// StopScreen ends sharing at once. No device can open the screen again until AllowScreen or SetUpScreen.
+func (w *Switch) StopScreen() error {
+	x, err := w.screens()
+	if err != nil {
+		return err
+	}
+	return x.stop()
+}
+
+// AllowScreen lets devices open the screen again.
+func (w *Switch) AllowScreen() error {
+	x, err := w.screens()
+	if err != nil {
+		return err
+	}
+	if err := x.server.cfg.Access.SetScreenStopped(false); err != nil {
+		return err
+	}
+	x.log(x.here("screen-allow", "ok"))
+	w.cfg.OnChange()
+	return nil
+}
+
+// Screen returns what is shared of the screen now, or nil.
+func (w *Switch) Screen() *ScreenSharing {
+	x, err := w.screens()
+	if err != nil {
+		return nil
+	}
+	return x.sharing()
+}
+
+// ScreenStatus tells whether the screen can be shared, also while remote access is off. It can take a while.
+func (w *Switch) ScreenStatus(ctx context.Context) screen.Status {
+	if w.cfg.Screen == nil {
+		return screen.Status{Problem: screen.ErrNotSupported.Error()}
+	}
+	return w.cfg.Screen.Status(ctx)
+}
+
+// TakeBackScreen takes control of the screen from the device that has it.
+func (w *Switch) TakeBackScreen() {
+	if x, err := w.screens(); err == nil {
+		x.loseControl(nil, x.here("screen-control", "ok: taken back here"))
+	}
 }
 
 // Answered writes to the log what the user answered an agent. It does nothing on nil, like Changed.

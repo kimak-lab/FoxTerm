@@ -15,6 +15,8 @@ import (
 
 	"foxterm/internal/fakecli"
 	"foxterm/internal/remote/connect"
+
+	"foxterm/internal/remote/api"
 )
 
 // This test binary also acts as ssh and as the fake CLIs.
@@ -186,7 +188,7 @@ func TestSSHFindsTheCommand(t *testing.T) {
 func TestSSHForPorts(t *testing.T) {
 	a := newApp(t)
 	s, calls := testSSH(t, "TEST_REMOTE="+a.socket, "TEST_APP="+a.socket, "TEST_SSH_COMMAND=foxterm connect")
-	ctx := context.WithValue(t.Context(), ownConnection{}, true)
+	ctx := context.WithValue(t.Context(), ownConnection{}, api.PortsHello("near"))
 	conn, _, err := s.Open(ctx, "desktop", "")
 	if err != nil {
 		t.Fatal(err)

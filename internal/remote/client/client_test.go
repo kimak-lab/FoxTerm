@@ -23,6 +23,7 @@ import (
 	"foxterm/internal/remote/access"
 	"foxterm/internal/remote/api"
 	"foxterm/internal/remote/host"
+	shared "foxterm/internal/screen"
 	"foxterm/internal/session"
 )
 
@@ -37,6 +38,11 @@ type app struct {
 }
 
 func startApp(t *testing.T, folder, store string) *app {
+	return startAppScreen(t, folder, store, nil)
+}
+
+// startAppScreen has a screen that can be shared, unless it is nil.
+func startAppScreen(t *testing.T, folder, store string, system shared.System) *app {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -60,7 +66,7 @@ func startApp(t *testing.T, folder, store string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.server = host.New(host.Config{Manager: a.manager, Access: a.access, App: "host", Defaults: func() api.Defaults {
+	a.server = host.New(host.Config{Manager: a.manager, Access: a.access, App: "host", Screen: system, Defaults: func() api.Defaults {
 		return api.Defaults{Kind: session.Codex}
 	}, Identify: guest})
 	hooks, ok, err := control.Listen(filepath.Join(dir, "s"))

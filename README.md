@@ -182,6 +182,8 @@ FoxTerm can show the projects and terminals of another computer of yours, over s
 
 You can also [open a port of that computer](docs/remote-access.md#open-a-port-of-the-host), such as a dev server, on `localhost` of this one. It is only open while you turn it on.
 
+On Linux, you can [open the screen of that computer](docs/remote-access.md#open-the-screen-of-the-host) too, and use its mouse and keyboard. You set this up there once, and can stop it at any time. It is new, and has not been tried between two computers yet.
+
 A computer that you approve can answer permission dialogs and open shells. Its AI agents can do nothing until you allow it, for all projects or for the ones you choose. [They can then open sessions there](docs/remote-access.md#let-agents-use-another-computer), but every permission dialog waits for you, and so does every prompt, unless you turn that off for the computer. Only Linux has been tested. Agents on another computer have only automatic tests so far, and ports have also only been checked on one computer that played both parts.
 
 ### Browser

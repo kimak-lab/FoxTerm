@@ -624,3 +624,43 @@ func TestSkipConfirm(t *testing.T) {
 		}
 	}
 }
+
+func TestScreenStoppedIsSaved(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "remote")
+	open := func() *Store {
+		t.Helper()
+		s, err := Open(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	// A folder in its place makes every write fail.
+	file := filepath.Join(folder, screenFile)
+	if err := os.MkdirAll(filepath.Join(file, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetScreenStopped(true); err == nil {
+		t.Fatal("it was saved")
+	}
+	if !s.ScreenStopped() {
+		t.Error("it does not hold")
+	}
+	if err := os.RemoveAll(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetScreenStopped(true); err != nil {
+		t.Fatal(err)
+	}
+	if s = open(); !s.ScreenStopped() {
+		t.Error("the second time was not saved either")
+	}
+	if err := s.SetScreenStopped(false); err != nil || s.ScreenStopped() || open().ScreenStopped() {
+		t.Error("it is not allowed again", err)
+	}
+	s.HoldScreen()
+	if err := s.SetScreenStopped(true); err != nil || !open().ScreenStopped() {
+		t.Error("it is not saved after HoldScreen", err)
+	}
+}

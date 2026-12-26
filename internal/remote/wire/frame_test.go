@@ -3,6 +3,7 @@ package wire
 import (
 	"bytes"
 	"io"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -131,4 +132,36 @@ func FuzzReader(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestScreenFrames(t *testing.T) {
+	var b bytes.Buffer
+	w := NewWriter(&b, MaxToClient)
+	want := ScreenPart{First: true, Key: true, Width: 1920, Height: 1080, Data: []byte("abc")}
+	if err := w.Screen(want); err != nil {
+		t.Fatal(err)
+	}
+	// Only a connection for the screen takes them.
+	r := NewReader(bytes.NewReader(b.Bytes()), MaxToClient)
+	r.AllowStreams()
+	if _, _, err := r.Next(); err == nil {
+		t.Error("a screen frame was accepted")
+	}
+	r = NewReader(&b, MaxToClient)
+	r.AllowScreens()
+	kind, body, err := r.Next()
+	if kind != Screen || err != nil {
+		t.Fatal(kind, err)
+	}
+	if got, err := ParseScreen(body); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v %v", got, err)
+	}
+	for _, body := range [][]byte{nil, []byte("1234"), append([]byte{8}, make([]byte, 4)...), make([]byte, screenHeader+MaxScreenData+1)} {
+		if _, err := ParseScreen(body); err == nil {
+			t.Errorf("a screen frame of %d bytes was accepted", len(body))
+		}
+	}
+	if w.Screen(ScreenPart{Data: make([]byte, MaxScreenData+1)}) == nil {
+		t.Error("a frame was sent that the other side refuses")
+	}
 }

@@ -72,7 +72,7 @@ func newPorts(t *testing.T) *ports {
 }
 
 func (p *ports) open(ctx context.Context, address, command string) (net.Conn, string, error) {
-	if ctx.Value(ownConnection{}) == true {
+	if ctx.Value(ownConnection{}) != nil {
 		p.mu.Lock()
 		p.dials++
 		block := p.block

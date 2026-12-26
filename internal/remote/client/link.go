@@ -38,6 +38,9 @@ type link struct {
 	// mux has the streams of a connection for ports, and is nil for one for terminals. It is set
 	// before run.
 	mux *wire.Mux
+	// picture gets the pictures of a connection for the screen, in parts and in order, and reports false
+	// if one is wrong. It is nil for another one, and set before run.
+	picture func(wire.ScreenPart) bool
 	// placed is told when the user is elsewhere, see Client.present.
 	placed chan struct{}
 	// files has a place for the one transfer of files that runs at a time, see files.go.
@@ -67,6 +70,9 @@ func (l *link) run() {
 	if l.mux != nil {
 		r.AllowStreams()
 	}
+	if l.picture != nil {
+		r.AllowScreens()
+	}
 	unacked := 0
 	for {
 		kind, body, err := r.Next()
@@ -76,6 +82,13 @@ func (l *link) run() {
 		}
 		if kind == wire.Stream {
 			if l.mux.Data(body) != nil {
+				l.close(errLost)
+				return
+			}
+			continue
+		}
+		if kind == wire.Screen {
+			if part, err := wire.ParseScreen(body); err != nil || !l.picture(part) {
 				l.close(errLost)
 				return
 			}

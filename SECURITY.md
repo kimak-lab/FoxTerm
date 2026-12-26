@@ -22,7 +22,8 @@ Examples of problems we want to hear about:
 - another user on the same computer reaching the control socket or reading saved data
 - terminal output or a web link that makes the app run something
 - another computer using remote access without the approval of the user, after its approval was taken away, or while remote access is off
-- an agent that turns remote access on, approves a device, allows agents to use a computer, or turns off the confirmation of their prompts over MCP
+- a screen that is shared without the permission of the user, that a device still sees after **Stop** or after its approval was taken away, or input from a device that does not have control
+- an agent that turns remote access on, shares or controls a screen with the tools of FoxTerm, approves a device, allows agents to use a computer, or turns off the confirmation of their prompts over MCP
 - an agent on another computer that uses the tools of FoxTerm to reach a project that the user does not allow, or a session that was not opened by agents on that computer
 - a text of such an agent that is sent without the confirmation of the user, although the user did not turn that off for the computer, or that is not the text that the user was shown
 - text of a session on another computer that gets out of the markers in the result of a tool. Names and the short reason of a refusal are outside of them on purpose

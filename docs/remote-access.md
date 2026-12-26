@@ -8,14 +8,14 @@ FoxTerm opens no port to your network. The only ports that it opens are [ports o
 > A client that you approve can do everything that you can do in FoxTerm on the host: type, answer permission dialogs, and open shells. Only approve your own computers.
 
 > [!NOTE]
-> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. The same is true for [files](#read-files-of-the-host). Nothing here has been tested on Windows yet, neither as the host nor as the client.
+> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. The same is true for [files](#read-files-of-the-host) and for [the screen](#open-the-screen-of-the-host), which has only run in a GNOME session without a monitor. Nothing here has been tested on Windows yet, neither as the host nor as the client.
 
 ## Requirements
 
 - FoxTerm on both computers, in versions that work together. If they do not, the app says which one to update.
 - An ssh server on the host, and an ssh client on the client.
 - Both computers in the same local network or in the same VPN, such as Tailscale, NetBird, or WireGuard.
-- FoxTerm must be open on the host. The host must be logged in to the desktop, and must not go to sleep. A locked screen is fine.
+- FoxTerm must be open on the host. The host must be logged in to the desktop, and must not go to sleep. A locked screen is fine, except for [opening the screen](#a-locked-host).
 
 ## Set up the host
 
@@ -267,6 +267,45 @@ The same number on both computers avoids all of these. If another program on the
 - Open the page as `localhost`, as FoxTerm does. Next.js refuses hot reload for a page that is opened as `[::1]`.
 - "Nothing listens on port 5173 on desktop." appears under **Ports** after the browser has tried to connect and no program answered on the host.
 
+## Open the screen of the host
+
+See the whole screen of the host in a window of the client, and use its mouse and keyboard. Up to five devices can watch at the same time, and one of them at a time has control. The video goes over ssh like everything else. There is no sound, no shared clipboard, and no file transfer.
+
+> [!WARNING]
+> A device that opens the screen sees everything on it, not only FoxTerm: messages, passwords that are shown, and other apps. With control, it can do what you can do at the computer. After you have set this up, every device that you have approved can open the screen at any time, also when nobody is at the host.
+
+Only Linux with Wayland can share its screen. It has been checked in a GNOME 50 session without a monitor. It has not been tried on a real desktop, with several monitors, or on KDE Plasma yet. The client needs no more than FoxTerm, but only a Linux client has been tested.
+
+### Set it up
+
+1. On the host, open **Settings > Remote access**, and choose **Set up…** under **Screen**. If a package is missing, its name is shown there. FoxTerm needs GStreamer with its base and good plugins and its PipeWire plugin.
+2. In the dialog of your desktop, choose the screen, keep **Remember this selection** on, turn on **Allow Remote Interaction**, and choose **Share**. Without the last switch, devices can only watch.
+3. On the client, choose the screen button next to the name of the host in the sidebar.
+
+Nothing is captured until a device opens the screen, and capturing ends when the last one leaves.
+
+To show only one window, choose **Share a window…** on the host instead. Devices then see that window and nothing else until you stop.
+
+### Watch and control
+
+**Take control** sends your mouse and keyboard to the host. Between your own devices it is taken at once, without asking. Other devices that watch see your pointer with your name. Your keys go to the host while the picture has the keyboard, and `Ctrl+Alt+Shift+X` brings it back to your window. Your own desktop takes some shortcuts first, such as Super and Alt+Tab. **Send keys** sends those. The keyboard layout is the one of the host.
+
+If the client loses its connection or its window loses the focus, the host releases all keys that were held. A device that has control and is silent for four seconds loses it.
+
+A slow network gets fewer pictures, not older ones. On 20 Mbit/s and more, the picture was smooth in a test with a simulated network. On 8 Mbit/s, there were about 7 pictures in a second.
+
+### Stop
+
+While something is shared, the window of FoxTerm on the host says what and who watches, with **Stop** and **Take back control**. The tray menu has **Stop sharing the screen…** too. Stop ends it for everyone right away, and no device can open the screen again until you choose **Allow again** in the settings, also after FoxTerm restarts.
+
+### A locked host
+
+GNOME shows its screen to nobody while it is locked, so the client only sees a message. The GNOME extension [Allow Locked Remote Desktop](https://extensions.gnome.org/extension/4338/allow-locked-remote-desktop/) changes that. It is made by someone else, and it applies to every program that may share the screen. FoxTerm does not install it, and only shows whether it is on. This has not been tested with FoxTerm yet.
+
+With it, take control and type your password on the lock screen. FoxTerm never unlocks a computer by itself. If the host was unlocked while a device had control, FoxTerm locks it again when nobody watches anymore. Until then, someone who is at the host can use it too.
+
+While a device watches, the host does not lock itself because nobody uses it.
+
 ## Over the internet
 
 Use a VPN, and connect to the address that the host has in the VPN. FoxTerm refuses every other address: it only accepts connections from local networks and VPNs, which means `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`. There is no setting to change that.
@@ -275,7 +314,7 @@ Do not work around this. A port that your router forwards, a jump host, or a pub
 
 ## Take access away
 
-Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, and it cannot connect again without a new approval. Three things stay:
+Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, it does not see [the screen](#open-the-screen-of-the-host) anymore, and it cannot connect again without a new approval. Three things stay:
 
 - What the device has already shown or copied cannot be taken back.
 - Its ssh key still works. Remove its line from the `authorized_keys` file too. Someone who has that key can log in to the host and do much more than FoxTerm allows.
@@ -287,13 +326,14 @@ If a computer is lost, do both. **Replace…** next to the key of the computer r
 
 - ssh decides who can log in to the host, and proves the host to the client. FoxTerm never turns off the check of the host key.
 - Inside of that connection, the two apps use TLS 1.3, and each proves itself with a key of its own. The host checks for every request whether the device is still approved.
+- Agents have no tool to share, see, or control a screen over MCP. The permission of your desktop for the screen is a file in the folder below, which other programs of the same user can read.
 - An agent cannot turn remote access on, approve a device, allow agents to use a computer, or turn off the confirmation of their prompts over MCP. `foxterm connect` also refuses to work inside a session.
 - For agents on another computer, the host has operations of its own, and checks for each one whether you allow it for that device and project. It has to believe the client about whether you or an agent is asking. So this limits agents that use the tools of FoxTerm, not a program that pretends to be the app.
 - These guards do not stop another program that runs as the same user, on either computer. On the client, such a program can use your ssh key and read the key of FoxTerm. On the host, it can change the files of FoxTerm. This includes an agent that you allow to run commands without asking.
 
 The keys and the lists are in the folder `remote` next to `settings.json`, which only your user can open. On Windows, the private keys are also encrypted for your user. Remote access makes this folder when you first turn it on or add a computer.
 
-The log has who connected, from where, and what they opened, changed, or were refused. While ports are on, a device has a second connection for them, which the log marks as `for ports`. It has which port of which project was turned on and off, but never what goes through it or which pages were opened. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, whether you sent or declined a prompt, and which prompts were sent without asking you. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
+The log has who connected, from where, and what they opened, changed, or were refused. While ports are on, a device has a second connection for them, which the log marks as `for ports`. It has which port of which project was turned on and off, but never what goes through it or which pages were opened. For the screen, which has another connection, marked as `for the screen`, it has when it was shared, who watched, and who had control. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, whether you sent or declined a prompt, and which prompts were sent without asking you. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
 
 ## If it does not work
 
@@ -318,6 +358,14 @@ Under **Ports**, you can also see these:
 | desktop turned this port off | Someone turned it off on the host. Turn it on again if that was not meant |
 | Your browser blocks port 6000 | Choose another number for this computer |
 | FoxTerm on desktop is too old for this | Update FoxTerm on the host |
+
+In the window with the screen, you can also see these:
+
+| Message | What to do |
+|---|---|
+| Sharing the screen is not set up on the other computer | [Set it up](#set-it-up) on the host |
+| Sharing the screen was stopped on the other computer | Choose **Allow again** on the host |
+| The other computer is locked, and its desktop does not show a locked screen to others | Unlock the host, or read about [a locked host](#a-locked-host) |
 
 An agent can report these:
 

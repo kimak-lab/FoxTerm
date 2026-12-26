@@ -9,6 +9,7 @@
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import PreviewIcon from '@lucide/svelte/icons/monitor';
+	import ScreenIcon from '@lucide/svelte/icons/screen-share';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Clipboard, Events } from '@wailsio/runtime';
@@ -63,6 +64,7 @@
 	import { comments } from '#lib/comments.svelte.ts';
 	import { controls } from '#lib/control.svelte.ts';
 	import { presence } from '#lib/presence.svelte.ts';
+	import { screenSharing } from '#lib/screen-sharing.svelte.ts';
 	import { settings } from '#lib/settings.svelte.ts';
 	import { sidebarWidth } from '#lib/sidebar.svelte.ts';
 	import { focusTerminal, restyleTerminals, setPortOpener, setUncover } from '#lib/terminal.ts';
@@ -114,6 +116,7 @@
 	$effect(() => presence.connect());
 	$effect(() => controls.connect());
 	$effect(() => comments.connect());
+	$effect(() => screenSharing.connect());
 	$effect(() => follow.connect(() => peopleButton?.focus()));
 	$effect(() => restyleTerminals());
 	$effect(() => setPortOpener((terminalId, link) => (portLink = { terminalId, link })));
@@ -315,6 +318,7 @@
 		{actions}
 		onaddcomputer={() => (addingComputer = true)}
 		onconnect={(c) => attempt(() => RemoteComputersService.Connect(c.id))}
+		onscreen={(c) => attempt(() => RemoteComputersService.OpenScreen(c.id))}
 		onlogin={(c) => logIn(c.address)}
 		onremovecomputer={askRemoveComputer}
 		onupdate={update}
@@ -322,6 +326,17 @@
 	<Sidebar.Inset class="min-h-0 min-w-0">
 		<header class="flex h-11 shrink-0 items-center gap-2 border-b px-2">
 			<Sidebar.Trigger />
+			{#if screenSharing.now}
+				<!-- Wherever the user is in the app. The item of the tray does the same while the window is closed. -->
+				<div class="flex min-w-0 shrink-[0.5] items-center gap-1.5 rounded-md border border-blue-500/50 bg-blue-500/10 py-0.5 pr-0.5 pl-2 text-xs" role="status">
+					<ScreenIcon class="size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+					<span class="max-w-72 min-w-8 truncate" title={screenSharing.text}>{screenSharing.text}</span>
+					{#if screenSharing.holder}
+						<Button variant="outline" size="xs" onclick={() => screenSharing.takeBack()}>Take back control</Button>
+					{/if}
+					<Button variant="outline" size="xs" aria-label="Stop sharing the {screenSharing.what}" onclick={() => screenSharing.stop()}>Stop</Button>
+				</div>
+			{/if}
 			{#if settingsOpen}
 				<h2 class="flex-1 text-sm font-medium">Settings</h2>
 				{@render followedBy()}
@@ -380,6 +395,9 @@
 		</header>
 		<p class="sr-only" aria-live="polite">{browserUses.announcement}</p>
 		<p class="sr-only" aria-live="polite">{follow.active ? `${follow.text}. Press Escape to stop.` : follow.announcement}</p>
+		{#if screenSharing.error && !settingsOpen}
+			<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{screenSharing.error}</p>
+		{/if}
 		{#if browserUses.error}
 			<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{browserUses.error}</p>
 		{/if}

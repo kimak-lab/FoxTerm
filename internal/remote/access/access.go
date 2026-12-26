@@ -26,6 +26,7 @@ const (
 	devicesFile = "devices.json"
 	hostKeyFile = "host.key"
 	logFile     = "access.log"
+	screenFile  = "screen.json"
 	maxName     = 64
 )
 
@@ -65,6 +66,12 @@ var rights = map[Role][]string{
 		// These reach whatever listens on the loopback of this computer. An owner can open a shell anyway,
 		// so no other role may get them without another look at that.
 		"port-on", "port-off", "port-open", "port-window", "port-close",
+		// See the screen of this computer, and point at it for the others. A role that can only watch gets
+		// these four once the owner can let it in, which there is nothing for yet. There is none for agents.
+		"screen-open", "screen-close", "screen-ack", "screen-pointer",
+		// Use the mouse and the keyboard of this computer, with everything that the owner can do there. A role
+		// that can only watch must not get them.
+		"screen-control", "screen-input",
 		// These also need the owner to allow agents on the device, see Agents.
 		"agent-list", "agent-start", "agent-draft", "agent-submit", "agent-wait", "agent-read", "agent-stop",
 	},
@@ -164,6 +171,18 @@ type Store struct {
 	mu      sync.Mutex
 	key     ed25519.PrivateKey
 	devices []Device
+	screen  screenChoice
+	// screenSaved is false if the file does not have what screen says. screenHolds counts HoldScreen.
+	screenSaved bool
+	screenHolds int
+	// screenSaving is held while the file is written. It is taken before mu.
+	screenSaving sync.Mutex
+}
+
+// screenChoice is what the owner has decided about sharing the screen.
+type screenChoice struct {
+	// Stopped means that nobody can open it, until the owner allows it again.
+	Stopped bool `json:"stopped"`
 }
 
 // Open reads the folder, and creates it with a new key the first time.
@@ -175,7 +194,13 @@ func Open(folder string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{folder: folder, key: key, Log: openLog(filepath.Join(folder, logFile))}
+	s := &Store{folder: folder, key: key, screenSaved: true, Log: openLog(filepath.Join(folder, logFile))}
+	if body, err := os.ReadFile(filepath.Join(folder, screenFile)); !errors.Is(err, os.ErrNotExist) {
+		s.screenSaved = err == nil && json.Unmarshal(body, &s.screen) == nil
+		if !s.screenSaved {
+			s.screen.Stopped = true // the owner may have stopped it
+		}
+	}
 	body, err := os.ReadFile(filepath.Join(folder, devicesFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -190,6 +215,54 @@ func Open(folder string) (*Store, error) {
 		return len(d.Key) != ed25519.PublicKeySize || d.ID != DeviceID(d.Key)
 	})
 	return s, nil
+}
+
+// ScreenStopped reports whether the owner has stopped sharing the screen, and not allowed it again.
+func (s *Store) ScreenStopped() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.screen.Stopped
+}
+
+// HoldScreen stops sharing the screen at once. SetScreenStopped has to save it.
+func (s *Store) HoldScreen() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.screenHolds++
+	if !s.screen.Stopped {
+		s.screen.Stopped, s.screenSaved = true, false
+	}
+}
+
+// SetScreenStopped saves what the owner has decided. Stopping holds even if it cannot be saved.
+func (s *Store) SetScreenStopped(stopped bool) error {
+	if stopped {
+		s.HoldScreen()
+	}
+	s.screenSaving.Lock()
+	defer s.screenSaving.Unlock()
+	s.mu.Lock()
+	holds, done := s.screenHolds, s.screenSaved && s.screen.Stopped == stopped
+	s.mu.Unlock()
+	if done {
+		return nil
+	}
+	next := screenChoice{Stopped: stopped}
+	body, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if err := WriteFile(filepath.Join(s.folder, screenFile), body); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !stopped && s.screenHolds != holds {
+		s.screenSaved = false // the owner has stopped it meanwhile, which is saved next
+		return nil
+	}
+	s.screen, s.screenSaved = next, true
+	return nil
 }
 
 // Key returns the key that this computer proves itself with as a host.

@@ -13,6 +13,7 @@
 	import { settings } from '#lib/settings.svelte.ts';
 	import AgentAccess from './agent-access.svelte';
 	import Confirm, { type Question } from './confirm.svelte';
+	import ScreenSharing from './screen-sharing.svelte';
 
 	const GUIDE = 'https://github.com/kimak-lab/FoxTerm/blob/main/docs/remote-access.md';
 
@@ -224,6 +225,8 @@
 			{/if}
 		</div>
 	</Field.Set>
+
+	{#if access?.on}<ScreenSharing stopped={access.screenStopped} />{/if}
 
 	<Field.Set>
 		<Field.Legend>Security</Field.Legend>

@@ -20,6 +20,7 @@ import (
 	"foxterm/internal/remote/access"
 	"foxterm/internal/remote/api"
 	"foxterm/internal/remote/wire"
+	"foxterm/internal/screen"
 	"foxterm/internal/session"
 	"foxterm/internal/shared"
 )
@@ -63,20 +64,23 @@ type Config struct {
 	// comments is like drafts, for the comments. OnComments is called when a device has changed them.
 	comments   *comments
 	OnComments func()
+	// Screen shares the screen of this computer. It is nil on a system where that is not possible.
+	Screen screen.System
 }
 
 type Server struct {
 	cfg      Config
 	drafts   *drafts
 	comments *comments
+	screens  *screens // nil if there is no Config.Screen
 
 	mu        sync.Mutex
 	conns     []*conn
 	enrolment *enrolment
 	closed    bool
-	// ports has the connection for ports of each device, and budgets how often it may turn one on.
+	// ports has the connection for ports of each device, and budgets how often it may do what is logged.
 	ports   map[string]*conn
-	budgets map[string]portBudget
+	budgets map[string]budget
 	// turnedOff has the ports that the user of this computer has turned off, see TurnOffPort.
 	turnedOff map[turnedOff]bool
 	// files has what the reading of files takes, for each device, see files.go.
@@ -120,7 +124,9 @@ func New(cfg Config) *Server {
 	if cfg.comments == nil {
 		cfg.comments = newComments(cfg.Manager, shared.OpenComments(""), func(e access.Event) { cfg.Access.Log.Add(e) })
 	}
-	return &Server{cfg: cfg, drafts: cfg.drafts, comments: cfg.comments, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]portBudget{}, turnedOff: map[turnedOff]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}}
+	s := &Server{cfg: cfg, drafts: cfg.drafts, comments: cfg.comments, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]budget{}, turnedOff: map[turnedOff]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}}
+	s.screens = newScreens(s, cfg.Screen)
+	return s
 }
 
 // Listen opens the socket for Serve. The caller has the single-instance lock, so a socket that exists
@@ -182,7 +188,11 @@ func (s *Server) handle(raw net.Conn) {
 	if err != nil {
 		return
 	}
-	_, client, err := wire.Welcome(tls, api.Hello(s.cfg.App))
+	hello := api.Hello(s.cfg.App)
+	if s.screens != nil {
+		hello.Features = append(hello.Features, api.FeatureScreen)
+	}
+	_, client, err := wire.Welcome(tls, hello)
 	if err != nil {
 		var version *wire.VersionError
 		if errors.As(err, &version) {
@@ -195,9 +205,11 @@ func (s *Server) handle(raw net.Conn) {
 
 	c := newConn(s, raw, tls, caller.From)
 	c.portsOnly = slices.Contains(client.Features, api.FeaturePortsOnly)
-	c.presenceKnown = !c.portsOnly && slices.Contains(client.Features, api.FeaturePresence)
+	c.screenOnly = !c.portsOnly && slices.Contains(client.Features, api.FeatureScreenOnly)
+	special := c.portsOnly || c.screenOnly
+	c.presenceKnown = !special && slices.Contains(client.Features, api.FeaturePresence)
 	c.followKnown = c.presenceKnown && slices.Contains(client.Features, api.FeatureFollow)
-	c.controlKnown = !c.portsOnly && slices.Contains(client.Features, api.FeatureControl)
+	c.controlKnown = !special && slices.Contains(client.Features, api.FeatureControl)
 	if !s.add(c) {
 		return
 	}
@@ -343,6 +355,7 @@ func (s *Server) Close() {
 	s.closed = true
 	s.mu.Unlock()
 	s.CloseEnrolment()
+	s.screens.close()
 	s.drop(func(*conn) bool { return true })
 	// Nothing can be asked again: the connections have ended, and agentMay checks that with this lock.
 	s.agents.Lock()
@@ -366,10 +379,13 @@ type Connection struct {
 
 // State is what the app window shows.
 type State struct {
-	// Connections does not have the connections for ports of a device that is connected already.
+	// Connections does not have the connections for ports or the screen of a device that is connected
+	// already.
 	Connections []Connection `json:"connections"`
 	// Ports are the ports of this computer that are on, see TurnOffPort.
 	Ports []ActivePort `json:"ports"`
+	// Screen is what is shared of the screen now, or nil.
+	Screen *ScreenSharing `json:"screen"`
 	// Enrolment is set while the owner is adding a device.
 	Enrolment *Enrolment `json:"enrolment"`
 }
@@ -380,20 +396,21 @@ func (s *Server) State() State {
 	// Not under s.mu, because asking a connection about its ports takes its lock.
 	conns := slices.Clone(s.conns)
 	s.mu.Unlock()
+	out.Screen = s.screens.sharing()
 	conns = slices.DeleteFunc(conns, func(c *conn) bool {
 		_, ok := s.cfg.Access.Device(c.device)
 		return !ok
 	})
-	forPorts := map[*conn]bool{}
+	special := map[*conn]bool{}
 	connected := map[string]bool{} // devices with a connection for something else
 	for _, c := range conns {
-		if forPorts[c] = c.forPorts(); !forPorts[c] {
+		if special[c] = c.screenOnly || c.forPorts(); !special[c] {
 			connected[c.device] = true
 		}
 		out.Ports = c.appendPorts(out.Ports)
 	}
 	for _, c := range conns {
-		if forPorts[c] {
+		if special[c] {
 			if connected[c.device] {
 				continue
 			}

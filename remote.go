@@ -10,6 +10,7 @@ import (
 	"foxterm/internal/remote/api"
 	"foxterm/internal/remote/client"
 	"foxterm/internal/remote/host"
+	"foxterm/internal/screen"
 	"foxterm/internal/session"
 	"foxterm/internal/settings"
 )
@@ -57,13 +58,49 @@ func (s *RemoteAccessService) ReplaceKey() error { return s.host.ReplaceKey() }
 // Log returns what happened lately, the newest first.
 func (s *RemoteAccessService) Log() ([]access.Event, error) { return s.host.Log(recentEvents) }
 
+// The methods for the screen are only for the UI too: an agent could otherwise show it to others.
+
+// ScreenStatus tells whether this computer can share its screen, and what is missing otherwise.
+func (s *RemoteAccessService) ScreenStatus(ctx context.Context) screen.Status {
+	return s.host.ScreenStatus(ctx)
+}
+
+// Screen returns what is shared now, or nil.
+func (s *RemoteAccessService) Screen() *host.ScreenSharing { return s.host.Screen() }
+
+// SetUpScreen asks the user in a dialog of the system for the screen that devices can open. It tells
+// whether they can use the mouse and keyboard there too.
+func (s *RemoteAccessService) SetUpScreen(ctx context.Context) (bool, error) {
+	return s.host.SetUpScreen(ctx)
+}
+
+// ShareScreen asks the user in a dialog of the system for a screen or a window, and shares it until
+// StopScreen.
+func (s *RemoteAccessService) ShareScreen(ctx context.Context, kind screen.Kind) error {
+	return s.host.ShareScreen(ctx, kind)
+}
+
+// StopScreen ends sharing for everyone. Nobody can open the screen again until AllowScreen.
+func (s *RemoteAccessService) StopScreen() error { return s.host.StopScreen() }
+
+func (s *RemoteAccessService) AllowScreen() error { return s.host.AllowScreen() }
+
+// TakeBackScreen takes control of the screen from the device that has it.
+func (s *RemoteAccessService) TakeBackScreen() { s.host.TakeBackScreen() }
+
 func remoteDefaults(s settings.Settings) api.Defaults {
 	return api.Defaults{Kind: s.Kind, Claude: api.Preset(s.Claude), Codex: api.Preset(s.Codex)}
 }
 
 // RemoteComputersService is the API for the computers that this one connects to. SessionService has
 // their projects and terminals.
-type RemoteComputersService struct{ computers *client.Computers }
+type RemoteComputersService struct {
+	computers *client.Computers
+	screens   *screenWindows
+}
+
+// OpenScreen opens the window that shows the screen of another computer.
+func (s *RemoteComputersService) OpenScreen(id string) error { return s.screens.open(id) }
 
 func (s *RemoteComputersService) List() []client.State { return s.computers.List() }
 

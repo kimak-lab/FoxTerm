@@ -84,6 +84,15 @@ var ops = map[string]op{
 	api.DraftSend: {ordered: true, run: (*conn).draftSend},
 	api.DraftAsk:  {ordered: true, run: (*conn).draftAsk},
 
+	// The screen, only on a connection for it. Opening it takes a while. Input is in order, and what arrives
+	// much too late is refused.
+	api.ScreenOpen:    {run: with((*conn).screenOpen)},
+	api.ScreenClose:   {ordered: true, late: true, run: with((*conn).screenClose)},
+	api.ScreenAck:     {ordered: true, late: true, run: with((*conn).screenAck)},
+	api.ScreenPointer: {ordered: true, late: true, run: with((*conn).screenPointer)},
+	api.ScreenControl: {ordered: true, run: with((*conn).screenControl)},
+	api.ScreenInput:   {ordered: true, run: with((*conn).screenInput)},
+
 	// The counts come as an event, so that older ones cannot arrive after newer ones. The others save a
 	// file, so they run side by side with what is typed.
 	api.CommentCounts:  {ordered: true, late: true, run: with((*conn).commentCounts)},

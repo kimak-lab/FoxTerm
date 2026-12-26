@@ -55,6 +55,13 @@ const (
 	// FeatureComments means that the app knows the operations for comments. A client must not send them to
 	// a host without it. A host sends the event CommentsChanged only to a client that has asked for it.
 	FeatureComments = "comments"
+	// FeatureScreen means that the app can share the screen of its computer, see ScreenOpen. Only a host has
+	// it, and only on a system where that is possible at all. A client must not send the operations to a host
+	// without it.
+	FeatureScreen = "screen"
+	// FeatureScreenOnly is like FeaturePortsOnly, for the screen: the host sends pictures only on such a
+	// connection, and refuses the operations for anything else on it.
+	FeatureScreenOnly = "screen-only"
 )
 
 // Hello is what this app starts a connection with.
@@ -66,6 +73,13 @@ func Hello(app string) wire.Hello {
 func PortsHello(app string) wire.Hello {
 	h := Hello(app)
 	h.Features = append(h.Features, FeaturePortsOnly)
+	return h
+}
+
+// ScreenHello is what a client starts its connection for the screen with.
+func ScreenHello(app string) wire.Hello {
+	h := Hello(app)
+	h.Features = append(h.Features, FeatureScreenOnly)
 	return h
 }
 
@@ -192,6 +206,29 @@ const (
 	CommentDelete = "comment-delete"
 )
 
+// Operations for the screen of the host, on a connection with FeatureScreenOnly. Several can watch it at the
+// same time, and one of them can have control. There is none for agents.
+const (
+	// ScreenOpen has no arguments. It starts to watch, and is answered with a ScreenState. The pictures
+	// follow as wire.Screen frames, and ScreenChanged and ScreenPointers as events, until ScreenClose,
+	// ScreenEnded, or the end of the connection.
+	ScreenOpen  = "screen-open"
+	ScreenClose = "screen-close"
+	// ScreenAck has AckArgs, and is not answered. It counts the bytes of wire.ScreenPart.Data that have
+	// arrived. The host ends the connection if there are more than it has sent.
+	ScreenAck = "screen-ack"
+	// ScreenPointer has ScreenPointerArgs, and is not answered. It shows the others where the user points.
+	ScreenPointer = "screen-pointer"
+	// ScreenControl has ScreenControlArgs, and takes control or gives it up. Whoever only watches must not
+	// get its right.
+	ScreenControl = "screen-control"
+	// ScreenInput has ScreenInputArgs. It is refused unless the client has control.
+	ScreenInput = "screen-input"
+)
+
+// MaxScreenInputs is how many inputs a ScreenInput has at most.
+const MaxScreenInputs = 64
+
 // OwnerID is the ID of the person who uses the host. Every approved device is one of theirs.
 const OwnerID = "owner"
 
@@ -286,6 +323,18 @@ const (
 	DraftChangedSince Code = "draft-changed"
 	// Leftover means that the input of the CLI may hold other text, see DraftSendArgs.Empty.
 	Leftover Code = "leftover"
+	// ScreenNotSetUp means that the user of the host has not chosen a screen yet, and ScreenStopped that they
+	// have stopped sharing, so that they have to allow it again.
+	ScreenNotSetUp Code = "screen-not-set-up"
+	ScreenStopped  Code = "screen-stopped"
+	// ScreenLocked means that the screen is locked and cannot be shown because of that.
+	ScreenLocked Code = "screen-locked"
+	// ScreenFull means that too many watch already.
+	ScreenFull Code = "screen-full"
+	// ScreenNoControl means that the client does not have control, or not anymore.
+	ScreenNoControl Code = "screen-no-control"
+	// ScreenGone means that sharing has ended by itself, such as because the window was closed.
+	ScreenGone Code = "screen-gone"
 )
 
 type Error struct {
@@ -314,6 +363,12 @@ const (
 	DraftChanged = "draft"
 	// CommentsChanged has CommentCountList, all of it that the receiver may see.
 	CommentsChanged = "comments"
+	// ScreenChanged has a ScreenState.
+	ScreenChanged = "screen-state"
+	// ScreenPointers has ScreenPointerList, all pointers of the others every time.
+	ScreenPointers = "screen-pointers"
+	// ScreenEnded has an Error that says why. No pictures follow until the client opens the screen again.
+	ScreenEnded = "screen-ended"
 )
 
 // Control is a terminal that someone has control of, as the receiver may know it.
@@ -499,6 +554,63 @@ type (
 		Terminal string `json:"terminal"`
 		Thread   string `json:"thread"`
 		Comment  string `json:"comment"`
+	}
+	// ScreenState is who watches the screen, and what they can do.
+	ScreenState struct {
+		// Kind is "screen" or "window". A window was chosen by the user of the host.
+		Kind string `json:"kind"`
+		// CanControl means that the desktop of the host takes input, and the receiver may send it.
+		CanControl bool `json:"canControl"`
+		// Holder is the ID of the ScreenViewer that has control, or empty.
+		Holder string `json:"holder,omitempty"`
+		// Locked means that the screen of the host is locked.
+		Locked  bool           `json:"locked,omitempty"`
+		Viewers []ScreenViewer `json:"viewers"`
+	}
+	// ScreenViewer is a device that watches.
+	ScreenViewer struct {
+		// ID is the same for a device every time.
+		ID     string `json:"id"`
+		Person Person `json:"person"`
+		Device string `json:"device"`
+		// You is set for the receiver.
+		You bool `json:"you,omitempty"`
+	}
+	// ScreenPointerArgs says where the user points, as parts of the width and height of what is shown, from
+	// 0 to 1. Away means nowhere.
+	ScreenPointerArgs struct {
+		X    float64 `json:"x"`
+		Y    float64 `json:"y"`
+		Away bool    `json:"away,omitempty"`
+	}
+	// ScreenPointerOf is where the user of a ScreenViewer points.
+	ScreenPointerOf struct {
+		ID string  `json:"id"`
+		X  float64 `json:"x"`
+		Y  float64 `json:"y"`
+	}
+	ScreenPointerList struct {
+		Pointers []ScreenPointerOf `json:"pointers"`
+	}
+	ScreenControlArgs struct {
+		// Take takes control, also from another device of the same person. Otherwise, it is given up.
+		Take bool `json:"take"`
+	}
+	ScreenInputArgs struct {
+		Inputs []ScreenInputOne `json:"inputs"`
+	}
+	// ScreenInputOne is one thing that was done with the mouse or the keyboard.
+	ScreenInputOne struct {
+		// Kind is "move", "button", "wheel", "key", or "release", which lets go of everything.
+		Kind string `json:"kind"`
+		// X and Y are where the mouse is, like in ScreenPointerArgs, or for "wheel" how many notches it was
+		// turned to the right and down.
+		X float64 `json:"x,omitempty"`
+		Y float64 `json:"y,omitempty"`
+		// Button is a MouseEvent.button, and Key a KeyboardEvent.code. The host decides what the key types.
+		Button int    `json:"button,omitempty"`
+		Key    string `json:"key,omitempty"`
+		Down   bool   `json:"down,omitempty"`
 	}
 	// Controls is the data of ControlChanged.
 	Controls struct {

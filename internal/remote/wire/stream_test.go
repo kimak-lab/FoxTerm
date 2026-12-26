@@ -219,8 +219,9 @@ func TestStreamFrames(t *testing.T) {
 			t.Fatal(id, data, err)
 		}
 	}
-	r = NewReader(bytes.NewReader([]byte("\x00\x00\x00\x01\x03x")), 10)
+	r = NewReader(bytes.NewReader([]byte("\x00\x00\x00\x01\x04x")), 10)
 	r.AllowStreams()
+	r.AllowScreens()
 	if _, _, err := r.Next(); err == nil {
 		t.Error("an unknown kind was accepted")
 	}
@@ -756,42 +757,57 @@ func TestSendFails(t *testing.T) {
 
 func TestConnectionWindow(t *testing.T) {
 	now := time.Now()
-	m := &Mux{window: minConnWindow}
+	w := NewWindow()
 	// Each round sends the whole window, and gets it back after rtt.
 	round := func(rtt time.Duration) {
 		now = now.Add(time.Second)
 		n := 0
-		for n < m.window {
-			m.markLocked(MaxStreamData, now)
+		for n < w.size {
+			w.Sent(MaxStreamData, now)
 			n += MaxStreamData
 		}
-		m.adaptLocked(n, now.Add(rtt))
+		if !w.Arrived(n, now.Add(rtt)) {
+			t.Fatal("what was sent did not arrive")
+		}
 	}
 	for range 100 {
 		round(5 * time.Millisecond)
 	}
-	if m.window != maxConnWindow || m.base != 5*time.Millisecond || len(m.marks) != 0 {
-		t.Error("without a queue:", m.window, m.base, len(m.marks))
+	if w.size != maxConnWindow || w.base != 5*time.Millisecond || len(w.marks) != 0 {
+		t.Error("without a queue:", w.size, w.base, len(w.marks))
 	}
 	for range 100 {
 		round(5*time.Millisecond + targetDelay)
 	}
-	if m.window != maxConnWindow {
-		t.Error("at the target:", m.window)
+	if w.size != maxConnWindow {
+		t.Error("at the target:", w.size)
 	}
 	for range 100 {
 		round(5*time.Millisecond + 3*targetDelay)
 	}
-	if m.window != minConnWindow {
-		t.Error("with a queue:", m.window)
+	if w.size != minConnWindow {
+		t.Error("with a queue:", w.size)
+	}
+
+	// Something is always allowed, but not more than the window after that.
+	if !w.HasRoom(maxConnWindow) {
+		t.Error("no room although nothing is on its way")
+	}
+	w.Sent(1, now)
+	if w.HasRoom(minConnWindow) || !w.HasRoom(minConnWindow-1) {
+		t.Error("the window is not kept to")
+	}
+	// The other side cannot make room that there is not.
+	if w.Arrived(2, now) || w.Arrived(0, now) || w.Arrived(-1, now) || !w.Arrived(1, now) {
+		t.Error("a wrong count was taken")
 	}
 
 	// Bytes that follow closely share a mark.
 	for i := range 100_000 {
-		m.markLocked(1, now.Add(time.Duration(i)*time.Microsecond))
+		w.Sent(1, now.Add(time.Duration(i)*time.Microsecond))
 	}
-	if len(m.marks) > 100 {
-		t.Error(len(m.marks), "marks")
+	if len(w.marks) > 100 {
+		t.Error(len(w.marks), "marks")
 	}
 }
 

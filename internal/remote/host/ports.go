@@ -54,8 +54,8 @@ type turnedOff struct {
 	port   api.PortArgs
 }
 
-// portBudget is how often a device may still turn a port on.
-type portBudget struct {
+// budget is how often a device may still do something that is logged each time, such as turn a port on.
+type budget struct {
 	left float64
 	at   time.Time
 }
@@ -119,7 +119,7 @@ func (c *conn) portOn(args api.PortOnArgs) (any, error) {
 		err = errPortTurnedOff
 	case full:
 		err = errors.New("Too many ports are on at the same time.")
-	case !c.server.spendPortBudget(c.device):
+	case !c.server.spendBudget(api.PortOn, c.device):
 		err = errPortsOften
 	}
 	if err != nil {
@@ -180,14 +180,15 @@ func (s *Server) setTurnedOff(device string, port api.PortArgs, off bool) {
 	}
 }
 
-// spendPortBudget reports whether a device may turn a port on now.
-func (s *Server) spendPortBudget(device string) bool {
+// spendBudget reports whether a device may do an operation now. Each has its own budget.
+func (s *Server) spendBudget(op, device string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	b, ok := s.budgets[device]
+	key := op + " " + device
+	b, ok := s.budgets[key]
 	if !ok {
-		b = portBudget{left: maxPorts}
+		b = budget{left: maxPorts}
 	} else {
 		b.left = min(maxPorts, b.left+float64(now.Sub(b.at))/float64(portOnEvery))
 	}
@@ -196,7 +197,7 @@ func (s *Server) spendPortBudget(device string) bool {
 	if may {
 		b.left--
 	}
-	s.budgets[device] = b
+	s.budgets[key] = b
 	return may
 }
 

@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { addInput, controlText, drawnSize, failures, leavesScreen, notches, partOf, pressAll, readScreenMessage, SHORTCUTS } from '../src/lib/screen.ts';
+
+const text = (value) => new Uint8Array([0, ...new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value))]);
+
+test('reads the messages of the app', () => {
+	// In the middle of a larger buffer, as a view of it.
+	const whole = new Uint8Array([9, 9, 1, 1, 0x07, 0x80, 0x04, 0x38, 5, 6, 7]);
+	const picture = readScreenMessage(whole.subarray(2));
+	assert.deepEqual({ ...picture, data: [...picture.data] }, { type: 'picture', key: true, width: 1920, height: 1080, data: [5, 6, 7] });
+	assert.equal(readScreenMessage(new Uint8Array([1, 0, 0, 1, 0, 1, 4])).key, false);
+	assert.deepEqual(readScreenMessage(text({ type: 'delay', delay: 3 })), { type: 'delay', delay: 3 });
+	for (const bad of [new Uint8Array(), new Uint8Array([1, 1, 0, 0, 0, 0]), new Uint8Array([2, 1]), text('{'), text('null'), text({ type: 'x' })]) {
+		assert.equal(readScreenMessage(bad), undefined);
+	}
+});
+
+test('only joins moves and turns of the wheel that follow each other', () => {
+	const list = [];
+	for (const input of [
+		{ kind: 'move', x: 0.1, y: 0 },
+		{ kind: 'move', x: 0.2, y: 0 },
+		{ kind: 'button', button: 0, down: true },
+		{ kind: 'move', x: 0.3, y: 0 },
+		{ kind: 'wheel', x: 0, y: 1 },
+		{ kind: 'wheel', x: 1, y: 2 },
+		{ kind: 'key', key: 'KeyA', down: true },
+		{ kind: 'key', key: 'KeyA', down: true }
+	])
+		addInput(list, input);
+	assert.deepEqual(list, [
+		{ kind: 'move', x: 0.2, y: 0 },
+		{ kind: 'button', button: 0, down: true },
+		{ kind: 'move', x: 0.3, y: 0 },
+		{ kind: 'wheel', x: 1, y: 3 },
+		{ kind: 'key', key: 'KeyA', down: true },
+		{ kind: 'key', key: 'KeyA', down: true }
+	]);
+});
+
+test('finds the place on the screen', () => {
+	const box = { left: 100, top: 50, width: 400, height: 200 };
+	assert.deepEqual(partOf({ clientX: 300, clientY: 100 }, box), { x: 0.5, y: 0.25 });
+	assert.deepEqual(partOf({ clientX: 0, clientY: 900 }, box), { x: 0, y: 1 });
+	assert.deepEqual(partOf({ clientX: 1, clientY: 1 }, { left: 0, top: 0, width: 0, height: 0 }), { x: 0, y: 0 });
+	assert.equal(notches(-200), -2);
+});
+
+test('fits the screen into the window, or keeps its size', () => {
+	const picture = { width: 1920, height: 1080 };
+	assert.deepEqual(drawnSize(picture, { width: 960, height: 900 }, true, 2), { width: 960, height: 540 });
+	assert.deepEqual(drawnSize(picture, { width: 3840, height: 1080 }, true, 1), { width: 1920, height: 1080 });
+	assert.deepEqual(drawnSize(picture, { width: 100, height: 100 }, false, 2), { width: 960, height: 540 });
+	assert.deepEqual(drawnSize({ width: 0, height: 0 }, { width: 100, height: 100 }, true, 1), { width: 0, height: 0 });
+});
+
+test('lets go of the keys of a shortcut in the other order', () => {
+	assert.deepEqual(
+		pressAll(['AltLeft', 'Tab']).map((i) => `${i.key} ${i.down}`),
+		['AltLeft true', 'Tab true', 'Tab false', 'AltLeft false']
+	);
+	assert.ok(SHORTCUTS.some((s) => s.label === 'Super') && SHORTCUTS.some((s) => s.label === 'Alt+Tab'));
+	assert.ok(leavesScreen({ ctrlKey: true, altKey: true, shiftKey: true, code: 'KeyX' }));
+	assert.ok(!leavesScreen({ ctrlKey: true, altKey: false, shiftKey: true, code: 'KeyX' }));
+});
+
+test('says who has control', () => {
+	const viewers = [
+		{ id: 'a', person: { id: 'owner', name: '' }, device: 'Laptop', you: true },
+		{ id: 'b', person: { id: 'owner', name: '' }, device: 'Mini', you: false }
+	];
+	const info = { kind: 'screen', canControl: true, viewers };
+	assert.equal(controlText(info), 'Nobody has control');
+	assert.equal(controlText({ ...info, canControl: false }), 'View only');
+	assert.equal(controlText({ ...info, holder: 'a' }), 'You have control');
+	assert.equal(controlText({ ...info, holder: 'b' }), 'Mini has control');
+	assert.equal(controlText({ ...info, holder: 'gone' }), 'Nobody has control');
+});
+
+test('gives up on a decoder that keeps failing', () => {
+	const tooMany = failures(3, 1000);
+	assert.deepEqual([tooMany(0), tooMany(500), tooMany(1400), tooMany(1450)], [false, false, false, true]);
+});

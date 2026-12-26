@@ -137,7 +137,7 @@ func (s *Server) everyone() ([]someone, map[string]following) {
 	at := map[string]int{}
 	for _, c := range conns {
 		d, approved := s.cfg.Access.Device(c.device)
-		if !approved || c.portsOnly || s.cfg.Access.Can(c.device, "projects") != nil || c.quiet.isSilent() {
+		if !approved || c.portsOnly || c.screenOnly || s.cfg.Access.Can(c.device, "projects") != nil || c.quiet.isSilent() {
 			continue
 		}
 		p := someone{Someone: api.Someone{ID: d.ID, Person: apiPerson(s.identify(c.device)), Device: access.CleanName(d.Name)}}

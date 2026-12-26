@@ -47,6 +47,8 @@ type conn struct {
 	since   time.Time
 	// portsOnly is what the client has said in its hello, see api.FeaturePortsOnly.
 	portsOnly bool
+	// screenOnly is the same for api.FeatureScreenOnly.
+	screenOnly bool
 	// presenceKnown means that the client has api.FeaturePresence, on a connection for terminals.
 	presenceKnown bool
 	// followKnown means that it also has api.FeatureFollow.
@@ -97,6 +99,9 @@ type conn struct {
 	// portsChanged is like changed, for the ports.
 	portsChanged chan struct{}
 	portFailed   bool // a failure to turn a port on is in the log already
+
+	// screenWindow is for the pictures of the screen, see screen.go. It belongs to screens.mu.
+	screenWindow wire.Window
 }
 
 type watch struct {
@@ -112,11 +117,14 @@ func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
 		first: make(chan func(*wire.Writer) error, maxRunning), later: make(chan func(*wire.Writer) error),
 		watches: map[uint32]*watch{}, refused: map[api.Code]bool{}, read: map[string]bool{}, browsed: map[string]bool{},
 		ports: map[api.PortArgs]onPort{}, streams: map[uint32]portStream{}, dialing: make(chan struct{}, maxDialing), portsChanged: make(chan struct{}, 1),
-		people: make(chan struct{}, 1), controls: make(chan struct{}, 1), link: rand.Text(),
+		people: make(chan struct{}, 1), controls: make(chan struct{}, 1), link: rand.Text(), screenWindow: wire.NewWindow(),
 	}
 	c.drafts = newDraftReader(c.device)
 	c.comments.wake = make(chan struct{}, 1)
-	c.quiet = quiet{r: tls, changed: s.presenceChanged}
+	c.quiet = quiet{r: tls, changed: func() {
+		s.presenceChanged()
+		s.screens.silent(c)
+	}}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	c.done = c.ctx.Done()
 	c.acked = sync.NewCond(&c.mu)
@@ -150,6 +158,9 @@ func (c *conn) okResult() string {
 	if c.portsOnly {
 		return "ok: for ports"
 	}
+	if c.screenOnly {
+		return "ok: for the screen"
+	}
 	return "ok"
 }
 
@@ -162,11 +173,22 @@ func forPortsToo(op string) bool {
 	return false
 }
 
+// forScreen reports whether an operation is about the screen. Such ones are only taken on a connection
+// that is only for them.
+func forScreen(op string) bool {
+	switch op {
+	case api.ScreenOpen, api.ScreenClose, api.ScreenAck, api.ScreenPointer, api.ScreenControl, api.ScreenInput:
+		return true
+	}
+	return false
+}
+
 // run handles requests until the connection ends.
 func (c *conn) run() {
 	defer func() {
 		c.close()
 		c.endPorts()
+		c.server.screens.leave(c)
 	}()
 	go c.write()
 	go c.sendProjects()
@@ -176,7 +198,7 @@ func (c *conn) run() {
 	go c.sendDrafts()
 	go c.sendComments()
 	var from io.Reader = c.tls
-	if c.presenceKnown {
+	if c.presenceKnown || c.screenOnly {
 		from = &c.quiet // only such a client sends a sign of life often enough
 	}
 	r := wire.NewReader(from, wire.MaxToHost)
@@ -261,7 +283,7 @@ func (c *conn) answerIn(queue chan func(*wire.Writer) error, id uint64, result a
 // handle runs a request. Requests that depend on the order run right away, and the others side by side.
 func (c *conn) handle(req api.Request) {
 	// So that the log does not have "for ports" for a connection that does something else.
-	if c.portsOnly && !forPortsToo(req.Op) {
+	if c.portsOnly && !forPortsToo(req.Op) || c.screenOnly && req.Op != api.Ping && !forScreen(req.Op) {
 		c.refuse(req, access.ErrNoRight)
 		return
 	}
@@ -285,6 +307,10 @@ func (c *conn) handle(req api.Request) {
 		c.refuse(req, err)
 		return
 	}
+	if forScreen(req.Op) && !c.screenOnly {
+		c.refuse(req, access.ErrNoRight)
+		return
+	}
 	if req.Op == api.Ack {
 		var args api.AckArgs
 		if wire.Decode(req.Args, &args) == nil {
@@ -298,6 +324,9 @@ func (c *conn) handle(req api.Request) {
 		return
 	}
 	if age := time.Since(time.UnixMilli(req.At)); !o.late && (age > staleAfter || age < -staleAfter) {
+		if req.Op == api.ScreenInput || req.Op == api.ScreenControl {
+			c.server.screens.tooLate(c)
+		}
 		c.answer(req.ID, nil, &api.Error{Code: api.Stale, Message: "This arrived too late on the other computer, so it was not done."})
 		return
 	}

@@ -24,6 +24,7 @@ import (
 	"foxterm/internal/remote/api"
 	"foxterm/internal/remote/client"
 	"foxterm/internal/remote/host"
+	"foxterm/internal/screen"
 	"foxterm/internal/session"
 	"foxterm/internal/settings"
 	"foxterm/internal/webguard"
@@ -116,6 +117,11 @@ func runApp() error {
 	language := newLanguageService(filepath.Dir(store), env, manager.Projects,
 		func(c LanguageChange) { app.Event.Emit("language-changed", c) })
 	remoteFolder := remoteFolder(store)
+	// Nothing of it runs before the user sets it up, or a device asks for the screen.
+	var shared screen.System
+	if runtime.GOOS == "linux" {
+		shared = screen.New(remoteFolder)
+	}
 	remote = host.NewSwitch(host.SwitchConfig{
 		Folder: remoteFolder, Socket: remoteSocket, Manager: manager, App: version,
 		Defaults:   func() api.Defaults { return remoteDefaults(prefs.get()) },
@@ -126,6 +132,7 @@ func runApp() error {
 		OnNews:     func(n api.News) { app.Event.Emit("control-news", n) },
 		Comments:   filepath.Join(filepath.Dir(store), "comments.json"),
 		OnComments: func() { wake(commentsChanged) },
+		Screen:     shared,
 	})
 
 	output := func(o session.Output) { app.Event.Emit("output", o) }
@@ -143,6 +150,7 @@ func runApp() error {
 	visible := &notify.Visible{}
 	people := &presence{host: remote, computers: computers}
 	notices := newNotifier(wailsDesktop{notifications.New()}, func() settings.Notifications { return prefs.get().Notifications })
+	screens := &screenWindows{computers: computers, dark: func() bool { return prefs.Get().Dark }}
 	updates := &UpdateService{enabled: func() bool { return prefs.get().CheckUpdates }}
 	app = application.New(application.Options{
 		Name:        title,
@@ -154,7 +162,7 @@ func runApp() error {
 			application.NewService(prefs),
 			application.NewService(updates),
 			application.NewService(&RemoteAccessService{host: remote}),
-			application.NewService(&RemoteComputersService{computers: computers}),
+			application.NewService(&RemoteComputersService{computers: computers, screens: screens}),
 			application.NewService(&NotificationService{notifier: notices}),
 			application.NewService(browsers),
 			application.NewService(language),
@@ -173,6 +181,9 @@ func runApp() error {
 		Windows: application.WindowsOptions{WebviewUserDataPath: filepath.Join(filepath.Dir(store), "webview")},
 	})
 	setMenu(app)
+	screens.app = app
+	guardWindows(app)
+	app.HandleStream(screenStream, screens.serve)
 	app.HandleStream(panelStream, func(c *application.StreamConn) { browsers.servePanel(c) })
 	if version != devVersion {
 		if err := updates.setup(app); err != nil {
@@ -201,8 +212,6 @@ func runApp() error {
 		wake(chosen)
 	}
 	prefs.follow()
-	disableKeyMenu(window)
-	webguard.KeepOnOwnPages(window)
 	show := func() { window.Show().Focus() }
 
 	// The window is asked, because its events do not tell enough: on Windows, it also loses the focus
@@ -236,11 +245,19 @@ func runApp() error {
 			e.Cancel()
 			// Not every system reports that a hidden window lost the focus.
 			look()
+			return
 		}
+		// The app quits with its last window.
+		screens.keep(nil)
 	})
 
 	menu := app.NewMenu()
 	menu.Add("Open window").OnClick(func(*application.Context) { show() })
+	stopScreen := menu.Add("Stop sharing the screen").SetHidden(true).OnClick(func(*application.Context) {
+		if err := remote.StopScreen(); err != nil {
+			log.Printf("cannot keep that the screen was stopped: %v", err)
+		}
+	})
 	menu.AddSeparator()
 	menu.Add("Stop all terminals and quit").OnClick(func(*application.Context) { app.Quit() })
 	app.SystemTray.New().SetIcon(icon).SetMenu(menu).OnClick(show)
@@ -266,7 +283,9 @@ func runApp() error {
 					go browsers.enforce()
 					go language.enforce()
 				case <-computersChanged:
-					app.Event.Emit("remote-computers", computers.List())
+					list := computers.List()
+					app.Event.Emit("remote-computers", list)
+					screens.keep(list)
 				case <-looked:
 				case <-chosen:
 				case <-due.C:
@@ -328,8 +347,17 @@ func runApp() error {
 			}
 		}()
 		go func() {
+			shown := ""
 			for range remoteChanged {
 				app.Event.Emit("remote-access")
+				if text := screenMenu(remote.Screen()); text != shown {
+					shown = text
+					stopScreen.SetHidden(text == "")
+					if text != "" {
+						stopScreen.SetLabel(text)
+					}
+					menu.Update()
+				}
 			}
 		}()
 		// On its own, so that nothing delays how fast the window shows that an agent uses a browser.

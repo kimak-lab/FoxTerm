@@ -24,6 +24,7 @@ const (
 	applicationPackage = "github.com/wailsapp/wails/v3/pkg/application"
 	updaterPackage     = "github.com/wailsapp/wails/v3/pkg/updater"
 	attackPackage      = "foxterm/internal/browser/attack"
+	webguardPackage    = "foxterm/internal/webguard"
 
 	// The test program, which opens other pages in a window on purpose. It is no part of the app.
 	attackFolder = "internal/browser/attack"
@@ -143,8 +144,9 @@ func checkGoSources(files fs.FS) ([]string, error) {
 				case f.is(n.Type, applicationPackage, "WebviewWindowOptions"):
 					literals[n.Type] = true
 					fields := values(n)
-					if url, ok := fields["URL"].(*ast.BasicLit); !ok || url.Value != `"/"` {
-						report(n, `a window must have URL: "/"`)
+					// With "?screen", the page of the app shows the screen of another computer.
+					if url, ok := fields["URL"].(*ast.BasicLit); !ok || url.Value != `"/"` && url.Value != `"/?screen"` {
+						report(n, `a window must have URL: "/" or "/?screen"`)
 					}
 					if _, ok := fields["HTML"]; ok {
 						report(n, "a window must not have HTML of its own")
@@ -198,10 +200,119 @@ func checkGoSources(files fs.FS) ([]string, error) {
 	if windows == 0 {
 		problems = append(problems, "found no window, so this test checks nothing")
 	}
-	if windows != guards {
+	if windows != guards && !guardsEveryWindow(parsed) {
 		problems = append(problems, "every window needs webguard.KeepOnOwnPages: "+strconv.Itoa(windows)+" windows, "+strconv.Itoa(guards)+" calls")
 	}
 	return problems, nil
+}
+
+// guardsEveryWindow reports whether a function gives webguard.KeepOnOwnPages to app.Window.OnCreate,
+// which Wails calls for every window before it runs, and is called before the first window is made. It
+// only knows this one shape, so that nothing can make the guard depend on something:
+//
+//	func guard(app *application.App) {
+//		app.Window.OnCreate(func(w application.Window) {
+//			if window, ok := w.(*application.WebviewWindow); ok {
+//				webguard.KeepOnOwnPages(window)
+//			}
+//		})
+//	}
+func guardsEveryWindow(parsed []parsedFile) bool {
+	guards := map[string]bool{}
+	functions := func(visit func(f parsedFile, fn *ast.FuncDecl)) {
+		for _, f := range parsed {
+			for _, d := range f.file.Decls {
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Body != nil {
+					visit(f, fn)
+				}
+			}
+		}
+	}
+	functions(func(f parsedFile, fn *ast.FuncDecl) {
+		if len(fn.Body.List) == 0 {
+			return
+		}
+		call := windowCall(fn.Body.List[0], "OnCreate")
+		if call == nil || len(call.Args) != 1 {
+			return
+		}
+		callback, ok := call.Args[0].(*ast.FuncLit)
+		if !ok || len(callback.Body.List) != 1 {
+			return
+		}
+		// Every window is a WebviewWindow, so this is no condition.
+		check, ok := callback.Body.List[0].(*ast.IfStmt)
+		if !ok {
+			return
+		}
+		assign, ok := check.Init.(*ast.AssignStmt)
+		if !ok || len(assign.Lhs) != 2 || len(assign.Rhs) != 1 {
+			return
+		}
+		assertion, ok := assign.Rhs[0].(*ast.TypeAssertExpr)
+		if !ok {
+			return
+		}
+		pointer, ok := assertion.Type.(*ast.StarExpr)
+		if !ok || !f.is(pointer.X, applicationPackage, "WebviewWindow") || !sameName(check.Cond, assign.Lhs[1]) {
+			return
+		}
+		for _, statement := range check.Body.List {
+			call := called(statement)
+			if call == nil {
+				return
+			}
+			if f.is(call.Fun, webguardPackage, "KeepOnOwnPages") && len(call.Args) == 1 && sameName(call.Args[0], assign.Lhs[0]) {
+				guards[f.file.Name.Name+"."+fn.Name.Name] = true
+			}
+		}
+	})
+	found := false
+	functions(func(f parsedFile, fn *ast.FuncDecl) {
+		guarded := false
+		for _, statement := range fn.Body.List {
+			if call := called(statement); call != nil {
+				if name, ok := call.Fun.(*ast.Ident); ok && guards[f.file.Name.Name+"."+name.Name] {
+					guarded = true
+				}
+			}
+			if assign, ok := statement.(*ast.AssignStmt); ok && len(assign.Rhs) == 1 && windowCall(&ast.ExprStmt{X: assign.Rhs[0]}, "NewWithOptions") != nil {
+				found = found || guarded
+			}
+		}
+	})
+	return found
+}
+
+// called returns the call that a statement consists of, or nil.
+func called(statement ast.Stmt) *ast.CallExpr {
+	if s, ok := statement.(*ast.ExprStmt); ok {
+		call, _ := s.X.(*ast.CallExpr)
+		return call
+	}
+	return nil
+}
+
+// windowCall returns the call of a method of app.Window that a statement consists of, or nil.
+func windowCall(statement ast.Stmt, method string) *ast.CallExpr {
+	call := called(statement)
+	if call == nil {
+		return nil
+	}
+	fun, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || fun.Sel.Name != method {
+		return nil
+	}
+	if manager, ok := fun.X.(*ast.SelectorExpr); !ok || manager.Sel.Name != "Window" {
+		return nil
+	}
+	return call
+}
+
+func sameName(a, b ast.Expr) bool {
+	x, ok := a.(*ast.Ident)
+	y, ok2 := b.(*ast.Ident)
+	return ok && ok2 && x.Name == y.Name
 }
 
 // listens reports whether a call opens a port.
@@ -302,6 +413,7 @@ func run(app *application.App) {
 	for name, extra := range map[string]string{
 		"another address":  wails + `func f(app *application.App) { app.Window.NewWithOptions(application.WebviewWindowOptions{URL: "https://example.com/"}) }` + guarded,
 		"another path":     wails + `func f(app *application.App) { app.Window.NewWithOptions(application.WebviewWindowOptions{URL: "/other"}) }` + guarded,
+		"another query":    wails + `func f(app *application.App) { app.Window.NewWithOptions(application.WebviewWindowOptions{URL: "/?other"}) }` + guarded,
 		"no address":       wails + `func f(app *application.App) { app.Window.NewWithOptions(application.WebviewWindowOptions{}) }` + guarded,
 		"address variable": wails + `func f(app *application.App, u string) { app.Window.NewWithOptions(application.WebviewWindowOptions{URL: u}) }` + guarded,
 		"own HTML":         wails + `func f(app *application.App) { app.Window.NewWithOptions(application.WebviewWindowOptions{URL: "/", HTML: "x"}) }` + guarded,
@@ -321,6 +433,45 @@ func run(app *application.App) {
 	} {
 		if problems, err := checkGoSources(goFiles(extra)); err != nil || len(problems) == 0 {
 			t.Errorf("%s was not noticed: %v", name, err)
+		}
+	}
+	// One guard for all windows, of which one opens later.
+	const everyWindow = `package main
+import "github.com/wailsapp/wails/v3/pkg/application"
+import "foxterm/internal/webguard"
+func run(app *application.App) {
+	guard(app)
+	w := app.Window.NewWithOptions(application.WebviewWindowOptions{URL: "/"})
+	w.Show()
+}
+func guard(app *application.App) {
+	app.Window.OnCreate(func(w application.Window) {
+		if window, ok := w.(*application.WebviewWindow); ok {
+			webguard.KeepOnOwnPages(window)
+		}
+	})
+}
+func later(app *application.App) { app.Window.NewWithOptions(application.WebviewWindowOptions{URL: "/?screen"}) }
+`
+	if problems, err := checkGoSources(fstest.MapFS{"app.go": {Data: []byte(everyWindow)}}); err != nil || len(problems) != 0 {
+		t.Errorf("a guard for every window: %v, %v", problems, err)
+	}
+	for name, change := range map[string][2]string{
+		"never called":       {"\tguard(app)\n", ""},
+		"called too late":    {"\tguard(app)\n\tw := app.Window.NewWithOptions(application.WebviewWindowOptions{URL: \"/\"})\n", "\tw := app.Window.NewWithOptions(application.WebviewWindowOptions{URL: \"/\"})\n\tguard(app)\n"},
+		"called on a branch": {"\tguard(app)\n", "\tif app != nil { guard(app) }\n"},
+		"only some windows":  {"; ok {", "; ok && window.Name() == \"\" {"},
+		"gives up before":    {"\t\tif window", "\t\tif w.Name() != \"\" { return }\n\t\tif window"},
+		"a branch inside":    {"\t\t\twebguard.KeepOnOwnPages(window)", "\t\t\tif window.Name() == \"\" { webguard.KeepOnOwnPages(window) }"},
+		"another window":     {"KeepOnOwnPages(window)", "KeepOnOwnPages(main)"},
+		"not when created":   {"OnCreate", "OnClose"},
+	} {
+		source := strings.Replace(everyWindow, change[0], change[1], 1)
+		if source == everyWindow {
+			t.Fatalf("%s changes nothing", name)
+		}
+		if problems, err := checkGoSources(fstest.MapFS{"app.go": {Data: []byte(source)}}); err != nil || len(problems) == 0 {
+			t.Errorf("a guard that is %q was not noticed: %v", name, err)
 		}
 	}
 	if problems, _ := checkGoSources(fstest.MapFS{}); len(problems) == 0 {

@@ -57,17 +57,18 @@ type SSH struct {
 }
 
 // ownConnection is the key of a context for a connection that must not share the TCP connection of
-// ssh with another one, such as a ControlMaster of the user. The connection for ports is one, because
-// typing would wait behind what goes through the ports.
+// ssh with another one, such as a ControlMaster of the user. Those for ports and for the screen are such
+// ones, because typing would wait behind what goes through them. The value is the wire.Hello that says
+// what the connection is for.
 type ownConnection struct{}
 
 // Open starts "foxterm connect" on a host. It returns the command that worked.
 func (s SSH) Open(ctx context.Context, address, command string) (net.Conn, string, error) {
 	conn, used, err := s.open(ctx, address, command)
 	var e *Error
-	if ctx.Value(ownConnection{}) == true && errors.As(err, &e) && e.Login {
+	if ctx.Value(ownConnection{}) != nil && errors.As(err, &e) && e.Login {
 		// The user may only be able to log in through a master connection that they have opened.
-		return s.open(context.WithValue(ctx, ownConnection{}, false), address, command)
+		return s.open(context.WithValue(ctx, ownConnection{}, nil), address, command)
 	}
 	return conn, used, err
 }
@@ -116,7 +117,7 @@ func (s SSH) run(ctx context.Context, address, command string) (net.Conn, error)
 		}
 	}
 	options := args(address, command)
-	if ctx.Value(ownConnection{}) == true {
+	if ctx.Value(ownConnection{}) != nil {
 		options = slices.Insert(options, 1, "-o", "ControlPath=none")
 	}
 	cmd := exec.Command(program, options...)

@@ -1,0 +1,146 @@
+/**
+ * The rules of the window with the screen of another computer that need no page: reading the messages of
+ * the app, and turning the mouse and the keys of the user into the messages for it. The messages are those
+ * of internal/remote/client/screen.go.
+ */
+import type { Person } from '../../bindings/foxterm/internal/remote/api';
+
+export interface ScreenViewer {
+	id: string;
+	person: Person;
+	device: string;
+	you: boolean;
+}
+
+/** What the other computer says about its screen, as api.ScreenState. */
+export interface ScreenInfo {
+	kind: string;
+	canControl: boolean;
+	/** The ID of the viewer that has control. */
+	holder?: string;
+	locked?: boolean;
+	viewers: ScreenViewer[];
+}
+
+export interface ScreenNews {
+	type: 'state';
+	name: string;
+	status: 'connecting' | 'on' | 'waiting' | 'stopped';
+	code?: string;
+	message?: string;
+	screen?: ScreenInfo;
+}
+
+export interface Pointer {
+	id: string;
+	x: number;
+	y: number;
+}
+
+export interface ScreenPicture {
+	type: 'picture';
+	key: boolean;
+	width: number;
+	height: number;
+	data: Uint8Array;
+}
+
+export type ScreenMessage =
+	| ScreenNews
+	| ScreenPicture
+	| { type: 'pointers'; pointers?: Pointer[] }
+	| { type: 'delay'; delay: number }
+	| { type: 'notice'; message: string };
+
+const PICTURE_HEAD = 6;
+
+/** Reads a binary message of the app. Returns nothing for what is not one. */
+export function readScreenMessage(data: Uint8Array): ScreenMessage | undefined {
+	if (data[0] === 1 && data.length > PICTURE_HEAD) {
+		const view = new DataView(data.buffer, data.byteOffset, PICTURE_HEAD);
+		return { type: 'picture', key: data[1] === 1, width: view.getUint16(2), height: view.getUint16(4), data: data.subarray(PICTURE_HEAD) };
+	}
+	if (data[0] !== 0) return;
+	try {
+		const message = JSON.parse(new TextDecoder().decode(data.subarray(1)));
+		if (['state', 'pointers', 'delay', 'notice'].includes(message?.type)) return message;
+	} catch {
+		// Not for this window.
+	}
+}
+
+/** Something that whoever has control does, as api.ScreenInputOne. */
+export interface ScreenInput {
+	kind: 'move' | 'button' | 'wheel' | 'key' | 'release';
+	x?: number;
+	y?: number;
+	button?: number;
+	key?: string;
+	down?: boolean;
+}
+
+/**
+ * Adds an input to those that wait to be sent. Only the last place of the mouse counts, and turns of the
+ * wheel add up, but nothing moves past a key or a button.
+ */
+export function addInput(list: ScreenInput[], input: ScreenInput) {
+	const last = list.at(-1);
+	if (last?.kind === 'move' && input.kind === 'move') list[list.length - 1] = input;
+	else if (last?.kind === 'wheel' && input.kind === 'wheel') {
+		list[list.length - 1] = { kind: 'wheel', x: (last.x ?? 0) + (input.x ?? 0), y: (last.y ?? 0) + (input.y ?? 0) };
+	} else list.push(input);
+}
+
+/** Where a point of the window is on the screen, from 0 to 1. box is where the screen is drawn. */
+export function partOf(at: { clientX: number; clientY: number }, box: { left: number; top: number; width: number; height: number }) {
+	const part = (n: number, size: number) => (size > 0 ? Math.min(Math.max(n / size, 0), 1) : 0);
+	return { x: part(at.clientX - box.left, box.width), y: part(at.clientY - box.top, box.height) };
+}
+
+/** How many pixels a notch of the wheel scrolls. */
+const NOTCH = 100;
+export const notches = (pixels: number) => pixels / NOTCH;
+
+/** The size of the screen in the window, in CSS pixels. Without fit, a pixel of it is one of the display. */
+export function drawnSize(picture: { width: number; height: number }, space: { width: number; height: number }, fit: boolean, ratio: number) {
+	if (!picture.width || !picture.height) return { width: 0, height: 0 };
+	const scale = fit ? Math.min(space.width / picture.width, space.height / picture.height) : 1 / (ratio || 1);
+	return { width: Math.floor(picture.width * scale), height: Math.floor(picture.height * scale) };
+}
+
+/** Moves the keyboard from the screen to the buttons of the window: every other key belongs to the screen. */
+export const leavesScreen = (e: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shiftKey' | 'code'>) =>
+	e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyX';
+export const LEAVE_KEYS = 'Ctrl+Alt+Shift+X';
+
+/** Shortcuts that the desktop of this computer usually takes before the window gets them. */
+export const SHORTCUTS: { label: string; keys: string[] }[] = [
+	{ label: 'Super', keys: ['MetaLeft'] },
+	{ label: 'Alt+Tab', keys: ['AltLeft', 'Tab'] },
+	{ label: 'Alt+F4', keys: ['AltLeft', 'F4'] },
+	{ label: 'Super+L', keys: ['MetaLeft', 'KeyL'] },
+	{ label: 'Ctrl+Alt+Delete', keys: ['ControlLeft', 'AltLeft', 'Delete'] },
+	{ label: 'Print Screen', keys: ['PrintScreen'] }
+];
+
+/** Presses keys one after the other, and lets them go in the other order. */
+export const pressAll = (keys: readonly string[]): ScreenInput[] => [
+	...keys.map((key) => ({ kind: 'key' as const, key, down: true })),
+	...keys.toReversed().map((key) => ({ kind: 'key' as const, key, down: false }))
+];
+
+/** Who has control, in words. */
+export function controlText(info: ScreenInfo) {
+	const holder = info.viewers.find((v) => v.id === info.holder);
+	if (!holder) return info.canControl ? 'Nobody has control' : 'View only';
+	return holder.you ? 'You have control' : `${holder.person.name || holder.device} has control`;
+}
+
+/** Remembers failures of the decoder, and tells when there are too many to go on. */
+export function failures(limit = 3, within = 10_000) {
+	let times: number[] = [];
+	return (now: number) => {
+		times = [...times.filter((t) => now - t < within), now];
+		return times.length >= limit;
+	};
+}

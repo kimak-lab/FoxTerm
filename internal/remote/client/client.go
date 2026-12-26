@@ -101,6 +101,7 @@ type State struct {
 type Client struct {
 	cfg    Config
 	prefix string
+	ctx    context.Context // ends with Close
 	cancel context.CancelFunc
 	ended  chan struct{}
 	retry  chan struct{}
@@ -132,6 +133,8 @@ type Client struct {
 	// comments is what the host says about the comments on its terminals, with its IDs, see comments.go. It
 	// is nil while offline, and for a host without them.
 	comments []api.CommentCount
+	// screen is the window that shows the screen of the host, or nil, see screen.go.
+	screen *screenViewer
 }
 
 // watch is a terminal that the app window shows. It stays the same when the connection is made again.
@@ -149,7 +152,7 @@ type watch struct {
 func Start(cfg Config) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
-		cfg: cfg, prefix: cfg.Host.ID + ":", cancel: cancel, ended: make(chan struct{}), retry: make(chan struct{}, 1),
+		cfg: cfg, prefix: cfg.Host.ID + ":", ctx: ctx, cancel: cancel, ended: make(chan struct{}), retry: make(chan struct{}, 1),
 		host: cfg.Host, status: Connecting, started: map[string]bool{},
 	}
 	c.forward = newForwarder(c)
@@ -220,6 +223,7 @@ func (c *Client) set(fn func()) {
 	fn()
 	c.mu.Unlock()
 	c.cfg.OnChange()
+	c.signalScreen() // its window says why there is no connection
 }
 
 // dial connects, and proves both computers to each other.
@@ -235,8 +239,8 @@ func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn,
 	}
 	_ = conn.SetDeadline(time.Now().Add(openTimeout))
 	mine := api.Hello(cfg.App)
-	if ctx.Value(ownConnection{}) == true {
-		mine = api.PortsHello(cfg.App) // only the connection for ports has one of its own
+	if own, ok := ctx.Value(ownConnection{}).(wire.Hello); ok {
+		mine = own
 	}
 	_, hello, err = wire.Greet(conn, mine)
 	if err != nil {
@@ -316,6 +320,7 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	c.mu.Unlock()
 	c.cfg.OnChange()
 	c.forward.signal()
+	c.signalScreen()
 	if slices.Contains(hello.Features, api.FeaturePresence) {
 		go c.present(l)
 	}

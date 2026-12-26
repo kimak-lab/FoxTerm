@@ -7,6 +7,7 @@
 	import ChevronIcon from '@lucide/svelte/icons/chevron-right';
 	import FolderIcon from '@lucide/svelte/icons/folder';
 	import PinIcon from '@lucide/svelte/icons/pin';
+	import ScreenIcon from '@lucide/svelte/icons/monitor';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
@@ -47,13 +48,14 @@
 		actions: ProjectActions;
 		onaddcomputer: () => void;
 		onconnect: (computer: Computer) => void;
+		onscreen: (computer: Computer) => void;
 		/** Opens a terminal in which the user can log in. */
 		onlogin: (computer: Computer) => void;
 		onremovecomputer: (computer: Computer) => void;
 		onupdate: () => void;
 	}
 
-	let { settingsOpen = $bindable(), onnewproject, actions, onaddcomputer, onconnect, onlogin, onremovecomputer, onupdate }: Props = $props();
+	let { settingsOpen = $bindable(), onnewproject, actions, onaddcomputer, onconnect, onscreen, onlogin, onremovecomputer, onupdate }: Props = $props();
 
 	const waiting = (p: Project) => p.terminals?.filter(needsYou).length ?? 0;
 
@@ -309,6 +311,9 @@
 					<span class={cn('ml-1 min-w-0 flex-1 truncate', online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')} role="status">
 						{connectionLabel[c.status]}
 					</span>
+					<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="Open screen of {c.name}" title="Open screen" onclick={() => onscreen(c)}>
+						<ScreenIcon />
+					</Button>
 					<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="New project on {c.name}" title="New project" onclick={() => onnewproject(c)}>
 						<PlusIcon />
 					</Button>

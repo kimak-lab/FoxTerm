@@ -24,6 +24,7 @@ import (
 	"foxterm/internal/remote/access"
 	"foxterm/internal/remote/api"
 	"foxterm/internal/remote/wire"
+	"foxterm/internal/screen"
 	"foxterm/internal/session"
 )
 
@@ -49,6 +50,11 @@ func newAppIn(t *testing.T, folder string) *app { return newAppWith(t, folder, "
 
 // newAppWith keeps the projects in the file store, unless it is empty.
 func newAppWith(t *testing.T, folder, store string) *app {
+	return newAppScreen(t, folder, store, nil)
+}
+
+// newAppScreen has a screen that can be shared, unless it is nil.
+func newAppScreen(t *testing.T, folder, store string, system screen.System) *app {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -75,7 +81,7 @@ func newAppWith(t *testing.T, folder, store string) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.server = New(Config{Manager: a.manager, Access: a.access, App: "host-1", Defaults: func() api.Defaults {
+	a.server = New(Config{Manager: a.manager, Access: a.access, App: "host-1", Screen: system, Defaults: func() api.Defaults {
 		return api.Defaults{Kind: session.Codex, Claude: api.Preset{Model: "opus"}}
 	}})
 	hooks, ok, err := control.Listen(filepath.Join(dir, "s"))
@@ -142,6 +148,8 @@ type device struct {
 	ended   chan struct{}
 	// mux is set once the connection is one for ports.
 	mux atomic.Pointer[wire.Mux]
+	// screen is set for a connection for the screen, see screen_test.go.
+	screen *screenDevice
 	// gate is locked by a test to stop the device from reading.
 	gate sync.Mutex
 	// began is when the device connected, and first when there was text in the output.
@@ -168,6 +176,9 @@ func (a *app) connectAs(key ed25519.PrivateKey, hello wire.Hello) *device {
 	}
 	d := &device{t: a.t, raw: raw, tls: tls, w: wire.NewWriter(tls, wire.MaxToHost), answers: map[uint64]chan api.Message{},
 		output: map[uint32]string{}, ended: make(chan struct{}), began: time.Now()}
+	if slices.Contains(hello.Features, api.FeatureScreenOnly) {
+		d.screen = &screenDevice{}
+	}
 	go d.read()
 	return d
 }
@@ -176,6 +187,9 @@ func (d *device) read() {
 	defer close(d.ended)
 	r := wire.NewReader(d.tls, wire.MaxToClient)
 	r.AllowStreams() // so that a test fails if a connection without ports gets such a frame
+	if d.screen != nil {
+		r.AllowScreens()
+	}
 	defer func() {
 		if mux := d.mux.Load(); mux != nil {
 			mux.Close()
@@ -187,6 +201,10 @@ func (d *device) read() {
 		kind, body, err := r.Next()
 		if err != nil {
 			return
+		}
+		if kind == wire.Screen {
+			d.screen.got(d, body)
+			continue
 		}
 		if kind == wire.Stream {
 			mux := d.mux.Load()
@@ -417,6 +435,9 @@ func (a *app) everything(project session.Project, terminal string) map[string]an
 		"agent-wait":   api.AgentWaitArgs{AgentArgs: agent, Until: session.ForDone, Seconds: 1},
 		"agent-read":   api.AgentReadArgs{AgentArgs: agent},
 		"agent-stop":   agent,
+		"screen-open":  struct{}{}, "screen-close": struct{}{}, "screen-ack": api.AckArgs{Bytes: 1},
+		"screen-pointer": api.ScreenPointerArgs{X: 0.5, Y: 0.5}, "screen-control": api.ScreenControlArgs{Take: true},
+		"screen-input": inputs(api.ScreenInputOne{Kind: "move"}),
 	}
 }
 
@@ -915,6 +936,9 @@ func TestLateRequests(t *testing.T) {
 	d.must("watch", api.WatchArgs{Watch: 1, Terminal: shell.ID}, nil)
 	all := a.everything(p, shell.ID)
 	for name, o := range ops {
+		if forScreen(name) {
+			continue // see TestLateScreenRequests
+		}
 		for _, at := range []time.Time{time.Now().Add(-6 * time.Second), time.Now().Add(6 * time.Second), time.UnixMilli(0)} {
 			err := d.callAt(at, name, all[name], nil)
 			if refused := err != nil && err.Code == api.Stale; refused == o.late {
