@@ -676,7 +676,10 @@ func TestPortsReplacedBackOff(t *testing.T) {
 	if err := twin.Start(); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the other one is online", func() bool { return twin.List()[0].Status == Online })
+	eventually(t, "the other one is online with the project", func() bool {
+		state := twin.List()[0]
+		return state.Status == Online && len(state.Projects) == 1
+	})
 	if err := twin.TurnOnPort(p.project, remote); err != nil {
 		t.Fatal(err)
 	}

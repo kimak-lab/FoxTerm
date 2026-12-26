@@ -1141,7 +1141,12 @@ func TestBrowserStartsAgain(t *testing.T) {
 	if !a.closed(5 * time.Second) {
 		t.Fatal("the agent is not told that the browser ended")
 	}
-	eventually(t, "free", func() bool { in, _ := f.p.InUse(f.profile.ID); return !in })
+	eventually(t, "free", func() bool {
+		in, _ := f.p.InUse(f.profile.ID)
+		f.bridge.mu.Lock()
+		defer f.bridge.mu.Unlock()
+		return !in && s.client == nil
+	})
 	for range 3 {
 		b := dial(t, s)
 		if failed := failure(b.call("Browser.getVersion", "", "")); failed != "" {
