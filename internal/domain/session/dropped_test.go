@@ -2,6 +2,7 @@ package session
 
 import (
 	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -67,6 +68,9 @@ func TestPathsToPaste(t *testing.T) {
 
 // The shells that are installed read each path as one word, unchanged.
 func TestShellsReadPaths(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("these are the rules for other systems, and Windows changes quotes in what a program gets")
+	}
 	paths := []string{
 		"/plain/a.png", "/a b", "/it's", `/a\b`, `/end\`, `/a\'b`, "/$HOME", "/`id`", "/$(id)", "/a;b", "/a&b|c>d<e", "/a*?[b]{c,d}", "/!!", "/#a",
 		"/a=b", "/~", `/"a"`, "/100%", "/日本 é", "//x", "/''",

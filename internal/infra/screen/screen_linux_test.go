@@ -449,14 +449,19 @@ func TestBrokenInputMessages(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// The others are there before the app answers, because it ignores the handshake once that is over.
+		ready := name == "string"
+		if !ready {
+			in.send(m)
+		}
 		e, err := newEI(os.NewFile(uintptr(fd), "eis"), "", 0, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name == "string" {
+		if ready {
 			eventually(t, "the input is ready", e.ready)
+			in.send(m)
 		}
-		in.send(m)
 		select {
 		case <-e.done:
 		case <-time.After(5 * time.Second):

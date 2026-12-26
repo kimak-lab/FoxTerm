@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -257,7 +258,12 @@ func TestLastCopyWins(t *testing.T) {
 	}
 }
 
-func uriList(paths ...string) []byte {
+// uriList is what a file manager copies. The paths are those of Linux, the only system with a shared clipboard.
+func uriList(t *testing.T, paths ...string) []byte {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("FoxTerm cannot copy files between two computers on Windows yet")
+	}
 	out := ""
 	for _, p := range paths {
 		out += (&url.URL{Scheme: "file", Path: p}).String() + "\r\n"
@@ -304,7 +310,7 @@ func TestCopyFiles(t *testing.T) {
 	if err := os.Symlink("/etc/passwd", filepath.Join(from, "folder", "link")); err != nil {
 		t.Fatal(err)
 	}
-	list := map[shared.ClipKind][]byte{shared.ClipFiles: uriList(filepath.Join(from, "a file.txt"), filepath.Join(from, "folder"))}
+	list := map[shared.ClipKind][]byte{shared.ClipFiles: uriList(t, filepath.Join(from, "a file.txt"), filepath.Join(from, "folder"))}
 	check := func(list []byte, not string) {
 		t.Helper()
 		paths := pathsOf(t, list)
@@ -371,7 +377,7 @@ func TestCopyFilesFails(t *testing.T) {
 	for i, b := range []*screentest.Clipboard{p.here, p.there} {
 		to := []*screentest.Clipboard{p.there, p.here}[i]
 		offers := to.Offers()
-		b.Copy(map[shared.ClipKind][]byte{shared.ClipFiles: uriList("/no/such/file.txt")})
+		b.Copy(map[shared.ClipKind][]byte{shared.ClipFiles: uriList(t, "/no/such/file.txt")})
 		eventually(t, "the offer", func() bool { return to.Offers() > offers })
 		if r := got(t, pasteIn(t, to, shared.ClipFiles)); r.err == nil {
 			t.Errorf("%q", r.data)
@@ -393,7 +399,7 @@ func TestLargeFilesAreAskedAbout(t *testing.T) {
 	if err := os.WriteFile(file, make([]byte, 5000), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	list := map[shared.ClipKind][]byte{shared.ClipFiles: uriList(file)}
+	list := map[shared.ClipKind][]byte{shared.ClipFiles: uriList(t, file)}
 	for _, toHost := range []bool{true, false} {
 		from, to := p.here, p.there
 		if !toHost {
@@ -453,7 +459,7 @@ func TestCopyFilesEnds(t *testing.T) {
 				if !toHost {
 					from, to = to, from
 				}
-				from.Copy(map[shared.ClipKind][]byte{shared.ClipFiles: uriList(file)})
+				from.Copy(map[shared.ClipKind][]byte{shared.ClipFiles: uriList(t, file)})
 				eventually(t, "the offer", to.Offered)
 				r := pasteIn(t, to, shared.ClipFiles)
 				eventually(t, "progress", func() bool { m := p.moving(); return len(m) == 1 && m[0].Done > 0 })
@@ -528,7 +534,7 @@ func inputDuringFiles(t *testing.T, size int64, through func(Open) Open) {
 			from, to = to, from
 		}
 		offers := to.Offers()
-		from.Copy(map[shared.ClipKind][]byte{shared.ClipFiles: uriList(file)})
+		from.Copy(map[shared.ClipKind][]byte{shared.ClipFiles: uriList(t, file)})
 		eventually(t, "the offer", func() bool { return to.Offers() > offers })
 		start, r := time.Now(), pasteIn(t, to, shared.ClipFiles)
 		var during []time.Duration
