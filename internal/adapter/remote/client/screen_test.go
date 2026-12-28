@@ -392,15 +392,15 @@ func TestScreenHasItsOwnConnection(t *testing.T) {
 	var mu sync.Mutex
 	own := 0
 	var block error
-	c, _ := a.client(func(ctx context.Context, address, command string) (net.Conn, string, error) {
+	c, _ := a.client(func(ctx context.Context, address string) (net.Conn, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if ctx.Value(ownConnection{}) != nil {
+		if ctx.Value(purpose{}) != nil {
 			if own++; block != nil {
-				return nil, "", block
+				return nil, block
 			}
 		}
-		return a.open(ctx, address, command)
+		return a.open(ctx, address)
 	})
 	block = errors.New("no")
 	p := showScreen(t, c, false)

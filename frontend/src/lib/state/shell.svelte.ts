@@ -153,20 +153,6 @@ class Shell {
 		});
 	}
 
-	/**
-	 * Opens a shell on this computer with the ssh command, because only a terminal can show the
-	 * questions of ssh. The user presses Enter.
-	 */
-	logIn = (address: string) =>
-		this.attempt(async () => {
-			const home = projects.local[0];
-			if (!home) throw new Error(`Log in once in a terminal: ssh ${address}`);
-			this.settingsOpen = this.addingComputer = false;
-			const t = await projects.start({ projectId: home.id, kind: Kind.Shell, name: '', model: '', permissionMode: '' });
-			await SessionService.Input(t.id, '', `ssh ${address}`, '');
-			focusTerminal(t.id);
-		});
-
 	askRemoveComputer(c: Computer) {
 		this.question = {
 			title: `Remove computer ${c.name}?`,

@@ -3,9 +3,12 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"foxterm/internal/adapter/editorgate"
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/adapter/remote/host"
@@ -51,6 +54,14 @@ func (s *RemoteAccessService) SetAgents(id string, agents access.Agents, closeSe
 func (s *RemoteAccessService) TurnOffPort(deviceID, projectID string, port int) error {
 	return s.host.TurnOffPort(deviceID, projectID, port)
 }
+
+// SetEditors lets the editors on a device open projects of this computer, or not. It is as much as a shell here.
+func (s *RemoteAccessService) SetEditors(deviceID string, on bool) error {
+	return s.host.SetEditors(deviceID, on)
+}
+
+// StopEditors ends the connections of all editors on a device. Its user can open a project again.
+func (s *RemoteAccessService) StopEditors(deviceID string) error { return s.host.StopEditors(deviceID) }
 
 // ReplaceKey removes all devices and gives this computer another key.
 func (s *RemoteAccessService) ReplaceKey() error { return s.host.ReplaceKey() }
@@ -102,7 +113,41 @@ func remoteDefaults(s settings.Settings) api.Defaults {
 type RemoteComputersService struct {
 	computers *client.Computers
 	screens   *screenWindows
+	gate      *editorgate.Gate
 }
+
+// syncEditors tells the gate, and through it ssh, for which computers editors are on.
+func (s *RemoteComputersService) syncEditors() error {
+	on, err := s.computers.WithEditors()
+	if err != nil {
+		return err
+	}
+	return s.gate.SetComputers(on)
+}
+
+// SetEditors lets editors on this computer open projects of another one, or not. FoxTerm adds a line to the settings
+// of ssh of the user for that, so the user must have agreed.
+func (s *RemoteComputersService) SetEditors(id string, on bool) error {
+	if err := s.computers.SetEditors(id, on); err != nil {
+		return err
+	}
+	if err := s.syncEditors(); err != nil {
+		if on {
+			_ = s.computers.SetEditors(id, false)
+		}
+		return fmt.Errorf("The settings of ssh could not be changed: %w", err)
+	}
+	return nil
+}
+
+// Editors returns the editors that are connected to other computers, and the ones that the user is asked about.
+func (s *RemoteComputersService) Editors() editorgate.State { return s.gate.State() }
+
+// AnswerEditor lets an editor connect that the user is asked about, or not.
+func (s *RemoteComputersService) AnswerEditor(id int, ok bool) { s.gate.Decide(id, ok) }
+
+// StopEditors ends the connections of all editors to another computer.
+func (s *RemoteComputersService) StopEditors(id string) { s.gate.Stop(id) }
 
 // OpenScreen opens the window that shows the screen of another computer.
 func (s *RemoteComputersService) OpenScreen(id string) error { return s.screens.open(id) }
@@ -114,21 +159,22 @@ type AddResult struct {
 	ID string `json:"id"`
 	// Message says why it failed.
 	Message string `json:"message"`
-	// Login means that the user has to log in with ssh in a terminal first.
-	Login bool `json:"login"`
 }
 
 // Add waits until the user has approved this computer on the other one. Meanwhile, the event
 // "pairing-code" has the code that both show.
-func (s *RemoteComputersService) Add(ctx context.Context, name, address, command string) AddResult {
-	id, err := s.computers.Add(ctx, name, address, command, func(code string) {
+func (s *RemoteComputersService) Add(ctx context.Context, name, address string) AddResult {
+	id, err := s.computers.Add(ctx, name, address, func(code string) {
 		if ctx.Err() == nil {
 			application.Get().Event.Emit("pairing-code", code)
 		}
 	})
 	if err != nil {
-		var e *client.Error
-		return AddResult{Message: err.Error(), Login: errors.As(err, &e) && e.Login}
+		return AddResult{Message: err.Error()}
+	}
+	// A computer that is added again starts without editors.
+	if err := s.syncEditors(); err != nil {
+		log.Printf("cannot change the settings of ssh: %v", err)
 	}
 	return AddResult{ID: id}
 }
@@ -143,7 +189,10 @@ func (s *RemoteComputersService) Connect(id string) error {
 }
 
 // Remove forgets a computer. Its terminals keep running there.
-func (s *RemoteComputersService) Remove(id string) error { return s.computers.Remove(id) }
+func (s *RemoteComputersService) Remove(id string) error {
+	err := s.computers.Remove(id)
+	return errors.Join(err, s.syncEditors())
+}
 
 // Models asks an AI CLI on another computer which models the user can choose there.
 func (s *RemoteComputersService) Models(ctx context.Context, id string, kind session.Kind) ([]session.Model, error) {

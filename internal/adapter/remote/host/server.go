@@ -1,19 +1,16 @@
-// Package host lets approved devices use the terminals of this computer. The connections come from
-// "foxterm connect", which sshd runs, over a socket that is only open while the user has turned remote
-// access on.
+// Package host lets approved devices use the terminals of this computer. The connections come from package h3,
+// which listens only while the user has turned remote access on. Anyone in the local network can open one, so
+// nothing is trusted before the device has proven its key.
 package host
 
 import (
-	"bufio"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net"
 	"net/netip"
-	"os"
 	"slices"
 	"sync"
 	"time"
@@ -21,6 +18,7 @@ import (
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/adapter/remote/wire"
 	"foxterm/internal/domain/access"
+	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/files"
 	"foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
@@ -40,9 +38,9 @@ const (
 	// folder of a network that is gone could take forever.
 	closeTimeout = 4 * time.Second
 
-	maxConns     = 64
+	maxConns     = 64 // of approved devices
 	maxStrangers = 8
-	maxCaller    = 16 << 10
+	maxWaiting   = 32 // that have not proven a key yet
 )
 
 type Config struct {
@@ -72,6 +70,8 @@ type Config struct {
 	Screen screen.System
 	// ClipFiles copies files between the clipboards of the two computers. Without it, only text and images are.
 	ClipFiles screen.ClipFileSystem
+	// Editors is what editors on devices use. Without it, no device can open a project in one.
+	Editors editor.Host
 	// Files reads the files of projects, and the folders of this computer.
 	Files files.Reader
 	// Addrs returns the addresses of this computer. A connection from one of them is refused, and without
@@ -87,6 +87,7 @@ type Server struct {
 
 	mu        sync.Mutex
 	conns     []*conn
+	waiting   []net.Conn // see wait
 	enrolment *enrolment
 	closed    bool
 	// ports has the connection for ports of each device, and budgets how often it may do what is logged.
@@ -94,6 +95,8 @@ type Server struct {
 	budgets map[string]budget
 	// turnedOff has the ports that the user of this computer has turned off, see TurnOffPort.
 	turnedOff map[turnedOff]bool
+	// editorsStopped has the devices whose editors the user of this computer has stopped, see StopEditors.
+	editorsStopped map[string]bool
 	// files has what the reading of files takes, for each device, see files.go.
 	files map[string]*deviceFiles
 	// revoked is closed, and replaced, when agents may lose access.
@@ -135,63 +138,49 @@ func New(cfg Config) *Server {
 	if cfg.comments == nil {
 		cfg.comments = newComments(cfg.Manager, comments.Open(nil), func(e access.Event) { cfg.Access.Log.Add(e) })
 	}
-	s := &Server{cfg: cfg, drafts: cfg.drafts, comments: cfg.comments, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]budget{}, turnedOff: map[turnedOff]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}}
+	s := &Server{cfg: cfg, drafts: cfg.drafts, comments: cfg.comments, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]budget{}, turnedOff: map[turnedOff]bool{}, editorsStopped: map[string]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}}
 	s.screens = newScreens(s, cfg.Screen)
 	return s
 }
 
-// Listen opens the socket for Serve. The caller has the single-instance lock, so a socket that exists
-// was left behind.
-func Listen(path string) (net.Listener, error) {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	l, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, err
-	}
-	// The folder is private already. This also holds if its mode is changed.
-	if err := os.Chmod(path, 0o600); err != nil {
-		l.Close()
-		return nil, err
-	}
-	return l, nil
-}
-
-// Serve accepts connections until the listener is closed.
+// Serve accepts connections until the listener is closed. The listener has asked Admit about their addresses.
 func (s *Server) Serve(l net.Listener) error {
-	slots := make(chan struct{}, maxConns)
 	for {
 		raw, err := l.Accept()
 		if err != nil {
 			return err
 		}
-		select {
-		case slots <- struct{}{}:
-			go func() {
-				defer func() { <-slots }()
-				s.handle(raw)
-			}()
-		default:
-			raw.Close()
-		}
+		s.wait(raw)
+		go s.handle(raw)
 	}
+}
+
+// wait counts a connection that has not proven anything yet. Anyone in the network can open many of them, so the
+// oldest one goes when there are too many: a computer that belongs here needs only a moment.
+func (s *Server) wait(raw net.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		go raw.Close()
+	}
+	if len(s.waiting) >= maxWaiting {
+		go s.waiting[0].Close()
+		s.waiting = slices.Delete(s.waiting, 0, 1)
+	}
+	s.waiting = append(s.waiting, raw)
+}
+
+func (s *Server) waited(raw net.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.waiting = slices.DeleteFunc(s.waiting, func(o net.Conn) bool { return o == raw })
 }
 
 func (s *Server) handle(raw net.Conn) {
 	defer raw.Close()
+	defer s.waited(raw)
 	_ = raw.SetDeadline(time.Now().Add(startTimeout))
-	caller, err := readCaller(raw)
-	if err != nil {
-		return
-	}
-	status, err := s.admit(caller)
-	if err != nil {
-		s.cfg.Access.Log.Add(access.Event{Event: "connect", Result: "refused: " + err.Error(), Address: access.CleanName(caller.From)})
-	}
-	if _, err := io.WriteString(raw, string(status)+"\n"); err != nil || status != api.OK {
-		return
-	}
+	from := remoteAddress(raw)
 
 	// Any device may start a connection, because otherwise it could not ask for approval. Until then
 	// it can do nothing else: every request is checked.
@@ -203,22 +192,27 @@ func (s *Server) handle(raw net.Conn) {
 	if s.screens != nil {
 		hello.Features = append(hello.Features, api.FeatureScreen, api.FeatureScreenClipboard)
 	}
+	if s.cfg.Editors != nil {
+		hello.Features = append(hello.Features, api.FeatureEditors)
+	}
 	_, client, err := wire.Welcome(tls, hello)
 	if err != nil {
 		var version *wire.VersionError
 		if errors.As(err, &version) {
 			s.cfg.Access.Log.Add(access.Event{Event: "connect", Result: "refused: version " + access.CleanName(version.Theirs.App),
-				DeviceID: access.DeviceID(tls.Peer), Address: caller.From})
+				DeviceID: access.DeviceID(tls.Peer), Address: from})
 		}
 		return
 	}
 	_ = raw.SetDeadline(time.Time{})
+	s.waited(raw)
 
-	c := newConn(s, raw, tls, caller.From)
+	c := newConn(s, raw, tls, from)
 	c.portsOnly = slices.Contains(client.Features, api.FeaturePortsOnly)
 	c.screenOnly = !c.portsOnly && slices.Contains(client.Features, api.FeatureScreenOnly)
 	c.clipKnown = c.screenOnly && slices.Contains(client.Features, api.FeatureScreenClipboard)
-	special := c.portsOnly || c.screenOnly
+	c.editorOnly = !c.portsOnly && !c.screenOnly && slices.Contains(client.Features, api.FeatureEditorOnly)
+	special := c.portsOnly || c.screenOnly || c.editorOnly
 	c.presenceKnown = !special && slices.Contains(client.Features, api.FeaturePresence)
 	c.followKnown = c.presenceKnown && slices.Contains(client.Features, api.FeatureFollow)
 	c.controlKnown = !special && slices.Contains(client.Features, api.FeatureControl)
@@ -229,32 +223,23 @@ func (s *Server) handle(raw net.Conn) {
 	c.run()
 }
 
-// readCaller reads one line and nothing after it, because TLS starts there.
-func readCaller(r io.Reader) (c api.Caller, err error) {
-	var line []byte
-	for b := make([]byte, 1); ; {
-		if _, err := io.ReadFull(r, b); err != nil {
-			return c, err
-		}
-		if b[0] == '\n' {
-			return c, wire.Decode(line, &c)
-		}
-		if line = append(line, b[0]); len(line) > maxCaller {
-			return c, bufio.ErrTooLong
-		}
+// remoteAddress is what the log and the window show about where a connection comes from.
+func remoteAddress(raw net.Conn) string {
+	a, err := netip.ParseAddrPort(raw.RemoteAddr().String())
+	if err != nil {
+		return ""
 	}
+	return a.Addr().Unmap().String()
 }
 
-// admit decides whether the caller gets a connection. This cannot stop another program of the same
-// user, which can say anything about itself. The approval of devices does.
-func (s *Server) admit(c api.Caller) (api.Status, error) {
-	if c.Child || s.cfg.Manager.HasAgent(c.Pids) {
-		return api.InSession, errors.New("it runs in a session of an AI CLI")
+// Admit decides whether a connection between two addresses may start. An agent on this computer can connect to it
+// too, so its own addresses are refused.
+func (s *Server) Admit(from, to netip.Addr) error {
+	err := access.CheckAddrs(from.String(), to.String(), s.cfg.Addrs)
+	if err != nil {
+		s.cfg.Access.Log.Add(access.Event{Event: "connect", Result: "refused: " + err.Error(), Address: from.String()})
 	}
-	if err := access.CheckAddrs(c.From, c.To, s.cfg.Addrs); err != nil {
-		return api.Address, err
-	}
-	return api.OK, nil
+	return err
 }
 
 func (s *Server) add(c *conn) bool {
@@ -266,7 +251,7 @@ func (s *Server) add(c *conn) bool {
 			strangers++
 		}
 	}
-	if s.closed || !approved && strangers >= maxStrangers {
+	if s.closed || !approved && strangers >= maxStrangers || approved && len(s.conns)-strangers >= maxConns {
 		s.mu.Unlock()
 		return false
 	}
@@ -365,6 +350,9 @@ func (s *Server) ReplaceKey() error {
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.closed = true
+	for _, raw := range s.waiting {
+		go raw.Close()
+	}
 	s.mu.Unlock()
 	s.CloseEnrolment()
 	s.screens.close()
@@ -396,6 +384,8 @@ type State struct {
 	Connections []Connection `json:"connections"`
 	// Ports are the ports of this computer that are on, see TurnOffPort.
 	Ports []ActivePort `json:"ports"`
+	// Editors are the ones on devices that have a project of this computer open, see StopEditors.
+	Editors []ActiveEditor `json:"editors"`
 	// Screen is what is shared of the screen now, or nil.
 	Screen *ScreenSharing `json:"screen"`
 	// Enrolment is set while the owner is adding a device.
@@ -404,7 +394,7 @@ type State struct {
 
 func (s *Server) State() State {
 	s.mu.Lock()
-	out := State{Connections: []Connection{}, Ports: []ActivePort{}, Enrolment: s.enrolment.state()}
+	out := State{Connections: []Connection{}, Ports: []ActivePort{}, Editors: []ActiveEditor{}, Enrolment: s.enrolment.state()}
 	// Not under s.mu, because asking a connection about its ports takes its lock.
 	conns := slices.Clone(s.conns)
 	s.mu.Unlock()
@@ -416,10 +406,13 @@ func (s *Server) State() State {
 	special := map[*conn]bool{}
 	connected := map[string]bool{} // devices with a connection for something else
 	for _, c := range conns {
-		if special[c] = c.screenOnly || c.forPorts(); !special[c] {
+		if special[c] = c.screenOnly || c.editorOnly || c.forPorts(); !special[c] {
 			connected[c.device] = true
 		}
 		out.Ports = c.appendPorts(out.Ports)
+		if e, on := c.activeEditor(); on {
+			out.Editors = append(out.Editors, e)
+		}
 	}
 	for _, c := range conns {
 		if special[c] {
@@ -431,6 +424,7 @@ func (s *Server) State() State {
 		out.Connections = append(out.Connections, Connection{DeviceID: c.device, Address: c.address, Since: c.since})
 	}
 	out.Ports = sortPorts(out.Ports)
+	sortEditors(out.Editors)
 	return out
 }
 

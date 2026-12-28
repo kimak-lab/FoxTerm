@@ -5,17 +5,17 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"runtime"
 	"time"
 
 	"foxterm/internal/adapter/control"
-	"foxterm/internal/adapter/remote/connect"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/infra/browser"
+	localgate "foxterm/internal/infra/editorgate"
 	"foxterm/internal/infra/procenv"
-	"foxterm/internal/infra/socket"
 )
 
 // DevVersion is the version of a build that never updates itself.
@@ -47,6 +47,9 @@ func Run(args []string, build Build) error {
 	case len(args) > 0 && args[0] == browser.ProxyCommand:
 		// What an AI CLI runs for the browser tools of a session. It never opens the app.
 		return browser.RunProxy(args[1:], os.Stdin, os.Stdout, os.Stderr)
+	case len(args) == 3 && args[0] == localgate.ProxyCommand:
+		// What ssh runs for an editor. It never opens the app.
+		return localgate.RunProxy(args[1], args[2], os.Stdin, os.Stdout)
 	case toastStart(runtime.GOOS, args):
 		return runApp(build)
 	default:
@@ -72,14 +75,9 @@ func runHook(socket, id string) error {
 	return control.NewClient(socket).Hook(ctx, id, e)
 }
 
-// runConnect is what another computer with FoxTerm runs over ssh. It never opens the app.
+// runConnect answers a FoxTerm from before version 0.14, which runs this over ssh. It says nothing that such a version
+// knows, so that it tells the user to update both.
 func runConnect() error {
-	address, remote, err := socket.Find()
-	if err != nil {
-		return err
-	}
-	return connect.Run(os.Stdin, os.Stdout, connect.Options{
-		App: address, Remote: remote, SSH: os.Getenv("SSH_CONNECTION"),
-		Child: procenv.InChild(), Pids: procenv.Ancestors(),
-	})
+	_, err := fmt.Println("FOXTERM-CONNECT 1 update")
+	return err
 }

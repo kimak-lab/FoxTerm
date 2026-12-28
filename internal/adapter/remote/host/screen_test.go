@@ -257,7 +257,7 @@ func TestScreenConnectionIsNoDevice(t *testing.T) {
 		if !with {
 			b = newApp(t)
 		}
-		raw, _ := b.begin(caller)
+		raw := b.begin()
 		tls, err := wire.Client(t.Context(), raw, newKey(t), wire.Pin(b.access.Key().Public().(ed25519.PublicKey)))
 		if err != nil {
 			t.Fatal(err)

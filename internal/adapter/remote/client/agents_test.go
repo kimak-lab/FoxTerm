@@ -55,7 +55,7 @@ func (s *stranger) agentOps() (out []string) {
 	return out
 }
 
-func (s *stranger) open(context.Context, string, string) (net.Conn, string, error) {
+func (s *stranger) open(context.Context, string) (net.Conn, error) {
 	client, server := net.Pipe()
 	go func() {
 		defer server.Close()
@@ -92,7 +92,7 @@ func (s *stranger) open(context.Context, string, string) (net.Conn, string, erro
 			}
 		}
 	}()
-	return client, "foxterm connect", nil
+	return client, nil
 }
 
 var there = delegate.Address{Computer: "desktop", Project: "shop", Terminal: "api"}
@@ -234,8 +234,8 @@ func TestAgentWait(t *testing.T) {
 
 	// Without anything that the app can do, there is no reason to wait.
 	n.computers.Close()
-	dead := newNear(t, []Host{s.host("Desktop")}, func(context.Context, string, string) (net.Conn, string, error) {
-		return nil, "", &Error{Permanent: true, Message: "log in first"}
+	dead := newNear(t, []Host{s.host("Desktop")}, func(context.Context, string) (net.Conn, error) {
+		return nil, &Error{Permanent: true, Message: "log in first"}
 	})
 	dead.start()
 	start := time.Now()

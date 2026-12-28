@@ -46,7 +46,11 @@ func (v Vault) Devices() store.File { return v.File(devicesFile) }
 
 func (v Vault) Screen() store.File { return v.File(screenFile) }
 
-func (v Vault) Log() access.Log { return openLog(filepath.Join(string(v), logFile)) }
+func (v Vault) Log() access.Log {
+	path := filepath.Join(string(v), logFile)
+	l, _ := logs.LoadOrStore(path, openLog(path))
+	return l.(*Log)
+}
 
 // DeviceKey returns the key that this computer proves itself with when it connects to others. It is
 // made the first time. It differs from the key as a host, so that each can be replaced alone.

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Browser, Clipboard } from '#lib/infra/desktop.ts';
+	import { Browser } from '#lib/infra/desktop.ts';
 	import { on } from '#lib/infra/events.ts';
 	import { onDestroy } from 'svelte';
 	import { RemoteComputersService } from '#lib/infra/backend.ts';
@@ -12,24 +12,20 @@
 	interface Props {
 		onclose: () => void;
 		onadded: (id: string) => void;
-		/** Opens a terminal in which the user can log in. Absent without a project to open it in. */
-		onlogin?: (address: string) => void;
 	}
 
-	let { onclose, onadded, onlogin }: Props = $props();
+	let { onclose, onadded }: Props = $props();
 
 	const GUIDE = 'https://github.com/kimak-lab/FoxTerm/blob/main/docs/remote-access.md';
 
 	let address = $state('');
 	let name = $state('');
-	let command = $state('');
 	let error = $state('');
-	let login = $state(false);
 	let code = $state('');
 	let call = $state.raw<ReturnType<typeof RemoteComputersService.Add>>();
 
-	/** The computer in an address such as me@computer. */
-	const suggested = $derived(address.trim().replace(/^.*@/, ''));
+	/** The computer in an address, which can have a port. */
+	const suggested = $derived(address.trim().replace(/^.*@/, '').replace(/^\[(.*)\](:\d+)?$|^([^:]*):\d+$/, '$1$3'));
 
 	$effect(() => on('pairing-code', (e) => (code = call ? e.data : '')));
 	onDestroy(() => void call?.cancel());
@@ -37,8 +33,7 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		error = code = '';
-		login = false;
-		const mine = RemoteComputersService.Add(name.trim() || suggested, address, command);
+		const mine = RemoteComputersService.Add(name.trim() || suggested, address);
 		call = mine;
 		try {
 			const result = await mine;
@@ -49,7 +44,6 @@
 				return;
 			}
 			error = result.message;
-			login = result.login;
 		} catch (e) {
 			if (call === mine) error = errorText(e);
 		} finally {
@@ -79,8 +73,8 @@
 			<Dialog.Header>
 				<Dialog.Title>Add computer</Dialog.Title>
 				<Dialog.Description>
-					Use the terminals of another computer of yours, over ssh. On that computer, open Settings &gt; Remote access in FoxTerm, turn it on, and
-					choose Add a device.
+					Use the terminals of another computer of yours. On that computer, open Settings &gt; Remote access in FoxTerm, turn it on, and choose Add a
+					device.
 					<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>How to set it up</button>
 				</Dialog.Description>
 			</Dialog.Header>
@@ -97,29 +91,14 @@
 				<Field.Group>
 					<Field.Field>
 						<Field.Label for="address">Address</Field.Label>
-						<Input id="address" bind:value={address} required spellcheck="false" autocomplete="off" placeholder="name@computer, as for ssh" />
-						<Field.Description>In your local network or a VPN. Logging in with ssh must work without a password, for example with a key.</Field.Description>
+						<Input id="address" bind:value={address} required spellcheck="false" autocomplete="off" placeholder="computer or 192.168.1.20" />
+						<Field.Description>Its name or IP address in your local network or a VPN. Add a port only if you have changed it there, such as computer:30000.</Field.Description>
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for="computer-name">Name (optional)</Field.Label>
 						<Input id="computer-name" bind:value={name} maxlength={64} spellcheck="false" autocomplete="off" placeholder={suggested || 'From the address'} />
 					</Field.Field>
-					<Field.Field>
-						<Field.Label for="command">Command (optional)</Field.Label>
-						<Input id="command" bind:value={command} spellcheck="false" autocomplete="off" placeholder="foxterm connect" />
-						<Field.Description>Only if FoxTerm is installed in an unusual place there.</Field.Description>
-					</Field.Field>
 					{#if error}<Field.Error class="whitespace-pre-line wrap-anywhere">{error}</Field.Error>{/if}
-					{#if login}
-						<div class="grid gap-2 rounded-lg border px-3 py-2 text-sm">
-							<p>Log in once in a terminal. There ssh can ask you whether it is the right computer, or for a passphrase:</p>
-							<div class="flex items-center gap-2">
-								<code class="min-w-0 flex-1 truncate font-mono text-xs select-text">ssh {address.trim()}</code>
-								<Button variant="outline" size="xs" onclick={() => Clipboard.SetText(`ssh ${address.trim()}`)}>Copy</Button>
-								{#if onlogin}<Button variant="outline" size="xs" onclick={() => onlogin(address.trim())}>Open a shell</Button>{/if}
-							</div>
-						</div>
-					{/if}
 				</Field.Group>
 			{/if}
 			<Dialog.Footer>

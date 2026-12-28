@@ -384,7 +384,7 @@ func (f *forwarder) connect(terminals *link) error {
 		case <-ctx.Done():
 		}
 	}()
-	conn, _, hello, err := dial(WithOwnConnection(ctx, api.PortsHello(cfg.App)), cfg, wire.Pin(cfg.Host.Key))
+	conn, hello, err := dial(withHello(ctx, api.PortsHello(cfg.App)), cfg, wire.Pin(cfg.Host.Key))
 	if err != nil {
 		return err
 	}

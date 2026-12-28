@@ -57,7 +57,7 @@ func newPorts(t *testing.T) *ports {
 	t.Cleanup(p.computers.Close)
 	p.far.approve()
 	var err error
-	if p.computer, err = p.computers.Add(t.Context(), "Desktop", "me@desktop", "", func(string) {}); err != nil {
+	if p.computer, err = p.computers.Add(t.Context(), "Desktop", "me@desktop", func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	made, err := p.far.manager.CreateProject("shop", t.TempDir())
@@ -72,17 +72,17 @@ func newPorts(t *testing.T) *ports {
 	return p
 }
 
-func (p *ports) open(ctx context.Context, address, command string) (net.Conn, string, error) {
-	if ctx.Value(ownConnection{}) != nil {
+func (p *ports) open(ctx context.Context, address string) (net.Conn, error) {
+	if ctx.Value(purpose{}) != nil {
 		p.mu.Lock()
 		p.dials++
 		block := p.block
 		p.mu.Unlock()
 		if block != nil {
-			return nil, "", block
+			return nil, block
 		}
 	}
-	return p.net.Open(ctx, address, command)
+	return p.net.Open(ctx, address)
 }
 
 func (p *ports) setBlock(err error) {

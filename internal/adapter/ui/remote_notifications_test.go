@@ -3,8 +3,6 @@ package ui
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -104,7 +102,7 @@ func startOtherApp(t *testing.T, name string) *otherApp {
 		t.Fatal(ok, err)
 	}
 	go control.Serve(hookListener, a.manager, nil, func() {})
-	listener, err := host.Listen(remote)
+	listener, err := net.Listen("unix", remote)
 	must(err)
 	go server.Serve(listener)
 	t.Cleanup(func() { _ = listener.Close(); server.Close(); a.manager.Shutdown(); _ = hookListener.Close() })
@@ -119,24 +117,18 @@ func startOtherApp(t *testing.T, name string) *otherApp {
 	must(hosts.Put(client.Host{ID: "h1", Name: name, Address: "desk", Key: store.Key().Public().(ed25519.PublicKey)}))
 	a.computers = client.NewComputers(client.ComputersConfig{
 		Folder: folder, App: "client", OnOutput: func(session.Output) {}, OnChange: func() {},
-		// As "foxterm connect" does.
-		Open: func(context.Context, string, string) (net.Conn, string, error) {
+		Open: func(context.Context, string) (net.Conn, error) {
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			if a.down {
-				return nil, "", &client.Error{Message: "The network is down."}
+				return nil, &client.Error{Message: "The network is down."}
 			}
 			conn, err := net.Dial("unix", remote)
 			if err != nil {
-				return nil, "", &client.Error{Message: err.Error()}
-			}
-			line, _ := json.Marshal(api.Caller{From: "100.64.77.2", To: "100.64.77.1"})
-			_, _ = conn.Write(append(line, '\n'))
-			if _, err := io.ReadFull(conn, make([]byte, len("ok\n"))); err != nil {
-				return nil, "", &client.Error{Message: err.Error()}
+				return nil, &client.Error{Message: err.Error()}
 			}
 			a.conns = append(a.conns, conn)
-			return conn, "foxterm connect", nil
+			return conn, nil
 		},
 	})
 	t.Cleanup(a.computers.Close)

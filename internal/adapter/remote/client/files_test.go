@@ -214,10 +214,10 @@ func slow(open Open, bytesPerSecond int) Open { return limited(open, bytesPerSec
 func slowBoth(open Open, bytesPerSecond int) Open { return limited(open, bytesPerSecond, true) }
 
 func limited(open Open, bytesPerSecond int, both bool) Open {
-	return func(ctx context.Context, address, command string) (net.Conn, string, error) {
-		server, command, err := open(ctx, address, command)
+	return func(ctx context.Context, address string) (net.Conn, error) {
+		server, err := open(ctx, address)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		client, inner := net.Pipe()
 		slowly := func(to, from net.Conn) {
@@ -251,7 +251,7 @@ func limited(open Open, bytesPerSecond int, both bool) Open {
 				server.Close()
 			}()
 		}
-		return client, command, nil
+		return client, nil
 	}
 }
 

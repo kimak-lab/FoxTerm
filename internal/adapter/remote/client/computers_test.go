@@ -53,7 +53,7 @@ func TestTwoApps(t *testing.T) {
 	}
 	far.approve()
 	var code string
-	computer, err := computers.Add(t.Context(), "Desktop", " me@desktop ", "", func(c string) { code = c })
+	computer, err := computers.Add(t.Context(), "Desktop", " me@desktop ", func(c string) { code = c })
 	if err != nil || code == "" {
 		t.Fatal(code, err)
 	}
@@ -129,11 +129,11 @@ func TestTwoApps(t *testing.T) {
 	}
 
 	// The same computer again is not a second one. It has approved this one already.
-	again, err := computers.Add(t.Context(), "Tower", "me@tower", "", func(string) {})
+	again, err := computers.Add(t.Context(), "Tower", "me@tower", func(string) {})
 	if err != nil || again != computer {
 		t.Error(again, err)
 	}
-	if list := computers.List(); len(list) != 1 || list[0].Name != "Tower" || list[0].Address != "me@tower" {
+	if list := computers.List(); len(list) != 1 || list[0].Name != "Tower" || list[0].Address != "tower" {
 		t.Errorf("%+v", list)
 	}
 
@@ -145,7 +145,7 @@ func TestTwoApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	eventually(t, "online again", func() bool { return next.List()[0].Status == Online })
-	if h := next.hosts.List()[0]; h.Command != "foxterm connect" {
+	if h := next.hosts.List()[0]; h.Address != "tower" {
 		t.Errorf("%+v", h)
 	}
 	terminals = NewTerminals(near.manager, nil, localfiles.System{}, next)
@@ -174,11 +174,11 @@ func TestProjectsAreTold(t *testing.T) {
 	open := far.open
 	computers := NewComputers(ComputersConfig{
 		Folder: hostkeys.Vault(filepath.Join(t.TempDir(), "remote")),
-		Open: func(ctx context.Context, address, command string) (net.Conn, string, error) {
+		Open: func(ctx context.Context, address string) (net.Conn, error) {
 			mu.Lock()
 			connect := open
 			mu.Unlock()
-			return connect(ctx, address, command)
+			return connect(ctx, address)
 		},
 		OnChange: func() {},
 		OnProjects: func(computer string, projects []session.Project) {
@@ -193,7 +193,7 @@ func TestProjectsAreTold(t *testing.T) {
 	})
 	t.Cleanup(computers.Close)
 	far.approve()
-	computer, err := computers.Add(t.Context(), "Desktop", "me@desktop", "", func(string) {})
+	computer, err := computers.Add(t.Context(), "Desktop", "me@desktop", func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,12 +288,12 @@ func TestAddingFails(t *testing.T) {
 	a := newApp(t)
 	folder := filepath.Join(t.TempDir(), "remote")
 	open := a.open
-	c := NewComputers(ComputersConfig{Folder: hostkeys.Vault(folder), Open: func(ctx context.Context, address, command string) (net.Conn, string, error) {
-		return open(ctx, address, command)
+	c := NewComputers(ComputersConfig{Folder: hostkeys.Vault(folder), Open: func(ctx context.Context, address string) (net.Conn, error) {
+		return open(ctx, address)
 	}, OnChange: func() {}})
 	t.Cleanup(c.Close)
 	add := func(name, address string) error {
-		_, err := c.Add(t.Context(), name, address, "", func(string) {})
+		_, err := c.Add(t.Context(), name, address, func(string) {})
 		return err
 	}
 	for _, bad := range [][2]string{{"", "desktop"}, {"x", ""}, {"x", "-oProxyCommand=true"}, {"x", "a b"}} {
@@ -304,11 +304,11 @@ func TestAddingFails(t *testing.T) {
 	if err := add("x", "desktop"); err == nil {
 		t.Error("added without approval")
 	}
-	open = func(context.Context, string, string) (net.Conn, string, error) {
-		return nil, "", &Error{Message: "Permission denied", Login: true}
+	open = func(context.Context, string) (net.Conn, error) {
+		return nil, &Error{Message: "No route", Permanent: true}
 	}
 	var e *Error
-	if err := add("x", "desktop"); !errors.As(err, &e) || !e.Login {
+	if err := add("x", "desktop"); !errors.As(err, &e) || !e.Permanent {
 		t.Error(err)
 	}
 	if len(c.List()) != 0 {
@@ -324,7 +324,7 @@ func TestAddingFails(t *testing.T) {
 	if broken.Start() == nil {
 		t.Error("no error")
 	}
-	if _, err := broken.Add(t.Context(), "x", "desktop", "", func(string) {}); err == nil {
+	if _, err := broken.Add(t.Context(), "x", "desktop", func(string) {}); err == nil {
 		t.Error("added")
 	}
 	if body, _ := os.ReadFile(path); string(body) != "{" {

@@ -23,6 +23,7 @@ func (a *App) follow() {
 		// On its own, so that a request for control arrives at once.
 		go emitChanges(a, a.controlChanged, "control", 0, a.people.controls)
 		go emitChanges(a, a.commentsChanged, "comments", 100*time.Millisecond, a.people.commentCounts)
+		go emitChanges(a, a.editorsChanged, "editors", 0, a.parts.Gate.State)
 		go a.followRemoteAccess()
 		// On its own, so that nothing delays how fast the window shows that an agent uses a browser.
 		go func() {

@@ -28,9 +28,9 @@ func TestSwitch(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	a.socket, a.folder = filepath.Join(dir, "remote.sock"), filepath.Join(dir, "remote")
-	w := NewSwitch(SwitchConfig{Vault: hostkeys.Vault(a.folder), Files: localfiles.System{}, Addrs: local.Addrs, Socket: a.socket, Manager: a.manager, App: "host", OnChange: func() {},
+	w := NewSwitch(SwitchConfig{Vault: hostkeys.Vault(a.folder), Files: localfiles.System{}, Addrs: local.Addrs, Listen: listenFor(a.socket), Manager: a.manager, App: "host", OnChange: func() {},
 		Defaults: func() api.Defaults { return api.Defaults{} }})
-	t.Cleanup(func() { _ = w.Set(false) })
+	t.Cleanup(func() { _ = w.Set(false, 1) })
 
 	// It is off at first. Looking at it, and trying to use it, leaves nothing behind.
 	state, err := w.State()
@@ -45,17 +45,17 @@ func TestSwitch(t *testing.T) {
 	if w.AddDevice() == nil || w.Approve("", "x") == nil || w.Refuse("") == nil || w.RemoveDevice("x") == nil || w.ReplaceKey() == nil {
 		t.Error("something works while remote access is off")
 	}
-	if err := w.Set(false); err != nil {
+	if err := w.Set(false, 1); err != nil {
 		t.Error(err)
 	}
 	if list, err := os.ReadDir(dir); err != nil || len(list) != 0 {
 		t.Fatal("something was created", list, err)
 	}
 
-	if err := w.Set(true); err != nil {
+	if err := w.Set(true, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Set(true); err != nil {
+	if err := w.Set(true, 1); err != nil {
 		t.Fatal(err)
 	}
 	a.access = w.store
@@ -86,7 +86,7 @@ func TestSwitch(t *testing.T) {
 	}
 
 	// Turning it off ends the connection, and leaves no socket.
-	if err := w.Set(false); err != nil {
+	if err := w.Set(false, 1); err != nil {
 		t.Fatal(err)
 	}
 	if !d.hasEnded(time.Second) {
@@ -104,7 +104,7 @@ func TestSwitch(t *testing.T) {
 	if err := w.RemoveDevice(state.Devices[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Set(true); err != nil {
+	if err := w.Set(true, 1); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.connect(key).call("projects", struct{}{}, nil); err == nil || err.Code != api.UnknownDevice {
@@ -143,8 +143,8 @@ func TestSwitchWithBrokenList(t *testing.T) {
 		t.Fatal(err)
 	}
 	socket := filepath.Join(folder, "s")
-	w := NewSwitch(SwitchConfig{Vault: hostkeys.Vault(folder), Files: localfiles.System{}, Addrs: local.Addrs, Socket: socket, OnChange: func() {}})
-	if w.Set(true) == nil {
+	w := NewSwitch(SwitchConfig{Vault: hostkeys.Vault(folder), Files: localfiles.System{}, Addrs: local.Addrs, Listen: listenFor(socket), OnChange: func() {}})
+	if w.Set(true, 1) == nil {
 		t.Error("turned on")
 	}
 	if _, err := w.State(); err == nil {
@@ -153,7 +153,7 @@ func TestSwitchWithBrokenList(t *testing.T) {
 	if w.problem == "" {
 		t.Error("nothing says why it is off")
 	}
-	if err := w.Set(false); err != nil || w.problem != "" {
+	if err := w.Set(false, 1); err != nil || w.problem != "" {
 		t.Error(w.problem, err)
 	}
 	if _, err := os.Stat(socket); !os.IsNotExist(err) {

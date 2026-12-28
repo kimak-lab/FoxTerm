@@ -25,9 +25,6 @@ var layers = map[string][]string{
 // system is what the domain and the use cases do not use: they only decide.
 var system = []string{"os", "os/exec", "os/signal", "net", "net/http", "syscall", "C"}
 
-// runsPrograms are the only adapters that start a program.
-var runsPrograms = []string{module + "adapter/remote/ssh"}
-
 // outside are the packages that are no part of the app: they only help the tests.
 var outside = []string{"fakecli", "attack"}
 
@@ -51,7 +48,7 @@ func problems(pkg string, imports []string) (out []string) {
 			}
 		case pure && (slices.Contains(system, i) || strings.Contains(first, ".")):
 			out = append(out, i)
-		case layer == "adapter" && i == "os/exec" && !slices.Contains(runsPrograms, pkg):
+		case layer == "adapter" && i == "os/exec":
 			out = append(out, i)
 		}
 	}
@@ -101,7 +98,7 @@ func TestLayersNotices(t *testing.T) {
 		{"adapter/control", module + "usecase/sessions", true},
 		{"adapter/control", module + "infra/storage", false},
 		{"adapter/control", "os/exec", false},
-		{"adapter/remote/ssh", "os/exec", true},
+		{"adapter/remote/h3", "os/exec", false},
 		{"infra/pty", "os/exec", true},
 		{"infra/pty", module + "usecase/sessions", false},
 		{"bootstrap", module + "infra/pty", true},

@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
+	"foxterm/internal/adapter/editorgate"
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/adapter/remote/host"
@@ -56,6 +57,7 @@ type Parts struct {
 	Browsers  AppBrowsers
 	Languages AppLanguages
 	Editors   Editors
+	Gate      *editorgate.Gate
 	// FindFiles returns the files of a folder, and Watcher watches the ones that the user sees.
 	FindFiles func(ctx context.Context, dir string) (files.Found, error)
 	Watcher   files.Watcher
@@ -101,6 +103,7 @@ type App struct {
 	peopleChanged                            chan struct{}
 	controlChanged                           chan struct{} // who has control of a terminal
 	commentsChanged                          chan struct{}
+	editorsChanged                           chan struct{} // the ones at the gate
 	chosen                                   chan struct{} // what the user wants to be told about may have changed
 
 	// These are there once Open was called.
@@ -118,7 +121,7 @@ func New(cfg Config) *App {
 	return &App{
 		cfg: cfg, prefs: loadSettings(cfg.Settings), visible: &notify.Visible{},
 		changed: soon(), remoteChanged: soon(), computersChanged: soon(), looked: soon(), peopleChanged: soon(),
-		controlChanged: soon(), commentsChanged: soon(), chosen: soon(),
+		controlChanged: soon(), commentsChanged: soon(), editorsChanged: soon(), chosen: soon(),
 	}
 }
 
@@ -128,8 +131,11 @@ func (a *App) SessionOptions() session.Options { return sessionOptions(a.prefs.G
 // RemoteDefaults is what the settings say that a new terminal from another computer starts with.
 func (a *App) RemoteDefaults() api.Defaults { return remoteDefaults(a.prefs.get()) }
 
-// RemoteAccess reports whether the user lets other computers connect.
-func (a *App) RemoteAccess() bool { return a.prefs.get().RemoteAccess }
+// RemoteAccess reports whether the user lets other computers connect, and on which port.
+func (a *App) RemoteAccess() (on bool, port int) {
+	s := a.prefs.get()
+	return s.RemoteAccess, s.RemotePort
+}
 
 // SessionsChanged is told about every change of the projects and terminals of this computer.
 func (a *App) SessionsChanged() {
@@ -148,6 +154,14 @@ func (a *App) ComputersChanged() { wake(a.computersChanged) }
 func (a *App) PeopleChanged()   { wake(a.peopleChanged) }
 func (a *App) ControlChanged()  { wake(a.controlChanged) }
 func (a *App) CommentsChanged() { wake(a.commentsChanged) }
+
+// EditorsChanged is told when editors connect to other computers, or when the user is asked about one.
+func (a *App) EditorsChanged() { wake(a.editorsChanged) }
+
+// EditorsFound returns the editors on this computer, with the programs that the user has chosen.
+func (a *App) EditorsFound() []editor.Editor {
+	return a.parts.Editors.Find(a.prefs.get().Editors.Programs, a.prefs.projectFolders()...)
+}
 
 // ProjectsOf is told all projects of another computer.
 func (a *App) ProjectsOf(computer string, projects []session.Project) {
@@ -185,7 +199,7 @@ func (a *App) Open(parts Parts) error {
 			application.NewService(a.prefs),
 			application.NewService(updates),
 			application.NewService(&RemoteAccessService{host: parts.Host}),
-			application.NewService(&RemoteComputersService{computers: parts.Computers, screens: a.screens}),
+			application.NewService(&RemoteComputersService{computers: parts.Computers, screens: a.screens, gate: parts.Gate}),
 			application.NewService(&NotificationService{notifier: a.notices}),
 			application.NewService(&BrowserService{
 				browsers:    parts.Browsers,
@@ -202,6 +216,14 @@ func (a *App) Open(parts Parts) error {
 					return c.State(), nil
 				},
 				chosen: func() map[editor.ID]string { return a.prefs.get().Editors.Programs }, used: a.prefs.keepEditor,
+				check: func(ctx context.Context, id string) error {
+					c, err := parts.Computers.Get(id)
+					if err != nil {
+						return err
+					}
+					return c.CheckEditors(ctx)
+				},
+				allow: parts.Gate.Allow,
 			}),
 		},
 		// Without the middleware, markup in the page could call Go.

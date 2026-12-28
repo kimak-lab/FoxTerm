@@ -229,6 +229,13 @@ var ops = map[string]op{
 	api.PortWindow: {ordered: true, late: true, run: with((*conn).portWindow)},
 	api.PortClose:  {ordered: true, late: true, run: with((*conn).portClose)},
 
+	// One of these can start a program, so nothing is done late. In order, as for ports.
+	api.EditorCheck:  {run: with(func(*conn, struct{}) (any, error) { return struct{}{}, nil })},
+	api.EditorOn:     {ordered: true, run: with((*conn).editorOn)},
+	api.EditorOpen:   {ordered: true, run: (*conn).editorOpen},
+	api.EditorWindow: {ordered: true, late: true, run: with((*conn).portWindow)},
+	api.EditorClose:  {ordered: true, late: true, run: with((*conn).portClose)},
+
 	"agent-list":   {agent: true, late: true, run: byAgent((*conn).agentList)},
 	"agent-start":  {agent: true, run: byAgent((*conn).agentStart)},
 	"agent-draft":  {agent: true, run: byAgent((*conn).agentDraft)},

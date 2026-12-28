@@ -304,12 +304,12 @@ func (c *earless) Read(b []byte) (int, error) {
 func TestAgentLosesConnection(t *testing.T) {
 	f := newFar(t)
 	deaf := &muted{}
-	wire := newNetwork(func(ctx context.Context, address, command string) (net.Conn, string, error) {
-		c, command, err := f.app.open(ctx, address, command)
+	wire := newNetwork(func(ctx context.Context, address string) (net.Conn, error) {
+		c, err := f.app.open(ctx, address)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
-		return &earless{c, deaf}, command, nil
+		return &earless{c, deaf}, nil
 	})
 	n := newNear(t, []Host{f.host("Desktop")}, wire.Open)
 	f.approve(n)

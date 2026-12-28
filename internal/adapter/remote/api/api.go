@@ -86,34 +86,6 @@ func ScreenHello(app string) wire.Hello {
 	return h
 }
 
-// Caller is the line that "foxterm connect" sends to the app. It says who runs it.
-type Caller struct {
-	// From and To are the two ends of the ssh connection, empty if there is none.
-	From string `json:"from"`
-	To   string `json:"to"`
-	// Child means that it runs in a session of an AI CLI, and Pids are its parents.
-	Child bool  `json:"child"`
-	Pids  []int `json:"pids"`
-}
-
-// Marker starts the line that "foxterm connect" prints. Its Status follows. Before the line, there
-// can be anything that the user's setup of the shell prints.
-const Marker = "FOXTERM-CONNECT 1 "
-
-// Status says whether there is a connection to the app.
-type Status string
-
-const (
-	OK Status = "ok"
-	// Off means that the user has not turned remote access on.
-	Off        Status = "off"
-	NotRunning Status = "not-running"
-	// InSession means that an AI CLI runs the command.
-	InSession Status = "in-session"
-	// Address means that the connection does not come from a local network or a VPN.
-	Address Status = "address"
-)
-
 // Operations that need no approval. The others are listed in package access.
 const (
 	Ping   = "ping"

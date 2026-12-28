@@ -11,6 +11,7 @@ import (
 
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/domain/access"
+	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/files"
 	"foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
@@ -20,7 +21,7 @@ import (
 	"foxterm/internal/usecase/sessions"
 )
 
-// Switch turns remote access on and off. While it is off, there is no socket and no connection, and
+// Switch turns remote access on and off. While it is off, there is no open port and no connection, and
 // nothing is created on disk. All of its methods are for the app window only.
 type Switch struct {
 	cfg SwitchConfig
@@ -34,6 +35,7 @@ type Switch struct {
 	store    *devices.Store
 	server   *Server
 	listener net.Listener
+	port     int // that listener has
 	problem  string
 	window   Window // for the server, also the next one
 }
@@ -41,8 +43,8 @@ type Switch struct {
 type SwitchConfig struct {
 	// Vault has the keys, the devices, and the log. See devices.Open.
 	Vault access.Vault
-	// Socket is where "foxterm connect" looks for the app.
-	Socket   string
+	// Listen opens the port for other computers. admit is asked about the addresses of each connection.
+	Listen   func(port int, admit func(from, to netip.Addr) error) (net.Listener, error)
 	Manager  *sessions.Manager
 	App      string
 	Defaults func() api.Defaults
@@ -66,9 +68,10 @@ type SwitchConfig struct {
 	Screen screen.System
 	// ClipFiles is the one of Config.
 	ClipFiles screen.ClipFileSystem
-	// Files and Addrs are for the server, see Config.
-	Files files.Reader
-	Addrs func() ([]netip.Addr, error)
+	// Editors, Files, and Addrs are for the server, see Config.
+	Editors editor.Host
+	Files   files.Reader
+	Addrs   func() ([]netip.Addr, error)
 }
 
 func NewSwitch(cfg SwitchConfig) *Switch {
@@ -188,11 +191,11 @@ func (w *Switch) ProjectRemoved(projectID, name string) {
 	_ = w.commented(nil)
 }
 
-// Set turns remote access on or off. Turning it off ends all connections.
-func (w *Switch) Set(on bool) error {
+// Set turns remote access on, on a port, or off. Turning it off or changing the port ends all connections.
+func (w *Switch) Set(on bool, port int) error {
 	w.setting.Lock()
 	defer w.setting.Unlock()
-	err := w.set(on)
+	err := w.set(on, port)
 	w.mu.Lock()
 	w.problem = ""
 	if err != nil {
@@ -202,20 +205,15 @@ func (w *Switch) Set(on bool) error {
 	return err
 }
 
-func (w *Switch) set(on bool) error {
+func (w *Switch) set(on bool, port int) error {
 	w.mu.Lock()
-	server, listener := w.server, w.listener
+	server, listener, before := w.server, w.listener, w.port
 	w.mu.Unlock()
-	if on == (server != nil) {
+	if on == (server != nil) && (!on || port == before) {
 		return nil
 	}
 	if !on {
-		w.mu.Lock()
-		w.server, w.listener = nil, nil
-		w.mu.Unlock()
-		_ = listener.Close() // it can only be closed already
-		server.Close()
-		server.cfg.Access.Log.Add(access.Event{Event: "remote-access", Result: "off"})
+		w.end(server, listener)
 		w.cfg.OnChange()
 		w.cfg.OnPresence()
 		w.cfg.OnControl()
@@ -225,20 +223,35 @@ func (w *Switch) set(on bool) error {
 	if err != nil {
 		return err
 	}
-	if listener, err = Listen(w.cfg.Socket); err != nil {
+	next := New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange,
+		OnPresence: w.cfg.OnPresence, OnControl: w.cfg.OnControl, OnNews: w.cfg.OnNews, Identify: w.cfg.Identify, drafts: w.drafts,
+		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, Editors: w.cfg.Editors, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs})
+	// Before the old port is closed, which stays if this one cannot be used.
+	opened, err := w.cfg.Listen(port, next.Admit)
+	if err != nil {
 		return err
 	}
-	server = New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange,
-		OnPresence: w.cfg.OnPresence, OnControl: w.cfg.OnControl, OnNews: w.cfg.OnNews, Identify: w.cfg.Identify, drafts: w.drafts,
-		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs})
+	if server != nil {
+		w.end(server, listener)
+	}
 	store.Log.Add(access.Event{Event: "remote-access", Result: "on"})
 	w.mu.Lock()
-	w.server, w.listener = server, listener
-	server.SetWindow(w.window)
+	w.server, w.listener, w.port = next, opened, port
+	next.SetWindow(w.window)
 	w.mu.Unlock()
-	go server.Serve(listener)
+	go next.Serve(opened)
 	w.cfg.OnChange()
 	return nil
+}
+
+func (w *Switch) end(server *Server, listener net.Listener) {
+	w.mu.Lock()
+	w.server, w.listener = nil, nil
+	w.mu.Unlock()
+	// The connections end first, so that what they have written last still arrives.
+	server.Close()
+	_ = listener.Close() // it can only be closed already
+	server.cfg.Access.Log.Add(access.Event{Event: "remote-access", Result: "off"})
 }
 
 // Close ends all connections, because the app quits. That is not a change of the setting.
@@ -246,8 +259,8 @@ func (w *Switch) Close() {
 	w.setting.Lock()
 	defer w.setting.Unlock()
 	if s, err := w.running(); err == nil {
-		w.listener.Close()
 		s.Close()
+		w.listener.Close()
 	}
 	w.drafts.close()
 }
@@ -358,19 +371,21 @@ type DeviceInfo struct {
 	Added time.Time `json:"added"`
 	// Agents is what agents on the device may use.
 	Agents AgentAccess `json:"agents"`
+	// Editors tells whether editors on the device may open projects of this computer.
+	Editors bool `json:"editors"`
 }
 
 // State also has the devices while remote access is off, so that one can be removed before it is
 // turned on again.
 func (w *Switch) State() (SwitchState, error) {
-	out := SwitchState{Devices: []DeviceInfo{}, State: State{Connections: []Connection{}, Ports: []ActivePort{}}}
+	out := SwitchState{Devices: []DeviceInfo{}, State: State{Connections: []Connection{}, Ports: []ActivePort{}, Editors: []ActiveEditor{}}}
 	store, err := w.open(false)
 	if err != nil {
 		return out, err
 	}
 	if store != nil {
 		for _, d := range store.Devices() {
-			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added, Agents: agentAccess(w.cfg.Manager, d)})
+			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added, Agents: agentAccess(w.cfg.Manager, d), Editors: d.Editors})
 		}
 		out.ScreenStopped, out.ScreenClipboard = store.ScreenStopped(), store.ScreenClipboard()
 	}

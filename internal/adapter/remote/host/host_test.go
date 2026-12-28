@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +23,7 @@ import (
 	"foxterm/internal/adapter/remote/wire"
 	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/delegate"
+	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/fakecli"
@@ -97,7 +98,7 @@ func newAppScreen(t *testing.T, folder, store string, system screen.System) *app
 		t.Fatal(ok, err)
 	}
 	go control.Serve(hooks, a.manager, nil, func() {})
-	l, err := Listen(a.socket)
+	l, err := listenAt(a.socket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,29 +117,15 @@ func (a *app) useFakeShell() {
 	a.manager.Configure(session.Options{Claude: exe, Codex: exe, Shell: exe})
 }
 
-var caller = api.Caller{From: "100.64.77.2", To: "100.64.77.1"}
-
-// begin sends the first line, and returns the answer to it.
-func (a *app) begin(c api.Caller) (net.Conn, string) {
+// begin opens a connection that has not said anything yet.
+func (a *app) begin() net.Conn {
 	a.t.Helper()
-	conn, err := net.Dial("unix", a.socket)
+	conn, err := dialAt(a.socket)
 	if err != nil {
 		a.t.Fatal(err)
 	}
 	a.t.Cleanup(func() { conn.Close() })
-	line, _ := json.Marshal(c)
-	if _, err := conn.Write(append(line, '\n')); err != nil {
-		a.t.Fatal(err)
-	}
-	var status []byte
-	for b := make([]byte, 1); ; status = append(status, b[0]) {
-		if _, err := io.ReadFull(conn, b); err != nil {
-			a.t.Fatal(err)
-		}
-		if b[0] == '\n' {
-			return conn, string(status)
-		}
-	}
+	return conn
 }
 
 // device is a client without any of the code of the real one.
@@ -171,10 +158,7 @@ func (a *app) connect(key ed25519.PrivateKey) *device {
 
 func (a *app) connectAs(key ed25519.PrivateKey, hello wire.Hello) *device {
 	a.t.Helper()
-	raw, status := a.begin(caller)
-	if status != "ok" {
-		a.t.Fatal(status)
-	}
+	raw := a.begin()
 	tls, err := wire.Client(a.t.Context(), raw, key, wire.Pin(a.access.Key().Public().(ed25519.PublicKey)))
 	if err != nil {
 		a.t.Fatal(err)
@@ -449,6 +433,9 @@ func (a *app) everything(project session.Project, terminal string) map[string]an
 		"screen-clip-offer": api.ScreenClipArgs{Offer: 1, Kinds: []string{"text"}}, "screen-clip-open": api.ScreenClipOpenArgs{Stream: 1, Offer: 1, Kind: "text"},
 		"screen-clip-refuse": api.ScreenClipAskArgs{Ask: 1}, "screen-clip-window": api.PortWindowArgs{Stream: 1, Bytes: 1},
 		"screen-clip-close": api.PortStreamArgs{Stream: 1},
+		"editor-check":      struct{}{}, "editor-on": api.EditorOnArgs{Editor: editor.Zed},
+		"editor-open":   api.EditorOpenArgs{Stream: 1, Use: api.EditorRun, Command: "true"},
+		"editor-window": api.PortWindowArgs{Stream: 1, Bytes: 1}, "editor-close": api.PortStreamArgs{Stream: 1},
 	}
 }
 
@@ -470,54 +457,50 @@ func (a *app) terminal(p session.Project, kind session.Kind) session.Info {
 	return i
 }
 
-func TestCallersThatAreRefused(t *testing.T) {
+func TestAddressesThatAreRefused(t *testing.T) {
 	a := newApp(t)
-	p := a.project()
-	cli := a.terminal(p, session.Claude)
-	eventually(t, "the CLI is ready", func() bool { s, _ := a.status(cli.ID); return s == session.Idle })
-	for name, c := range map[string]struct {
-		caller api.Caller
-		want   api.Status
-	}{
-		"public address":  {api.Caller{From: "8.8.8.8", To: "192.168.1.1"}, api.Address},
-		"open to public":  {api.Caller{From: "192.168.1.2", To: "8.8.8.8"}, api.Address},
-		"loopback":        {api.Caller{From: "127.0.0.1", To: "127.0.0.1"}, api.Address},
-		"same address":    {api.Caller{From: "100.64.77.1", To: "100.64.77.1"}, api.Address},
-		"without ssh":     {api.Caller{}, api.Address},
-		"strange address": {api.Caller{From: "x\x1b[2J" + strings.Repeat("y", 500), To: "100.64.77.1"}, api.Address},
-		"in a session":    {api.Caller{From: caller.From, To: caller.To, Child: true}, api.InSession},
-		"below a session": {api.Caller{From: caller.From, To: caller.To, Pids: agentPids(t, a)}, api.InSession},
+	if err := a.server.Admit(netip.MustParseAddr(farAddress), netip.MustParseAddr("100.64.77.1")); err != nil {
+		t.Error(err)
+	}
+	if log := a.log(); len(log) != 0 {
+		t.Errorf("%q", log)
+	}
+	public, lan := netip.MustParseAddr("8.8.8.8"), netip.MustParseAddr("192.168.1.2")
+	for name, c := range map[string][2]netip.Addr{
+		"public address": {public, lan},
+		"open to public": {lan, public},
+		"loopback":       {netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.1")},
+		"same address":   {lan, lan},
+		"no address":     {},
 	} {
-		conn, status := a.begin(c.caller)
-		if status != string(c.want) {
-			t.Errorf("%s: %s", name, status)
-		}
-		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
-		if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
-			t.Errorf("%s: the connection is still open: %v", name, err)
+		if a.server.Admit(c[0], c[1]) == nil {
+			t.Errorf("%s was accepted", name)
 		}
 	}
 	log := a.log()
-	if len(log) != 8 || slices.ContainsFunc(log, func(s string) bool { return !strings.HasPrefix(s, "connect=refused: ") }) {
+	if len(log) != 5 || slices.ContainsFunc(log, func(s string) bool { return !strings.HasPrefix(s, "connect=refused: ") }) {
 		t.Errorf("%q", log)
 	}
-	body, err := os.ReadFile(filepath.Join(a.folder, "access.log"))
-	if err != nil || strings.Contains(string(body), `\u001b`) || strings.Contains(string(body), strings.Repeat("y", 100)) {
-		t.Error("the log repeats what the caller says", err)
-	}
+}
 
-	// What is not one short line with known fields gets no answer at all.
-	for _, line := range []string{"\n", "{}x\n", `{"from":"100.64.77.2","to":"100.64.77.1","admin":true}` + "\n", strings.Repeat("x", maxCaller+2)} {
-		conn, err := net.Dial("unix", a.socket)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, _ = io.WriteString(conn, line)
-		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-		if n, err := conn.Read(make([]byte, 1)); n > 0 || errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Errorf("%.20q: %d %v", line, n, err)
-		}
-		conn.Close()
+// Anyone in the network can open connections that say nothing. They must not keep others out.
+func TestSilentConnections(t *testing.T) {
+	a := newApp(t)
+	first := a.begin()
+	for range 3 * maxWaiting {
+		a.begin()
+	}
+	owner, _ := a.approved("Laptop")
+	owner.must("projects", struct{}{}, nil)
+	_ = first.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := first.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Errorf("the oldest one is still open: %v", err)
+	}
+	a.server.mu.Lock()
+	waiting := len(a.server.waiting)
+	a.server.mu.Unlock()
+	if waiting > maxWaiting {
+		t.Errorf("%d are waiting", waiting)
 	}
 }
 
@@ -621,7 +604,7 @@ func TestApproval(t *testing.T) {
 	first, answer := ask("Lap\x1b[1mtop")
 	eventually(t, "the device asks", func() bool { return pending() != nil })
 	r := *pending()
-	if r.Name != "Lap[1mtop" || r.Code != first.tls.Code || r.Address != caller.From {
+	if r.Name != "Lap[1mtop" || r.Code != first.tls.Code || r.Address != farAddress {
 		t.Errorf("%+v", r)
 	}
 	second, busy := ask("Other")
@@ -745,7 +728,7 @@ func endsWhileBlocked(t *testing.T, end func(a *app, id string) error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := a.begin(caller)
+	raw := a.begin()
 	tls, err := wire.Client(t.Context(), raw, key, func(ed25519.PublicKey) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -947,8 +930,8 @@ func TestLateRequests(t *testing.T) {
 	d.must("watch", api.WatchArgs{Watch: 1, Terminal: shell.ID}, nil)
 	all := a.everything(p, shell.ID)
 	for name, o := range ops {
-		if forScreen(name) {
-			continue // see TestLateScreenRequests
+		if forScreen(name) || strings.HasPrefix(name, access.EditorPrefix) {
+			continue // see TestLateScreenRequests and TestEditorRights
 		}
 		for _, at := range []time.Time{time.Now().Add(-6 * time.Second), time.Now().Add(6 * time.Second), time.UnixMilli(0)} {
 			err := d.callAt(at, name, all[name], nil)
@@ -1009,7 +992,7 @@ func TestTooManyConnections(t *testing.T) {
 
 	// A connection that sends nothing, or nothing that makes sense, uses a slot only for a while.
 	for range 2 * maxConns {
-		if conn, err := net.Dial("unix", a.socket); err == nil {
+		if conn, err := dialAt(a.socket); err == nil {
 			defer conn.Close()
 		}
 	}
@@ -1050,7 +1033,7 @@ func TestUnknownArguments(t *testing.T) {
 
 func TestVersionsThatDoNotWork(t *testing.T) {
 	a := newApp(t)
-	raw, _ := a.begin(caller)
+	raw := a.begin()
 	tls, err := wire.Client(t.Context(), raw, newKey(t), func(ed25519.PublicKey) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -1156,16 +1139,17 @@ func TestCloseDoesNotHang(t *testing.T) {
 
 // A request that waits its turn must not run once the device was removed.
 func TestRemovedWhileWaiting(t *testing.T) {
-	a := newApp(t)
-	d, info := a.approved("Laptop")
+	// It is changed before the app starts, and back after it has ended.
 	models := ops["models"]
+	t.Cleanup(func() { ops["models"] = models })
 	release, busy := make(chan struct{}), make(chan struct{}, maxRunning)
 	ops["models"] = op{late: true, run: func(*conn, api.Request) (any, error) {
 		busy <- struct{}{}
 		<-release
 		return nil, nil
 	}}
-	defer func() { ops["models"] = models }()
+	a := newApp(t)
+	d, info := a.approved("Laptop")
 	for range maxRunning {
 		go d.call("models", nil, nil)
 	}

@@ -5,9 +5,11 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
-	import type { Editor } from '#lib/domain/types.ts';
-	import { SettingsService } from '#lib/infra/backend.ts';
+	import { Switch } from '#lib/components/ui/switch/index.js';
+	import type { Computer, Editor } from '#lib/domain/types.ts';
+	import { RemoteComputersService, SettingsService } from '#lib/infra/backend.ts';
 	import { editors } from '#lib/state/editors.svelte.ts';
+	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 
 	const chosen = $derived(settings.current.editors);
@@ -33,6 +35,19 @@
 		await editors.load();
 	}
 
+	async function turn(computer: Computer, on: boolean) {
+		if (on) return editors.askTurnOn(computer);
+		error = '';
+		try {
+			await RemoteComputersService.SetEditors(computer.id, false);
+		} catch (e) {
+			error = errorText(e);
+		}
+	}
+
+	const connected = (computer: Computer) => editors.connections.filter((c) => c.computer === computer.id);
+	const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
 	async function pick(editor: Editor) {
 		error = '';
 		try {
@@ -47,7 +62,7 @@
 <Field.Set>
 	<Field.Legend>Editors</Field.Legend>
 	<Field.Description>
-		The Files panel can open a project, a folder, or a file in one of these. For a project of another computer, the editor connects there by itself, over ssh.
+		The Files panel can open a project, a folder, or a file in one of these. For a project of another computer, the editor connects through FoxTerm.
 	</Field.Description>
 	{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
 	<Field.Group>
@@ -75,6 +90,26 @@
 			>
 				<Button variant="outline" aria-label="Choose the {editor.name} program" onclick={() => pick(editor)}>Choose…</Button>
 			</SettingsInput>
+		{/each}
+		{#each projects.computers as c (c.id)}
+			<Field.Field orientation="horizontal">
+				<Field.Content>
+					<Field.Label for="editors-{c.id}">Editors for projects of {c.name}</Field.Label>
+					<Field.Description>
+						{#if connected(c).length}
+							Connected: {connected(c)
+								.map((e) => `${e.editor} since ${time(e.since)}`)
+								.join(', ')}
+						{:else}
+							{c.editors ? 'No editor is connected.' : 'Off. Editors on this computer cannot open its projects.'}
+						{/if}
+					</Field.Description>
+				</Field.Content>
+				{#if connected(c).length}
+					<Button variant="outline" size="sm" aria-label="Stop the editors on {c.name}" onclick={() => RemoteComputersService.StopEditors(c.id)}>Stop</Button>
+				{/if}
+				<Switch id="editors-{c.id}" bind:checked={() => c.editors, (on) => void turn(c, on)} />
+			</Field.Field>
 		{/each}
 	</Field.Group>
 </Field.Set>

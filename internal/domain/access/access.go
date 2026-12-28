@@ -61,6 +61,10 @@ var rights = map[Role][]string{
 		"screen-control", "screen-input",
 		// Copy and paste between the two computers while it has control. The same is true for them.
 		"screen-clip-offer", "screen-clip-open", "screen-clip-refuse", "screen-clip-window", "screen-clip-close",
+		// Let an editor on the device open a project: run programs, use files, and reach the loopback. It is as
+		// much as a shell, so no other role may get them, and there is none for agents. The owner must also have
+		// allowed it for the device, see Device.Editors.
+		"editor-check", "editor-on", "editor-open", "editor-window", "editor-close",
 		// These also need the owner to allow agents on the device, see Agents.
 		"agent-list", "agent-start", "agent-draft", "agent-submit", "agent-wait", "agent-read", "agent-stop",
 	},
@@ -71,6 +75,9 @@ func (r Role) Operations() []string { return rights[r] }
 
 // AgentPrefix is what the operations for agents on a device start with.
 const AgentPrefix = "agent-"
+
+// EditorPrefix is what the operations of an editor on a device start with.
+const EditorPrefix = "editor-"
 
 // AgentMode says which projects the agents on a device may use. A mode that this version does not know
 // is the same as AgentsOff.
@@ -124,6 +131,8 @@ type Device struct {
 	Added time.Time         `json:"added"`
 	// Agents is off for a device that was just approved, also if it was approved before.
 	Agents Agents `json:"agents,omitzero"`
+	// Editors lets the editors on the device open projects here. It is off for a device that was just approved too.
+	Editors bool `json:"editors,omitzero"`
 }
 
 // Can returns why the device may not do something, or nil if it may.
@@ -133,6 +142,9 @@ func (d Device) Can(op string) error {
 	}
 	if strings.HasPrefix(op, AgentPrefix) && d.Agents.Mode != AgentsChosen && d.Agents.Mode != AgentsAll {
 		return ErrAgentsOff
+	}
+	if strings.HasPrefix(op, EditorPrefix) && !d.Editors {
+		return ErrEditorsOff
 	}
 	return nil
 }
@@ -171,6 +183,8 @@ var (
 	ErrUnknownDevice = errors.New("This device is not approved on the other computer.")
 	// ErrNoRight means that the device may do other things, but not this.
 	ErrNoRight = errors.New("This device may not do that on the other computer.")
+	// ErrEditorsOff means that the owner has not allowed the editors on the device.
+	ErrEditorsOff = errors.New("Editors on this device may not open projects of the other computer. There, open Settings > Remote access in FoxTerm and turn on Editors for this device.")
 	// ErrAgentsOff means that the owner has not allowed agents on the device.
 	ErrAgentsOff = errors.New("Agents on this device may not use the other computer.")
 )

@@ -1,6 +1,7 @@
 // The types of what the app sends. They are only types, so nothing of the generated code runs because of them,
 // and the tests need no bindings. The values are in infra/backend.ts.
 export type { AddResult, SettingsState, Update } from '../../../bindings/foxterm/internal/adapter/ui';
+export type { Question as EditorQuestion, State as EditorConnections } from '../../../bindings/foxterm/internal/adapter/editorgate';
 export type {
 	Comment,
 	CommentCount,
@@ -17,7 +18,7 @@ export type {
 	Someone
 } from '../../../bindings/foxterm/internal/adapter/remote/api';
 export type { Port, State as Computer } from '../../../bindings/foxterm/internal/adapter/remote/client';
-export type { ActivePort, DeviceInfo, ScreenSharing, SwitchState } from '../../../bindings/foxterm/internal/adapter/remote/host';
+export type { ActiveEditor, ActivePort, DeviceInfo, ScreenSharing, SwitchState } from '../../../bindings/foxterm/internal/adapter/remote/host';
 export type { Event as AccessEvent } from '../../../bindings/foxterm/internal/domain/access';
 export type {
 	Access,

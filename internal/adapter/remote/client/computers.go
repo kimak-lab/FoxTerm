@@ -259,7 +259,6 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 		OnPresence: c.cfg.OnPresence, OnControl: c.cfg.OnControl, OnControlNews: c.cfg.OnControlNews,
 		OnDraft:    c.cfg.OnDraft,
 		OnComments: c.cfg.OnComments,
-		OnCommand:  func(command string) { _ = hosts.SetCommand(h.ID, command) },
 		OnProjects: func(projects []session.Project) {
 			c.keepPorts(h.ID, projects)
 			c.onProjects(h.ID, projects)
@@ -316,10 +315,10 @@ func (c *Computers) Get(id string) (*Client, error) {
 }
 
 // Add asks for approval on another computer, and connects to it. It waits until the user has decided
-// there. onCode gets the code that both computers must show. command can be empty.
-func (c *Computers) Add(ctx context.Context, name, address, command string, onCode func(string)) (string, error) {
-	name, address = access.CleanName(name), strings.TrimSpace(address)
-	if err := CheckAddress(address); err != nil {
+// there. onCode gets the code that both computers must show.
+func (c *Computers) Add(ctx context.Context, name, address string, onCode func(string)) (string, error) {
+	name, address = access.CleanName(name), withoutSSH(strings.TrimSpace(address))
+	if _, _, err := ParseAddress(address); err != nil {
 		return "", err
 	}
 	hosts, err := c.open()
@@ -341,7 +340,7 @@ func (c *Computers) Add(ctx context.Context, name, address, command string, onCo
 		return "", err
 	}
 	device, _ := os.Hostname()
-	h, err := Pair(ctx, Config{Host: Host{Name: name, Address: address, Command: strings.TrimSpace(command)}, Key: key, App: c.cfg.App, Open: c.cfg.Open}, device, onCode)
+	h, err := Pair(ctx, Config{Host: Host{Name: name, Address: address}, Key: key, App: c.cfg.App, Open: c.cfg.Open}, device, onCode)
 	if err != nil {
 		return "", err
 	}
@@ -361,6 +360,59 @@ func (c *Computers) Add(ctx context.Context, name, address, command string, onCo
 	}
 	c.cfg.OnChange()
 	return h.ID, nil
+}
+
+// SetEditors lets editors here open projects of a computer, or not. Package editorgate has to be told, see WithEditors.
+func (c *Computers) SetEditors(id string, on bool) error {
+	c.changing.Lock()
+	defer c.changing.Unlock()
+	hosts, err := c.open()
+	if err != nil {
+		return err
+	}
+	list := hosts.List()
+	i := slices.IndexFunc(list, func(h Host) bool { return h.ID == id })
+	if i < 0 {
+		return errors.New("This computer was removed.")
+	}
+	list[i].Editors = on
+	if err := hosts.Put(list[i]); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	one := c.clients[id]
+	c.mu.Unlock()
+	if one != nil {
+		one.mu.Lock()
+		one.host.Editors = on
+		one.mu.Unlock()
+	}
+	c.cfg.OnChange()
+	return nil
+}
+
+// WithEditors returns the IDs of the computers that SetEditors has turned editors on for.
+func (c *Computers) WithEditors() ([]string, error) {
+	hosts, err := c.open()
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, h := range hosts.List() {
+		if h.Editors {
+			out = append(out, h.ID)
+		}
+	}
+	return out, nil
+}
+
+// Name returns what the user calls a computer, or "" if there is none.
+func (c *Computers) Name(id string) string {
+	one, err := c.Get(id)
+	if err != nil {
+		return ""
+	}
+	return one.State().Name
 }
 
 // Remove disconnects from a computer and forgets it, with its ports. Its terminals keep running there.

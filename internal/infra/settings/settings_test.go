@@ -139,7 +139,7 @@ func TestSaveAndLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := settings.Settings{
-		Theme: settings.System, Font: "Fira Code", FontSize: 16, Scrollback: 50_000, Kind: session.Shell,
+		Theme: settings.System, Font: "Fira Code", FontSize: 16, Scrollback: 50_000, Kind: session.Shell, RemotePort: 30_000,
 		Claude: settings.Agent{Model: "opus", PermissionMode: session.DefaultMode}, Codex: settings.Agent{Model: "", PermissionMode: session.AutoMode}, Programs: settings.Programs{Shell: exe, Browser: exe},
 		Notifications: settings.Notifications{Enabled: true, Send: true, Details: true, Sound: true,
 			Muted:     []settings.MutedProject{{ID: "one", Name: "playground"}, {ID: "pc:two", Name: "api"}},

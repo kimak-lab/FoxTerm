@@ -170,6 +170,27 @@ func TestRights(t *testing.T) {
 		}
 	}
 
+	// Editors are off at first, and are then only for this device.
+	for _, on := range []bool{false, true, false} {
+		if err := s.SetEditors(d.ID, on); err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range []string{"editor-check", "editor-on", "editor-open", "editor-window", "editor-close"} {
+			if err := open(t, folder).Can(d.ID, op); on != (err == nil) || !on && !errors.Is(err, access.ErrEditorsOff) {
+				t.Errorf("%q: %v", op, err)
+			}
+			if err := s.Can(access.DeviceID(newDevice(t)), op); !errors.Is(err, access.ErrUnknownDevice) {
+				t.Errorf("%q of an unknown device: %v", op, err)
+			}
+			if err := s.Can(d.ID, access.AgentPrefix+op); !errors.Is(err, access.ErrNoRight) {
+				t.Errorf("%q of agents: %v", op, err)
+			}
+		}
+	}
+	if s.SetEditors("x", true) == nil {
+		t.Error("a device that is not there")
+	}
+
 	if err := s.Can(d.ID, "presence"); err != nil {
 		t.Error(err)
 	}

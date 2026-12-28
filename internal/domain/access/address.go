@@ -7,6 +7,10 @@ import (
 	"slices"
 )
 
+// DefaultPort is the one that the host listens on, and that an address without a port means. It is below the ports that
+// systems give to programs that do not ask for one.
+const DefaultPort = 27443
+
 // allowed are the addresses of local networks and VPNs. There is no setting to add others: over the
 // internet, a VPN is required.
 var allowed = []netip.Prefix{
@@ -32,8 +36,8 @@ func plain(a netip.Addr) netip.Addr { return a.Unmap().WithZone("") }
 // ErrAddress means that a connection does not come from another computer in a local network or VPN.
 var ErrAddress = errors.New("the connection does not come from a local network or a VPN")
 
-// CheckAddrs checks the two ends of a connection that sshd has accepted, as text. An agent on this
-// computer can also run ssh, so a connection from one of its own addresses, which local returns, is refused.
+// CheckAddrs checks the two ends of a connection, as text. An agent on this computer can also connect to it, so a
+// connection from one of its own addresses, which local returns, is refused.
 func CheckAddrs(from, to string, local func() ([]netip.Addr, error)) error {
 	var ends [2]netip.Addr
 	for i, s := range []string{from, to} {

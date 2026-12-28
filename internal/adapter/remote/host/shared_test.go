@@ -405,7 +405,9 @@ func TestSharedDraftOfProjectsThatMayNotBeSeen(t *testing.T) {
 	}
 	owner, _ := a.approved("Laptop")
 	rani, raniDevice := a.approved("Rani")
+	mu.Lock()
 	guest = raniDevice.ID
+	mu.Unlock()
 	mine := owner.openDraft(one.ID)
 	hers := rani.openDraft(one.ID)
 	other := rani.openDraft(two.ID)
@@ -544,7 +546,7 @@ func TestSharedDraftInTheWindow(t *testing.T) {
 	var mu sync.Mutex
 	var states []api.DraftState
 	dir := t.TempDir()
-	w := NewSwitch(SwitchConfig{Vault: hostkeys.Vault(filepath.Join(dir, "remote")), Files: localfiles.System{}, Addrs: local.Addrs, Socket: filepath.Join(dir, "r"), Manager: a.manager, OnChange: func() {},
+	w := NewSwitch(SwitchConfig{Vault: hostkeys.Vault(filepath.Join(dir, "remote")), Files: localfiles.System{}, Addrs: local.Addrs, Listen: listenFor(filepath.Join(dir, "r")), Manager: a.manager, OnChange: func() {},
 		OnDraft: func(s api.DraftState) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -594,10 +596,10 @@ func TestSharedDraftInTheWindow(t *testing.T) {
 	}
 
 	// It stays while remote access is turned on and off.
-	if err := w.Set(true); err != nil {
+	if err := w.Set(true, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.Set(false); err != nil {
+	if err := w.Set(false, 1); err != nil {
 		t.Fatal(err)
 	}
 	if opened, err = w.OpenDraft(api.DraftOpenArgs{Terminal: one.ID}); err != nil || opened.Text == nil || *opened.Text != "from here" {

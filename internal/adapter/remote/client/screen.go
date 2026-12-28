@@ -418,7 +418,7 @@ func (v *screenViewer) connect(terminals *link) error {
 		case <-ctx.Done():
 		}
 	}()
-	conn, _, hello, err := dial(WithOwnConnection(ctx, api.ScreenHello(cfg.App)), cfg, wire.Pin(cfg.Host.Key))
+	conn, hello, err := dial(withHello(ctx, api.ScreenHello(cfg.App)), cfg, wire.Pin(cfg.Host.Key))
 	if err != nil {
 		return err
 	}

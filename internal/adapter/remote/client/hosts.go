@@ -1,5 +1,5 @@
-// Package client uses the terminals of another computer with FoxTerm. It connects over the ssh
-// program of the system, and connects again when the network was gone.
+// Package client uses the terminals of another computer with FoxTerm. It connects with package h3, and connects
+// again when the network was gone.
 package client
 
 import (
@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"slices"
 	"strings"
 	"sync"
-	"unicode"
 
 	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/store"
@@ -22,22 +22,29 @@ type Host struct {
 	// ID is made on this computer. The IDs of its projects and terminals start with it.
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Address is what the user would give to ssh, such as user@computer or a name from its settings.
+	// Address is the name or the IP address of the computer, with its port if that is not the usual one.
 	Address string `json:"address"`
-	// Command starts "foxterm connect" there. It is empty until one was found.
-	Command string `json:"command,omitempty"`
+	// Editors lets editors here open projects of it. The user of it must allow that too.
+	Editors bool `json:"editors,omitzero"`
 	// Key is the one that the computer had when it was added.
 	Key ed25519.PublicKey `json:"key"`
 }
 
-// CheckAddress refuses what ssh could take for an option, or what cannot be an address.
-func CheckAddress(address string) error {
-	if address == "" || strings.HasPrefix(address, "-") || strings.ContainsFunc(address, func(r rune) bool {
-		return unicode.IsSpace(r) || !unicode.IsPrint(r)
-	}) {
-		return errors.New("Enter an address as for ssh, such as name@computer.")
+// withoutSSH changes an address from before version 0.14, which was for ssh: name@computer or ssh://name@computer:22.
+// A name that only the settings of ssh know stays, and cannot be found then.
+func withoutSSH(address string) string {
+	rest, isURL := strings.CutPrefix(address, "ssh://")
+	_, after, found := strings.Cut(rest, "@")
+	if found {
+		rest = after
 	}
-	return nil
+	if isURL {
+		rest = strings.TrimSuffix(rest, "/")
+		if host, _, err := net.SplitHostPort(rest); err == nil {
+			rest = host // the port was the one of ssh
+		}
+	}
+	return rest
 }
 
 // Hosts is the list of computers that the user has added.
@@ -60,8 +67,11 @@ func OpenHosts(folder Folder) (*Hosts, error) {
 		return nil, fmt.Errorf("the list of computers is corrupt: %w", err)
 	}
 	h.list = slices.DeleteFunc(h.list, func(o Host) bool {
-		return len(o.Key) != ed25519.PublicKeySize || o.ID == "" || CheckAddress(o.Address) != nil
+		return len(o.Key) != ed25519.PublicKeySize || o.ID == "" || o.Address == ""
 	})
+	for i, o := range h.list {
+		h.list[i].Address = withoutSSH(o.Address)
+	}
 	return h, nil
 }
 
@@ -101,19 +111,6 @@ func (h *Hosts) Put(host Host) error {
 	} else {
 		next = append(next, host)
 	}
-	return h.saveLocked(next)
-}
-
-// SetCommand keeps the command that has worked, if the computer is still in the list.
-func (h *Hosts) SetCommand(id, command string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	next := slices.Clone(h.list)
-	i := slices.IndexFunc(next, func(o Host) bool { return o.ID == id })
-	if i < 0 || next[i].Command == command {
-		return nil
-	}
-	next[i].Command = command
 	return h.saveLocked(next)
 }
 

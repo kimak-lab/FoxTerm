@@ -33,8 +33,9 @@ const (
 // retryAfter is the time between attempts to connect again. The last one repeats.
 var retryAfter = []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second}
 
-// Open connects to "foxterm connect" on a host. SSH.Open is the real one.
-type Open func(ctx context.Context, address, command string) (conn net.Conn, usedCommand string, err error)
+// Open connects to a host. Dial is the real one. Each connection has its own way through the network, so that typing
+// does not wait behind the screen or a file.
+type Open func(ctx context.Context, address string) (net.Conn, error)
 
 type Config struct {
 	Host Host
@@ -47,8 +48,6 @@ type Config struct {
 	OnOutput func(session.Output)
 	// OnChange is called when State has changed.
 	OnChange func()
-	// OnCommand is told which command has worked.
-	OnCommand func(command string)
 	// OnProjects is told all projects of the host, with its IDs, each time the host sends them.
 	OnProjects func(projects []session.Project)
 	// OnPresence is called when People has changed.
@@ -88,10 +87,10 @@ type State struct {
 	OS     string `json:"os"`
 	Status Status `json:"status"`
 	// Message says why there is no connection.
-	Message string `json:"message"`
-	// Login means that ssh needs the user, in a terminal.
-	Login    bool              `json:"login"`
+	Message  string            `json:"message"`
 	Projects []session.Project `json:"projects"`
+	// Editors is the choice of Host.
+	Editors bool `json:"editors"`
 	// Fresh means that the host has sent Projects over the current connection. Otherwise they are from an
 	// earlier one, also for a moment while Status is Online.
 	Fresh bool `json:"-"`
@@ -114,7 +113,6 @@ type Client struct {
 	os       string
 	status   Status
 	message  string
-	login    bool
 	projects []session.Project // with the IDs of the host
 	fresh    bool              // projects are from the current connection, or from the last one
 	link     *link             // nil while offline
@@ -199,7 +197,7 @@ func (c *Client) run(ctx context.Context) {
 			c.forward.offAll(err.Error())
 		}
 		c.set(func() {
-			c.status, c.message, c.login = Waiting, err.Error(), e != nil && e.Login
+			c.status, c.message = Waiting, err.Error()
 			if permanent {
 				c.status = Stopped
 			}
@@ -216,7 +214,7 @@ func (c *Client) run(ctx context.Context) {
 			return
 		}
 		if permanent {
-			c.set(func() { c.status, c.message, c.login = Connecting, "", false })
+			c.set(func() { c.status, c.message = Connecting, "" })
 		}
 	}
 }
@@ -230,19 +228,19 @@ func (c *Client) set(fn func()) {
 }
 
 // dial connects, and proves both computers to each other.
-func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn, command string, hello wire.Hello, err error) {
-	raw, command, err := cfg.Open(ctx, cfg.Host.Address, cfg.Host.Command)
+func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn, hello wire.Hello, err error) {
+	raw, err := cfg.Open(ctx, cfg.Host.Address)
 	if err != nil {
-		return nil, "", hello, err
+		return nil, hello, err
 	}
 	conn, err = wire.Client(ctx, raw, cfg.Key, accept)
 	if err != nil {
 		raw.Close()
-		return nil, "", hello, err
+		return nil, hello, err
 	}
 	_ = conn.SetDeadline(time.Now().Add(OpenTimeout))
 	mine := api.Hello(cfg.App)
-	if own, ok := ctx.Value(ownConnection{}).(wire.Hello); ok {
+	if own, ok := ctx.Value(purpose{}).(wire.Hello); ok {
 		mine = own
 	}
 	_, hello, err = wire.Greet(conn, mine)
@@ -252,10 +250,10 @@ func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn,
 		if errors.As(err, &version) {
 			err = &Error{Permanent: true, Message: err.Error()}
 		}
-		return nil, "", hello, err
+		return nil, hello, err
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return conn, command, hello, nil
+	return conn, hello, nil
 }
 
 // session connects once, and returns when the connection has ended. online tells whether it was made.
@@ -265,7 +263,7 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	cfg.Host = c.host
 	c.mu.Unlock()
 	otherKey := false
-	conn, command, hello, err := dial(ctx, cfg, func(key ed25519.PublicKey) error {
+	conn, hello, err := dial(ctx, cfg, func(key ed25519.PublicKey) error {
 		err := wire.Pin(cfg.Host.Key)(key)
 		otherKey = err != nil
 		return err
@@ -313,12 +311,9 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	if slices.Contains(l.features, api.FeatureComments) {
 		l.tell(api.CommentCounts, nil) // the counts come as events from now on
 	}
-	if command != cfg.Host.Command && c.cfg.OnCommand != nil {
-		c.cfg.OnCommand(command)
-	}
 	c.mu.Lock()
-	c.host.Command, c.os = command, hello.OS
-	c.link, c.status, c.message, c.login = l, Online, "", false
+	c.os = hello.OS
+	c.link, c.status, c.message = l, Online, ""
 	watches := slices.Clone(c.watches)
 	c.mu.Unlock()
 	c.cfg.OnChange()
@@ -364,7 +359,7 @@ func (c *Client) State() State {
 	defer c.mu.Unlock()
 	return State{
 		ID: c.host.ID, Name: c.host.Name, Address: c.host.Address, OS: c.os,
-		Status: c.status, Message: c.message, Login: c.login, Projects: c.projectsLocked(), Fresh: c.status == Online && c.fresh,
+		Status: c.status, Message: c.message, Projects: c.projectsLocked(), Editors: c.host.Editors, Fresh: c.status == Online && c.fresh,
 		Ports: ports,
 	}
 }
@@ -767,14 +762,14 @@ func (c *Client) ListFolder(path, child string) (out api.Folder, err error) {
 }
 
 // Pair asks for approval on a host that is not known yet. onCode gets the code to compare with the
-// one on the host. The connection to the host was made by ssh, which has checked its key, so the key
-// of the app there is accepted and kept.
+// one on the host. Until the user has done that, nothing says who the host is: its key is accepted, and only kept once
+// it has approved this computer.
 func Pair(ctx context.Context, cfg Config, deviceName string, onCode func(code string)) (Host, error) {
 	host := cfg.Host
 	if host.Name != access.CleanName(host.Name) || host.Name == "" {
 		return Host{}, errors.New("Enter a name for the computer.")
 	}
-	conn, command, _, err := dial(ctx, cfg, func(ed25519.PublicKey) error { return nil })
+	conn, _, err := dial(ctx, cfg, func(ed25519.PublicKey) error { return nil })
 	if err != nil {
 		return Host{}, err
 	}
@@ -789,6 +784,6 @@ func Pair(ctx context.Context, cfg Config, deviceName string, onCode func(code s
 		}
 		return Host{}, err
 	}
-	host.ID, host.Key, host.Command = strings.ToLower(rand.Text()[:10]), conn.Peer, command
+	host.ID, host.Key = strings.ToLower(rand.Text()[:10]), conn.Peer
 	return host, nil
 }

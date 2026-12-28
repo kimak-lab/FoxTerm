@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -89,7 +88,7 @@ func startAppScreen(t *testing.T, folder, store string, system shared.System) *a
 		t.Fatal(ok, err)
 	}
 	go control.Serve(hooks, a.manager, nil, func() {})
-	l, err := host.Listen(a.socket)
+	l, err := listenAt(a.socket)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,19 +113,13 @@ func (a *app) useFakeShell() {
 	a.manager.Configure(session.Options{Claude: exe, Codex: exe, Shell: exe})
 }
 
-// open connects like "foxterm connect" does.
-func (a *app) open(context.Context, string, string) (net.Conn, string, error) {
-	conn, err := net.Dial("unix", a.socket)
+// open is the Open of the clients.
+func (a *app) open(context.Context, string) (net.Conn, error) {
+	conn, err := dialAt(a.socket)
 	if err != nil {
-		return nil, "", &Error{Message: err.Error()}
+		return nil, &Error{Message: err.Error()}
 	}
-	line, _ := json.Marshal(api.Caller{From: "100.64.77.2", To: "100.64.77.1"})
-	_, _ = conn.Write(append(line, '\n'))
-	status := make([]byte, 3)
-	if _, err := io.ReadFull(conn, status); err != nil || string(status) != "ok\n" {
-		return nil, "", fmt.Errorf("%q %v", status, err)
-	}
-	return conn, "foxterm connect", nil
+	return conn, nil
 }
 
 // screen collects the output of the viewers, as the app window does.
@@ -418,7 +411,7 @@ func TestPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := <-done
-	if got.err != nil || !got.host.Key.Equal(a.access.Key().Public()) || got.host.ID == "" || got.host.Command != "foxterm connect" {
+	if got.err != nil || !got.host.Key.Equal(a.access.Key().Public()) || got.host.ID == "" {
 		t.Fatalf("%+v", got)
 	}
 	c, _ := a.clientWith(key, got.host.Key, a.open)
@@ -436,13 +429,13 @@ func TestErrorsThatStop(t *testing.T) {
 	}{
 		"not approved": {a.access.Key().Public().(ed25519.PublicKey), a.open, "not approved"},
 		"another key":  {newKey(t).Public().(ed25519.PublicKey), a.open, "different key"},
-		"refused by ssh": {newKey(t).Public().(ed25519.PublicKey), func(context.Context, string, string) (net.Conn, string, error) {
-			return nil, "", &Error{Message: "Permission denied (publickey).", Permanent: true, Login: true}
-		}, "Permission denied"},
+		"wrong address": {newKey(t).Public().(ed25519.PublicKey), func(context.Context, string) (net.Conn, error) {
+			return nil, &Error{Message: "Not in your local network.", Permanent: true}
+		}, "Not in your"},
 	} {
 		client, _ := a.clientWith(key, c.hostKey, c.open)
 		eventually(t, name, func() bool { return client.State().Status == Stopped })
-		if s := client.State(); !strings.Contains(s.Message, c.want) || s.Login != (name == "refused by ssh") {
+		if s := client.State(); !strings.Contains(s.Message, c.want) {
 			t.Errorf("%s: %+v", name, s)
 		}
 		if err := client.Input("h1:x", "x", "x", ""); !errors.Is(err, errOffline) {
@@ -480,10 +473,10 @@ func TestHostRestarts(t *testing.T) {
 	a := startApp(t, folder, store)
 	var mu sync.Mutex
 	current := a
-	c, _ := a.client(func(ctx context.Context, x, y string) (net.Conn, string, error) {
+	c, _ := a.client(func(ctx context.Context, x string) (net.Conn, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		return current.open(ctx, x, y)
+		return current.open(ctx, x)
 	})
 	eventually(t, "online", isOnline(c))
 	p, err := c.CreateProject("work", t.TempDir())
@@ -525,32 +518,26 @@ func TestHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := newKey(t).Public().(ed25519.PublicKey)
-	for _, bad := range []string{"", "-oProxyCommand=x", "a b", "a\nb", "a\x00"} {
-		if CheckAddress(bad) == nil {
-			t.Errorf("%q was accepted", bad)
-		}
-	}
 	if err := h.Put(Host{ID: "a", Name: "Desktop", Address: "me@desktop", Key: key}); err != nil {
 		t.Fatal(err)
 	}
 	if h.Put(Host{ID: "b", Name: "desktop", Address: "x", Key: key}) == nil || h.Put(Host{ID: "b", Name: "x\ny", Address: "x", Key: key}) == nil {
 		t.Error("a bad name was accepted")
 	}
-	if err := h.Put(Host{ID: "a", Name: "Desktop", Address: "me@desktop", Command: "x", Key: key}); err != nil {
+	if err := h.Put(Host{ID: "a", Name: "Desktop", Address: "me@desktop", Key: key}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.Put(Host{ID: "b", Name: "Server", Address: "server", Key: key}); err != nil {
 		t.Fatal(err)
 	}
 	h, err = OpenHosts(hostkeys.Vault(folder))
-	if err != nil || len(h.List()) != 2 || h.List()[0].Command != "x" {
+	if err != nil || len(h.List()) != 2 || h.List()[0].Address != "desktop" {
 		t.Fatal(h.List(), err)
 	}
 	if err := h.Remove("a"); err != nil || len(h.List()) != 1 {
 		t.Error(h.List(), err)
 	}
-	// A file that was changed by hand cannot bring an option for ssh.
-	list := []Host{{ID: "x", Name: "x", Address: "-oProxyCommand=x", Key: key}, {ID: "y", Name: "y", Address: "y"}}
+	list := []Host{{ID: "x", Name: "x", Key: key}, {ID: "y", Name: "y", Address: "y"}}
 	body, _ := json.Marshal(list)
 	if err := os.WriteFile(filepath.Join(folder, "hosts.json"), body, 0o600); err != nil {
 		t.Fatal(err)

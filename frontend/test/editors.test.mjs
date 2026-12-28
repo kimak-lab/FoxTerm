@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { installed, lastUsed, openLabel } from '../src/lib/domain/editors.ts';
+import { editorsWarning, installed, lastUsed, openLabel } from '../src/lib/domain/editors.ts';
 
 const of = (id, name, path) => ({ id, name, path, remoteNote: '' });
 const code = of('vscode', 'VS Code', '');
@@ -26,5 +26,9 @@ test('the last editor is remembered for each computer', () => {
 
 test('the label says where the project is', () => {
 	assert.equal(openLabel(cursor), 'Open in Cursor');
-	assert.equal(openLabel(zed, 'desktop'), 'Open in Zed, on desktop over ssh');
+	assert.equal(openLabel(zed, 'desktop'), 'Open in Zed, on desktop');
+});
+
+test('the warning says that agents may run commands there', () => {
+	assert.match(editorsWarning('desktop'), /including agents, .* run commands on desktop\./);
 });

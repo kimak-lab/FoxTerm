@@ -123,7 +123,7 @@ func InChild() bool { return os.Getenv(ChildMarker) != "" || markedAncestor() }
 func Ancestors() []int {
 	var pids []int
 	// On Windows, the ID of a parent that has exited can be reused, even by one of its descendants.
-	for pid := os.Getppid(); pid > 1 && !slices.Contains(pids, pid); pid = parent(pid) {
+	for pid := os.Getppid(); pid > 1 && !slices.Contains(pids, pid); pid = Parent(pid) {
 		pids = append(pids, pid)
 	}
 	return pids

@@ -36,11 +36,11 @@ func Path() (string, error) {
 	return filepath.Join(dir, socketName), nil
 }
 
-// Find returns the locations of the socket and of the one for other computers, without
-// creating anything. The app only opens the second one while remote access is on.
-func Find() (control, remote string, err error) {
+// EditorPath returns the location of the socket for editors, without creating anything. The app only opens it while an
+// editor may connect.
+func EditorPath() (string, error) {
 	dir, err := socketFolder()
-	return filepath.Join(dir, socketName), filepath.Join(dir, "remote.sock"), err
+	return filepath.Join(dir, "editor.sock"), err
 }
 
 func socketFolder() (string, error) {

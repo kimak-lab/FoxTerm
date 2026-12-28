@@ -35,6 +35,9 @@ type Log struct {
 
 func openLog(path string) *Log { return &Log{path: path} }
 
+// logs has one Log for each file, because two of them could remove what the other one writes.
+var logs sync.Map
+
 // Add writes an event. If that fails, the app goes on: access does not depend on the log.
 func (l *Log) Add(e access.Event) {
 	l.mu.Lock()

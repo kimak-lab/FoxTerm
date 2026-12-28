@@ -7,10 +7,8 @@ import (
 	"errors"
 	"io"
 	"net"
-	"os"
 	"regexp"
 	"testing"
-	"time"
 )
 
 func newKey(t *testing.T) ed25519.PrivateKey {
@@ -174,109 +172,4 @@ func TestSessionsAreNotResumed(t *testing.T) {
 	if c.conn != nil && c.conn.ConnectionState().DidResume {
 		t.Error("the session was resumed")
 	}
-}
-
-// ssh starts out as a child process with two pipes.
-func TestStdio(t *testing.T) {
-	r1, w1, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	r2, w2, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	client, host := newKey(t), newKey(t)
-	a, b := Stdio(r1, w2), Stdio(r2, w1)
-	done := make(chan error, 1)
-	go func() {
-		c, err := Server(t.Context(), b, host, Pin(public(client)))
-		if err != nil {
-			done <- err
-			return
-		}
-		if _, _, err := Welcome(c, hello("host", 1, 1)); err != nil {
-			done <- err
-			return
-		}
-		w := NewWriter(c, MaxToClient)
-		for i := range 50 {
-			if err := w.Output(uint32(i), make([]byte, 100_000)); err != nil {
-				done <- err
-				return
-			}
-		}
-		done <- c.Close()
-	}()
-	c, err := Client(t.Context(), a, client, Pin(public(host)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := Greet(c, hello("client", 1, 1)); err != nil {
-		t.Fatal(err)
-	}
-	r := NewReader(c, MaxToClient)
-	for i := range 50 {
-		_, body, err := r.Next()
-		if err != nil {
-			t.Fatal(i, err)
-		}
-		if watch, data, err := ParseOutput(body); watch != uint32(i) || len(data) != 100_000 || err != nil {
-			t.Fatal(watch, len(data), err)
-		}
-	}
-	// The end is told apart from a connection that broke.
-	if _, _, err := r.Next(); err != io.EOF {
-		t.Error(err)
-	}
-	if err := <-done; err != nil {
-		t.Error(err)
-	}
-	c.Close()
-	if _, err := w1.Write([]byte("x")); err == nil {
-		t.Error("the pipe is still open")
-	}
-}
-
-// stuck never finishes a read or write, like a connection that hangs.
-type stuck struct{}
-
-func (stuck) Read([]byte) (int, error)  { select {} }
-func (stuck) Write([]byte) (int, error) { select {} }
-func (stuck) Close() error              { select {} }
-
-func TestStdioCanAlwaysBeStopped(t *testing.T) {
-	soon := func(what string, fn func()) {
-		t.Helper()
-		done := make(chan struct{})
-		go func() { fn(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("%s hangs", what)
-		}
-	}
-	soon("the handshake", func() {
-		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
-		defer cancel()
-		if _, err := Client(ctx, Stdio(stuck{}, stuck{}), newKey(t), anyKey); err == nil {
-			t.Error("connected to nothing")
-		}
-	})
-	soon("reading", func() {
-		c := Stdio(stuck{}, stuck{})
-		if err := c.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
-			t.Error(err)
-		}
-		if _, err := c.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
-			t.Error(err)
-		}
-		time.AfterFunc(50*time.Millisecond, func() { c.Close() })
-		if err := c.SetReadDeadline(time.Time{}); err != nil {
-			t.Error(err)
-		}
-		if _, err := c.Read(make([]byte, 1)); err == nil {
-			t.Error("read from nothing")
-		}
-	})
 }

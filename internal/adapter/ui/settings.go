@@ -55,8 +55,8 @@ type SettingsService struct {
 	app     *application.App
 	window  *application.WebviewWindow
 	manager *sessions.Manager
-	// remote turns remote access on or off.
-	remote func(on bool) error
+	// remote turns remote access on, on a port, or off.
+	remote func(on bool, port int) error
 	// notifying is told whether the user wants notifications at all, when the settings are applied.
 	notifying func(on bool)
 	// changed is told when the app itself has changed the settings, so that the page gets them.
@@ -131,16 +131,17 @@ func (s *SettingsService) Save(next settings.Settings) (SettingsState, error) {
 	if err := s.system.Check(next, s.get()); err != nil {
 		return SettingsState{}, err
 	}
-	before := s.get().RemoteAccess
-	if next.RemoteAccess != before {
-		if err := s.remote(next.RemoteAccess); err != nil {
+	before := s.get()
+	changed := next.RemoteAccess != before.RemoteAccess || next.RemoteAccess && next.RemotePort != before.RemotePort
+	if changed {
+		if err := s.remote(next.RemoteAccess, next.RemotePort); err != nil {
 			return SettingsState{}, err
 		}
 	}
 	if err := s.system.Save(next); err != nil {
 		// The other way around, it stays off: that is what the user wants now.
-		if next.RemoteAccess && !before {
-			_ = s.remote(false)
+		if changed && next.RemoteAccess {
+			_ = s.remote(before.RemoteAccess, before.RemotePort)
 		}
 		return SettingsState{}, err
 	}

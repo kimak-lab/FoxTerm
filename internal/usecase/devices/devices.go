@@ -216,6 +216,18 @@ func (s *Store) SetAgents(id string, a access.Agents) error {
 	})
 }
 
+// SetEditors lets the editors on a device open projects of this computer, or not.
+func (s *Store) SetEditors(id string, on bool) error {
+	return s.change(func(list []access.Device) ([]access.Device, error) {
+		i := slices.IndexFunc(list, func(d access.Device) bool { return d.ID == id })
+		if i < 0 {
+			return nil, errors.New("This device is no longer approved.")
+		}
+		list[i].Editors = on
+		return list, nil
+	})
+}
+
 // Add approves a device under the name that the owner chose.
 func (s *Store) Add(key ed25519.PublicKey, name string) (access.Device, error) {
 	if len(key) != ed25519.PublicKeySize {

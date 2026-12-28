@@ -60,7 +60,7 @@ The code has layers, and imports only go inwards, to the domain:
 |---|---|---|
 | `internal/domain` | Types and rules, and the interfaces (ports) for what they need from outside | `domain`. No other modules, and nothing of the system: no `os`, `os/exec`, `net`, or `syscall` |
 | `internal/usecase` | What the app does, with those ports | `domain`, `usecase`, under the same limits |
-| `internal/adapter` | The ways into the app: the window, the control socket, MCP, and remote access | `domain`, `usecase`, `adapter`. Only `remote/ssh` runs a program |
+| `internal/adapter` | The ways into the app: the window, the control socket, MCP, and remote access | `domain`, `usecase`, `adapter`. None of them runs a program |
 | `internal/infra` | What does the work on this system: terminals, files, Git, browsers, language servers | `domain`, `infra` |
 | `internal/bootstrap` | Puts it all together. `main.go` calls it with what is built into the binary | everything |
 
@@ -80,9 +80,11 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/adapter/control` | The socket between the app, `mcp`, and `hook` |
 | `internal/adapter/mcpserver` | MCP tools |
 | `internal/adapter/webguard` | Which calls of the page reach Go, and which pages the window may show |
-| `internal/adapter/remote` | Remote access: the connection (`wire`, `api`, `connect`, `ssh`), and both sides of it (`host`, `client`) |
+| `internal/adapter/remote` | Remote access: the connection (`h3`, `wire`, `api`), and both sides of it (`host`, `client`). The host and client tests use a Unix socket, or HTTP/3 with `TEST_H3=1` |
+| `internal/adapter/editorgate` | Which editors on this computer may connect to another one, and the ssh that they speak with FoxTerm |
 | `internal/infra/{pty,emulator,agentcli,procenv}` | Running programs in a terminal (a PTY on Linux and macOS, ConPTY on Windows), reading their screen, and the commands and environment of the AI CLIs |
 | `internal/infra/{browser,lsp,worktree,screen,files}` | Browsers and their profiles, language servers, Git worktrees, sharing the screen, and reading files |
+| `internal/infra/{editorgate,editorhost}` | The socket for editors, which program is behind a connection, and the settings of ssh. On the host: the shell and the files for them |
 | `internal/infra/{editor,programs}` | Editors that projects open in, and finding and starting programs of the user, which browsers use too |
 | `internal/infra/{storage,settings,hostkeys,socket,update}` | Stored files, the settings, the keys of remote access, the place of the socket, and signed releases |
 | `internal/infra/local` | The ports of the sessions, put together for this computer |

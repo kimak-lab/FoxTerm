@@ -21,7 +21,7 @@ FoxTerm is a desktop app for Linux and Windows for running interactive Claude Co
 - **Status at a glance**: the window title tells you how many sessions are waiting for you.
 - **Control over MCP**: an agent can start a session, send a prompt, wait for the answer, and read the screen.
 - **You keep the approvals**: permission and folder trust dialogs can only be answered in the app window.
-- **Your other computers**: use the terminals of one computer from another one, over ssh, and let your agents open sessions there. Both are off until you turn them on.
+- **Your other computers**: use the terminals of one computer from another one, without an ssh server, and let your agents open sessions there. Both are off until you turn them on.
 - **A browser for your pages**: open the page of a project in Chrome or Brave, with logins that are kept apart from your own browser, or with a profile that you already have there.
 - **Signed updates**: every release is signed, and the app checks the signature before it updates itself.
 
@@ -161,7 +161,7 @@ To change files, open them in VS Code, Cursor, or Zed. The button with the arrow
 
 - FoxTerm looks for the editors in the usual places and on `PATH`, but never inside your project folders. Choose another program in **Settings > General**. On Windows, it must be an `.exe` file.
 - VS Code and Cursor cannot go to a line in a file with a colon in its path.
-- A project of another computer opens [over ssh](docs/remote-access.md#open-a-project-of-the-host-in-an-editor), in the editor on this computer.
+- A project of another computer opens [through FoxTerm](docs/remote-access.md#open-a-project-of-the-host-in-an-editor), in the editor on this computer. This is off until you allow it on both.
 - Agents cannot open an editor.
 
 #### Go to definition, information, and errors
@@ -188,7 +188,7 @@ The panel also shows [files of another computer](docs/remote-access.md#read-file
 
 ### Remote access
 
-FoxTerm can show the projects and terminals of another computer of yours, over ssh. Turn on **Settings > Remote access** on that computer, then choose **Add computer** in the sidebar of this one. Both must be in the same local network or VPN. [The guide](docs/remote-access.md) explains how to set it up, and what it does and does not protect.
+FoxTerm can show the projects and terminals of another computer of yours. They connect over HTTP/3, and need no ssh server. Turn on **Settings > Remote access** on that computer, then choose **Add computer** in the sidebar of this one. Both must be in the same local network or VPN. [The guide](docs/remote-access.md) explains how to set it up, and what it does and does not protect.
 
 You can also [open a port of that computer](docs/remote-access.md#open-a-port-of-the-host), such as a dev server, on `localhost` of this one. It is only open while you turn it on.
 

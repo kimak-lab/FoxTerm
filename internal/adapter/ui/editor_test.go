@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -46,6 +47,8 @@ func TestOpenInEditor(t *testing.T) {
 	fake := &fakeEditors{}
 	last := map[string]editor.ID{}
 	errGone := errors.New("gone")
+	var refused error
+	var allowed []string
 	s := &EditorService{
 		editors: fake, avoid: func() []string { return []string{dir} }, chosen: func() map[editor.ID]string { return nil },
 		folder: func(id string) (string, error) {
@@ -57,12 +60,16 @@ func TestOpenInEditor(t *testing.T) {
 		computer: func(id string) (client.State, error) {
 			switch id {
 			case "pc":
-				// Not connected, with what was known before.
-				return client.State{Address: "me@desktop", Status: client.Stopped, Projects: []session.Project{{ID: "pc:api", Path: "/src/api"}, {ID: "pc:bad", Path: "~/x"}}}, nil
+				return client.State{Editors: true, Projects: []session.Project{{ID: "pc:api", Path: "/src/api"}, {ID: "pc:bad", Path: "~/x"}}}, nil
 			case "odd":
-				return client.State{Address: `DOMAIN\me@desktop`, Projects: []session.Project{{ID: "odd:api", Path: "/src/api"}}}, nil
+				return client.State{Projects: []session.Project{{ID: "odd:api", Path: "/src/api"}}}, nil
 			}
 			return client.State{}, errGone
+		},
+		check: func(context.Context, string) error { return refused },
+		allow: func(id string, e editor.ID) (func(), error) {
+			allowed = append(allowed, id+" "+string(e))
+			return func() { allowed = nil }, nil
 		},
 		used: func(computer string, id editor.ID) { last[computer] = id },
 	}
@@ -74,13 +81,16 @@ func TestOpenInEditor(t *testing.T) {
 		"project":        {OpenRequest{Editor: editor.Zed, ProjectID: "shop"}, []string{"/bin/zed", "-n", dir}},
 		"folder":         {OpenRequest{Editor: editor.Zed, ProjectID: "shop", Path: "lib", Folder: true}, []string{"/bin/zed", "-n", filepath.Join(dir, "lib")}},
 		"file":           {OpenRequest{Editor: editor.Zed, ProjectID: "shop", Path: "lib/a.go", Line: 4}, []string{"/bin/zed", "-n", dir, filepath.Join(dir, "lib", "a.go") + ":4:1"}},
-		"remote project": {OpenRequest{Editor: editor.Zed, ProjectID: "pc:api"}, []string{"/bin/zed", "-n", "ssh://me@desktop/src/api"}},
-		"remote folder":  {OpenRequest{Editor: editor.Zed, ProjectID: "pc:api", Path: "lib", Folder: true}, []string{"/bin/zed", "-n", "ssh://me@desktop/src/api/lib"}},
-		"remote file":    {OpenRequest{Editor: editor.Zed, ProjectID: "pc:api", Path: "lib/a.go", Line: 4, Column: 2}, []string{"/bin/zed", "-n", "ssh://me@desktop/src/api", "ssh://me@desktop/src/api/lib/a.go:4:2"}},
+		"remote project": {OpenRequest{Editor: editor.Zed, ProjectID: "pc:api"}, []string{"/bin/zed", "-n", "ssh://foxterm-pc/src/api"}},
+		"remote folder":  {OpenRequest{Editor: editor.Zed, ProjectID: "pc:api", Path: "lib", Folder: true}, []string{"/bin/zed", "-n", "ssh://foxterm-pc/src/api/lib"}},
+		"remote file":    {OpenRequest{Editor: editor.Zed, ProjectID: "pc:api", Path: "lib/a.go", Line: 4, Column: 2}, []string{"/bin/zed", "-n", "ssh://foxterm-pc/src/api", "ssh://foxterm-pc/src/api/lib/a.go:4:2"}},
 	} {
-		if err := s.Open(c.request); err != nil || !slices.Equal(fake.opened, c.want) {
+		if err := s.Open(t.Context(), c.request); err != nil || !slices.Equal(fake.opened, c.want) {
 			t.Errorf("%s:\n got %q %v\nwant %q", name, fake.opened, err, c.want)
 		}
+	}
+	if len(allowed) != 3 || allowed[0] != "pc zed" {
+		t.Errorf("allowed %q", allowed)
 	}
 	if len(last) != 2 || last[""] != editor.Zed || last["pc"] != editor.Zed {
 		t.Errorf("remembered %q", last)
@@ -99,18 +109,28 @@ func TestOpenInEditor(t *testing.T) {
 		"no such project there": {OpenRequest{Editor: editor.Zed, ProjectID: "pc:old"}, nil},
 		"outside there":         {OpenRequest{Editor: editor.Zed, ProjectID: "pc:api", Path: "a/../../x"}, nil},
 		"bad folder there":      {OpenRequest{Editor: editor.Zed, ProjectID: "pc:bad"}, nil},
-		"bad address":           {OpenRequest{Editor: editor.Zed, ProjectID: "odd:api"}, nil},
+		"editors are off":       {OpenRequest{Editor: editor.Zed, ProjectID: "odd:api"}, nil},
 	} {
 		fake.opened = nil
-		if err := s.Open(c.request); err == nil || c.want != nil && !errors.Is(err, c.want) {
+		if err := s.Open(t.Context(), c.request); err == nil || c.want != nil && !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 		if fake.opened != nil {
 			t.Errorf("%s: opened %q", name, fake.opened)
 		}
 	}
-	fake.fails = errGone
-	if err := s.Open(OpenRequest{Editor: editor.Zed, ProjectID: "shop"}); !errors.Is(err, errGone) {
+	if len(allowed) != 3 {
+		t.Errorf("allowed %q", allowed)
+	}
+	refused = errGone
+	if err := s.Open(t.Context(), OpenRequest{Editor: editor.Zed, ProjectID: "pc:api"}); !errors.Is(err, errGone) || len(allowed) != 3 {
+		t.Error("opened although the other computer refuses", err)
+	}
+	refused, fake.fails = nil, errGone
+	if err := s.Open(t.Context(), OpenRequest{Editor: editor.Zed, ProjectID: "pc:api"}); !errors.Is(err, errGone) || allowed != nil {
+		t.Error("the editor may still connect", err, allowed)
+	}
+	if err := s.Open(t.Context(), OpenRequest{Editor: editor.Zed, ProjectID: "shop"}); !errors.Is(err, errGone) {
 		t.Error(err)
 	}
 	if len(last) != 0 {

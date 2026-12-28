@@ -28,11 +28,12 @@ const (
 
 	// The test program, which opens other pages in a window on purpose. It is no part of the app.
 	attackFolder = "internal/attack"
-	// The only files that may listen on TCP: the ports that are forwarded to another computer, and the
-	// bridge of the browser of agents. No page can use the bridge, which TestBridgeRefuses and
-	// TestRealBridgeAttackerPage show.
+	// The only files that may listen on the network: the ports that are forwarded to another computer, the
+	// bridge of the browser of agents, and the port for the other computers of the user. No page can use the
+	// last two, which TestBridgeRefuses, TestRealBridgeAttackerPage, and TestRealRemoteAttackerPage show.
 	forwardedPorts = "internal/adapter/remote/client/listen.go"
 	agentBridge    = "internal/infra/browser/bridge.go"
+	remoteAccess   = "internal/adapter/remote/h3/listen.go"
 )
 
 var (
@@ -190,7 +191,7 @@ func checkGoSources(files fs.FS) ([]string, error) {
 						}
 					}
 				}
-				if f.name != forwardedPorts && f.name != agentBridge && listens(f, n, call) {
+				if f.name != forwardedPorts && f.name != agentBridge && f.name != remoteAccess && listens(f, n, call) {
 					report(n, "listens on the network: a web page in a browser can reach that. Add it to the test with the attacker page, and to this one")
 				}
 			}
@@ -369,7 +370,7 @@ func checkPageSources(files fs.FS) ([]string, error) {
 func TestAppOnlyShowsItsOwnPage(t *testing.T) {
 	repository := os.DirFS("../../..")
 	// These are exceptions of the checks, so one that was moved would let something else through.
-	for _, name := range []string{attackFolder, forwardedPorts, agentBridge, strings.TrimPrefix(attackPackage, "foxterm/"), strings.TrimPrefix(webguardPackage, "foxterm/")} {
+	for _, name := range []string{attackFolder, forwardedPorts, agentBridge, remoteAccess, strings.TrimPrefix(attackPackage, "foxterm/"), strings.TrimPrefix(webguardPackage, "foxterm/")} {
 		if _, err := fs.Stat(repository, name); err != nil {
 			t.Error(err)
 		}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import OpenPage from '#lib/components/browser/open-page.svelte';
 	import Confirm from '#lib/components/common/confirm.svelte';
+	import EditorQuestion from '#lib/components/editors/editor-question.svelte';
 	import ChangeFolder from '#lib/components/projects/change-folder.svelte';
 	import NewProject from '#lib/components/projects/new-project.svelte';
 	import RenameProject from '#lib/components/projects/rename-project.svelte';
@@ -11,6 +12,7 @@
 	import NewTerminal from '#lib/components/terminal/new-terminal.svelte';
 	import RemoveWorktree from '#lib/components/worktrees/remove-worktree.svelte';
 	import Worktrees from '#lib/components/worktrees/worktrees.svelte';
+	import { editors } from '#lib/state/editors.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { shell } from '#lib/state/shell.svelte.ts';
 
@@ -28,7 +30,7 @@
 	/>
 {/if}
 {#if shell.addingComputer}
-	<AddComputer onclose={() => (shell.addingComputer = false)} onadded={() => (shell.settingsOpen = false)} onlogin={projects.local.length ? shell.logIn : undefined} />
+	<AddComputer onclose={() => (shell.addingComputer = false)} onadded={() => (shell.settingsOpen = false)} />
 {/if}
 {#if shell.creatingIn}<NewTerminal project={shell.creatingIn} onclose={() => (shell.creatingIn = undefined)} />{/if}
 {#if shell.renaming}<RenameProject project={shell.renaming} onclose={() => (shell.renaming = undefined)} />{/if}
@@ -48,4 +50,5 @@
 {#if shell.pageOf}<OpenPage project={shell.pageOf} onclose={() => (shell.pageOf = undefined)} />{/if}
 {#if shell.portLink}<OpenPort {...shell.portLink} onclose={() => (shell.portLink = undefined)} />{/if}
 {#if shell.updating}<UpdateDialog update={shell.updating} onclose={() => (shell.updating = undefined)} />{/if}
+{#each editors.questions.slice(0, 1) as q (q.id)}<EditorQuestion question={q} />{/each}
 {#if shell.question}<Confirm question={shell.question} onclose={() => (shell.question = undefined)} />{/if}

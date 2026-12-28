@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 
+	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/session"
 )
@@ -25,6 +26,7 @@ const (
 )
 
 const (
+	minPort, maxPort             = 1024, 65535
 	minFontSize, maxFontSize     = 8, 32
 	minScrollback, maxScrollback = 1_000, 100_000
 )
@@ -56,6 +58,8 @@ type Settings struct {
 	// RemoteAccess lets other computers of the user connect to this one. Each of them also needs an
 	// approval in the app window.
 	RemoteAccess bool `json:"remoteAccess"`
+	// RemotePort is where this computer listens for them, for UDP and TCP.
+	RemotePort int `json:"remotePort"`
 }
 
 // Notifications are the choices about desktop notifications.
@@ -137,7 +141,7 @@ func Default() Settings {
 	agent := Agent{PermissionMode: session.PermissionModes[0]}
 	return Settings{
 		Theme: Dark, FontSize: 13, Scrollback: 10_000,
-		Kind: session.Claude, Claude: agent, Codex: agent, ConfirmSend: true, CheckUpdates: true,
+		Kind: session.Claude, Claude: agent, Codex: agent, ConfirmSend: true, CheckUpdates: true, RemotePort: access.DefaultPort,
 		Notifications: Notifications{Enabled: true, Permission: true, Question: true, Send: true, Finished: true, Failed: true},
 	}
 }
@@ -171,6 +175,16 @@ var rules = []struct {
 	check func(Settings) error
 	reset func(s *Settings, d Settings)
 }{
+	{
+		func(s Settings) error {
+			// Below it, some systems only let an administrator listen.
+			if s.RemotePort < minPort || s.RemotePort > maxPort {
+				return fmt.Errorf("The port must be between %d and %d.", minPort, maxPort)
+			}
+			return nil
+		},
+		func(s *Settings, d Settings) { s.RemotePort = d.RemotePort },
+	},
 	{
 		func(s Settings) error {
 			if !slices.Contains([]Theme{Dark, Light, System}, s.Theme) {

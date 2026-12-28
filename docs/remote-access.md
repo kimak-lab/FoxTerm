@@ -2,76 +2,50 @@
 
 Use the terminals of one of your computers from another one. In this guide, the **host** is the computer that runs the terminals, and the **client** is the one you sit at. Both need FoxTerm.
 
-FoxTerm opens no port to your network. The only ports that it opens are [ports on `localhost` of the client that you turn on](#open-a-port-of-the-host). The client runs the `ssh` of its system, which starts `foxterm connect` on the host, and that connects to the FoxTerm app that is already open there. The terminals keep running on the host when the client disconnects.
+The two apps connect over HTTP/3, without ssh. While remote access is on, the host listens on one port, for UDP and TCP, and only answers computers in your local network or VPN. The client opens no port to the network, only [ports on its own `localhost` that you turn on](#open-a-port-of-the-host). The terminals keep running on the host when the client disconnects.
 
 > [!WARNING]
 > A client that you approve can do everything that you can do in FoxTerm on the host: type, answer permission dialogs, and open shells. Only approve your own computers.
 
 > [!NOTE]
-> Only Linux has been tested. Using the terminals works between two Linux computers over Tailscale. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. The same is true for [files](#read-files-of-the-host) and for [the screen](#open-the-screen-of-the-host), which has only run in a GNOME session without a monitor. Nothing here has been tested on Windows yet, neither as the host nor as the client.
+> Only Linux has been tested, and the connection over HTTP/3 only with automatic tests and between two containers on one computer, not between two computers. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. The same is true for [files](#read-files-of-the-host) and for [the screen](#open-the-screen-of-the-host), which has only run in a GNOME session without a monitor. Nothing here has been tested on Windows yet, neither as the host nor as the client.
 
 ## Requirements
 
 - FoxTerm on both computers, in versions that work together. If they do not, the app says which one to update.
-- An ssh server on the host, and an ssh client on the client.
 - Both computers in the same local network or in the same VPN, such as Tailscale, NetBird, or WireGuard.
 - FoxTerm must be open on the host. The host must be logged in to the desktop, and must not go to sleep. A locked screen is fine, except for [opening the screen](#a-locked-host).
 
 ## Set up the host
 
+The host listens on port 27443. You can choose another one under **Settings > Remote access**. If you change it later, add the host again on each client, with the new port. FoxTerm does not change your firewall, so let the port in yourself, for UDP and TCP. TCP is only for networks that block UDP.
+
 ### Linux
 
-Install the ssh server of your distribution. On Debian or Ubuntu:
+Many distributions have no firewall turned on. With `ufw`, limit the port to your local network, here `192.168.1.0/24`, or to the interface of your VPN, here `tailscale0`:
 
 ```bash
-sudo apt install openssh-server
+sudo ufw allow from 192.168.1.0/24 to any port 27443
+sudo ufw allow in on tailscale0 to any port 27443
 ```
 
 ### Windows
 
-In PowerShell, run as administrator:
+Windows may ask whether FoxTerm can use the network when you turn remote access on. Allow it for private networks only. Or make the rule yourself, in PowerShell, run as administrator. This example also has the addresses of Tailscale and NetBird:
 
 ```powershell
-Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
-Start-Service sshd
-Set-Service -Name sshd -StartupType 'Automatic'
+foreach ($p in 'UDP','TCP') { New-NetFirewallRule -DisplayName "FoxTerm $p" -Direction Inbound -Action Allow -Protocol $p -LocalPort 27443 -RemoteAddress LocalSubnet,100.64.0.0/10 }
 ```
 
-This also creates the firewall rule `OpenSSH-Server-In-TCP`, which opens port 22. Limit it to your local network, and to your VPN if you use one. This example has the addresses of Tailscale and NetBird:
+### Update from version 0.13 or older
 
-```powershell
-Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -RemoteAddress LocalSubnet,100.64.0.0/10
-```
-
-### Log in with a key
-
-FoxTerm cannot answer the questions of ssh, so logging in must work without a password. Make a key on the client if you have none, with `ssh-keygen -t ed25519`. Then add the line in its `.pub` file to this file on the host:
-
-| Host | File |
-|---|---|
-| Linux | `~/.ssh/authorized_keys`. From a Linux client, `ssh-copy-id name@host` does this |
-| Windows, standard user | `C:\Users\<name>\.ssh\authorized_keys` |
-| Windows, administrator | `C:\ProgramData\ssh\administrators_authorized_keys` |
-
-Only administrators and the system may have access to the last one. In PowerShell, run as administrator:
-
-```powershell
-icacls.exe "C:\ProgramData\ssh\administrators_authorized_keys" /inheritance:r /grant "Administrators:F" /grant "SYSTEM:F"
-```
-
-Now run `ssh name@host` once in a terminal on the client. ssh asks whether it is the right computer. Compare the fingerprint with the one that this prints on the host:
-
-```bash
-ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
-```
-
-On Windows, the file is `C:\ProgramData\ssh\ssh_host_ed25519_key.pub`. If your key has a passphrase, add the key to the ssh agent, because FoxTerm cannot ask for it.
+These versions used ssh, and cannot connect to newer ones. Update both computers. The devices that you have approved stay approved, and an address such as `name@host` becomes `host` by itself. A name that only `~/.ssh/config` knows does not work anymore: add the computer again with its name in the network or its IP address. FoxTerm does not need the ssh server of the host anymore, so turn that off if nothing else does.
 
 ## Connect
 
 1. On the host, open **Settings > Remote access**, and turn on **Let your other computers connect**.
 2. Choose **Add a device**. The host now waits for 10 minutes.
-3. On the client, choose **Add computer** at the bottom of the sidebar, and enter the address as for ssh, such as `name@host`.
+3. On the client, choose **Add computer** at the bottom of the sidebar, and enter the name or IP address of the host, such as `desktop` or `192.168.1.20`. Add the port if you have changed it, such as `desktop:30000`.
 4. Both computers show a code. Approve the client on the host, but only if the codes are the same.
 
 The projects of the host now appear in the sidebar of the client, below its own. The client connects by itself from then on, also after an outage.
@@ -122,15 +96,26 @@ A large file takes a while over a slow connection, and other folders and files w
 On the client, VS Code, Cursor, or Zed can open a project of the host, or a folder or file of it: use the button at the top of the **Files** panel, or right-click in its tree or on the project in the sidebar. The editor runs on the client, and changes the files on the host.
 
 > [!NOTE]
-> This has only been checked with automatic tests so far, not with the editors and two computers.
+> VS Code and Zed have opened a project this way between two Linux containers, with an earlier version of this. Cursor has not been tried after its login, and nothing of it on Windows or macOS.
 
-FoxTerm only starts the editor, with the address that you added the computer with. The editor then makes an ssh connection of its own:
+This is off until both users allow it:
 
-- VS Code needs the **Remote - SSH** extension. Cursor and Zed bring what they need. Each of them installs a part of itself on the host when it first connects.
+1. On the host, turn on **Editors** for the device under **Settings > Remote access**.
+2. On the client, open a project in an editor. FoxTerm asks once for each computer.
+
+> [!WARNING]
+> An editor gets a shell on the host and all files of your user there, not only the project. While one is connected, other programs on the client, including agents, may be able to use it to run commands on the host. FoxTerm refuses what does not come from an editor, but cannot stop a program that makes the editor do something. If you do not want that, leave it off.
+
+These editors only know ssh for this, so they start the `ssh` of the client. It does not go to the network: it talks to FoxTerm on the same computer, which carries it over its own connection. The host needs no ssh server.
+
+- FoxTerm adds one `Include` line to `~/.ssh/config` on the client, and removes it when editors are off for all computers. There is no key that another program could copy.
+- One click lets one editor connect, within two minutes. That editor can connect again by itself after an outage. FoxTerm asks you about any other that comes without a click, and refuses it without an answer.
+- What comes from an AI session, a terminal, or a program that is not an editor is refused, without a question.
+- **Stop** ends the connections: on the host under **Settings > Remote access**, and on the client under **Settings > General**. Programs that the editor has left running on the host go on.
+- VS Code needs the **Remote - SSH** extension. Cursor and Zed bring what they need. Each of them installs a part of itself on the host when it first connects, for which the host may need the internet.
 - There are reports that Cursor does nothing if it is open already. Close it first if that happens.
-- The editor may ask you to log in or to trust the host. What goes wrong there only shows in the editor.
-- An address such as `name@host`, `ssh://name@host:2222`, or a name from `~/.ssh/config` works. For anything else, give the computer a name in `~/.ssh/config`, and add it again with that name.
-- It also works while FoxTerm is not connected to the host, as long as the project is still in the sidebar.
+- What goes wrong after the editor has started only shows in the editor.
+- An editor that runs in a sandbox or from an image, such as a Flatpak, a Snap, or an AppImage, may be refused, because FoxTerm cannot tell which program it is.
 
 Only do this with your own computers. The editor can run code of the project on the host, and a host that someone else controls may be able to reach the client through it.
 
@@ -196,9 +181,9 @@ The agent on the client reads what sessions on the host show. A file, a web page
 
 So let the agent on the client ask before it runs commands, and read a prompt before you send it, also if the agent says that it is harmless. If you send prompts without asking, a text on the host that misleads the agent can come back as a prompt that nobody has read.
 
-### An agent that can use ssh does not need this
+### An agent that can run commands may not need this
 
-Whoever can run `ssh` on the client can already log in to the host, without the choices, confirmations, and log described here. If they matter to you, do not let the agent run `ssh`, or read `~/.ssh` and the folder `remote` of FoxTerm.
+If the host still has an ssh server that lets the client in, whoever can run `ssh` there can log in without the choices, confirmations, and log described here. A program can also use the keys in the folder `remote` of FoxTerm, or an [editor that is connected](#open-a-project-of-the-host-in-an-editor). If they matter to you, do not let the agent run commands without asking.
 
 ### Take it away
 
@@ -240,7 +225,7 @@ The computer that runs the terminals keeps the comments until they are deleted, 
 
 ## Open a port of the host
 
-A dev server on the host that listens on `localhost`, such as Vite on port 5173, can be opened in the browser of the client. FoxTerm carries the connections over ssh, so the dev server does not have to listen on the network, and you do not set up a tunnel. Both computers need a version of FoxTerm that has this.
+A dev server on the host that listens on `localhost`, such as Vite on port 5173, can be opened in the browser of the client. FoxTerm carries the connections over its own, so the dev server does not have to listen on the network, and you do not set up a tunnel. Both computers need a version of FoxTerm that has this.
 
 1. On the client, open a project of the host, and choose **Ports** at the top.
 2. Choose **Add port…**, enter the number that the dev server listens on, and choose **Add**.
@@ -286,7 +271,7 @@ The same number on both computers avoids all of these. If another program on the
 
 ## Open the screen of the host
 
-See the whole screen of the host in a window of the client, and use its mouse and keyboard. Up to five devices can watch at the same time, and one of them at a time has control. The video goes over ssh like everything else. You can copy and paste text, pictures, and files between the two computers. There is no sound.
+See the whole screen of the host in a window of the client, and use its mouse and keyboard. Up to five devices can watch at the same time, and one of them at a time has control. The video goes over the same port as everything else. You can copy and paste text, pictures, and files between the two computers. There is no sound.
 
 > [!WARNING]
 > A device that opens the screen sees everything on it, not only FoxTerm: messages, passwords that are shown, and other apps. With control, it can do what you can do at the computer. After you have set this up, every device that you have approved can open the screen at any time, also when nobody is at the host.
@@ -343,41 +328,41 @@ While a device watches, the host does not lock itself because nobody uses it.
 
 Use a VPN, and connect to the address that the host has in the VPN. FoxTerm refuses every other address: it only accepts connections from local networks and VPNs, which means `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`. There is no setting to change that.
 
-Do not work around this. A port that your router forwards, a jump host, or a public tunnel puts the ssh server of your computer on the internet. FoxTerm cannot notice all of these, because the connection can then seem to come from your own network.
+Do not work around this. A port that your router forwards, or a public tunnel, puts FoxTerm on your computer on the internet. FoxTerm cannot notice all of these, because the connection can then seem to come from your own network.
 
 ## Take access away
 
-Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, it does not see [the screen](#open-the-screen-of-the-host) anymore, and it cannot connect again without a new approval. Four things stay:
+Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, it does not see [the screen](#open-the-screen-of-the-host) anymore, its [editors](#open-a-project-of-the-host-in-an-editor) are cut off, and it cannot connect again without a new approval. Two things stay:
 
 - What the device has already shown or copied cannot be taken back.
-- Its ssh key still works. Remove its line from the `authorized_keys` file too. Someone who has that key can log in to the host and do much more than FoxTerm allows.
-- Terminals that it has opened keep running.
-- An [editor](#open-a-project-of-the-host-in-an-editor) that has a project of the host open stays connected. It uses ssh, and not FoxTerm.
+- Terminals that it has opened keep running, and so do programs that its editors have started.
 
-If a computer is lost, do both. **Replace…** next to the key of the computer removes all devices at once. Every client must then remove the host and add it again.
+If you have set up ssh for an older version, the ssh key of the device still works. Remove its line from `authorized_keys` on the host too.
+
+**Replace…** next to the key of the computer removes all devices at once. Every client must then remove the host and add it again.
 
 ## What protects what
 
-- ssh decides who can log in to the host, and proves the host to the client. FoxTerm never turns off the check of the host key.
-- Inside of that connection, the two apps use TLS 1.3, and each proves itself with a key of its own. The host checks for every request whether the device is still approved.
+- Anyone in your local network or VPN can reach the port. Before a device is approved, all that it can do is ask to be added, and only while you add a device. The host refuses other addresses, web pages in a browser, and programs on the host itself.
+- HTTP/3 encrypts the connection, but does not prove who is there. Inside of it, the two apps use TLS 1.3 of their own, and each proves itself with its key. The client only talks to the host with the key that it had when you compared the codes. The host checks for every request whether the device is still approved.
 - Agents have no tool to share, see, or control a screen over MCP. The permission of your desktop for the screen is a file in the folder below, which other programs of the same user can read.
-- An agent cannot turn remote access on, approve a device, allow agents to use a computer, or turn off the confirmation of their prompts over MCP. `foxterm connect` also refuses to work inside a session.
+- An agent cannot turn remote access on, approve a device, allow agents to use a computer, or turn off the confirmation of their prompts over MCP. Nor can it turn editors on, or open a project in one.
 - For agents on another computer, the host has operations of its own, and checks for each one whether you allow it for that device and project. It has to believe the client about whether you or an agent is asking. So this limits agents that use the tools of FoxTerm, not a program that pretends to be the app.
-- These guards do not stop another program that runs as the same user, on either computer. On the client, such a program can use your ssh key and read the key of FoxTerm. On the host, it can change the files of FoxTerm. This includes an agent that you allow to run commands without asking.
+- These guards do not stop another program that runs as the same user, on either computer. On the client, such a program can read the key of FoxTerm, or use an editor that is connected. On the host, it can change the files of FoxTerm. This includes an agent that you allow to run commands without asking.
 
 The keys and the lists are in the folder `remote` next to `settings.json`, which only your user can open. On Windows, the private keys are also encrypted for your user. Remote access makes this folder when you first turn it on or add a computer.
 
-The log has who connected, from where, and what they opened, changed, or were refused. While ports are on, a device has a second connection for them, which the log marks as `for ports`. It has which port of which project was turned on and off, but never what goes through it or which pages were opened. For the screen, which has another connection, marked as `for the screen`, it has when it was shared, who watched, and who had control. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, whether you sent or declined a prompt, and which prompts were sent without asking you. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
+The log has who connected, from where, and what they opened, changed, or were refused. While ports are on, a device has a second connection for them, which the log marks as `for ports`. It has which port of which project was turned on and off, but never what goes through it or which pages were opened. An editor has a connection of its own too, marked as `for an editor`. The log has which editor it was, but not its commands or files. For the screen, which has another connection, marked as `for the screen`, it has when it was shared, who watched, and who had control. For agents, it also has what you allowed, which sessions they opened, wrote for, read, and closed, whether you sent or declined a prompt, and which prompts were sent without asking you. It never has what was typed or shown, including prompts. How often an agent changes a text is not in the log: there is one event for each text until it is sent, declined, or discarded, and one if any change to it was refused. Agents can still add other events quickly, such as by asking to send without a text. The oldest events are removed first, and the settings only show the last 200. The whole log is `access.log` in the folder `remote`. Events are kept for 90 days, up to 50 MB. A program that runs as the same user can change the log.
 
 ## If it does not work
 
 | Message | What to do |
 |---|---|
-| Permission denied, or Host key verification failed | Run `ssh name@host` in a terminal, as described in [Log in with a key](#log-in-with-a-key) |
-| FoxTerm is not running on the other computer | Open it there, in the desktop of the same user |
-| Remote access is off on the other computer | Turn it on there |
-| The other computer only accepts connections from its local network or a VPN | Use the address that the host has in the VPN or in your local network |
-| FoxTerm was not found on the other computer | FoxTerm is installed in another folder. Enter the full path as the command, such as `/opt/foxterm connect` |
+| The other computer does not answer | Open FoxTerm there, and turn on remote access. Check [its firewall](#set-up-the-host), and that both have the same port. Update FoxTerm on both: version 0.13 and older cannot connect to newer ones |
+| No computer called desktop was found | Use the IP address. A name from `~/.ssh/config` does not work |
+| FoxTerm only connects to computers in your local network or a VPN | Use the address that the host has in the VPN or in your local network |
+| Cannot listen on port 27443 (on the host) | Another program uses the port. Choose another one under **Settings > Remote access** |
+| Editors on this device may not open projects of the other computer | Turn on **Editors** for the device on the host |
 | The other computer has a different key than before | If you have replaced the key there, remove the computer and add it again. If not, find out why before you connect |
 | This computer is not approved on the other one anymore | It was removed there. Remove the computer here, and add it again |
 | FoxTerm on desktop is too old for this (under **Files**) | Update FoxTerm on the host |

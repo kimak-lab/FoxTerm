@@ -48,12 +48,11 @@
 		onconnect: (computer: Computer) => void;
 		onscreen: (computer: Computer) => void;
 		/** Opens a terminal in which the user can log in. */
-		onlogin: (computer: Computer) => void;
 		onremovecomputer: (computer: Computer) => void;
 		onupdate: () => void;
 	}
 
-	let { settingsOpen = $bindable(), onnewproject, actions, onaddcomputer, onconnect, onscreen, onlogin, onremovecomputer, onupdate }: Props = $props();
+	let { settingsOpen = $bindable(), onnewproject, actions, onaddcomputer, onconnect, onscreen, onremovecomputer, onupdate }: Props = $props();
 
 	const waiting = (p: Project) => p.terminals?.filter(needsYou).length ?? 0;
 
@@ -278,7 +277,6 @@
 							<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={c.message}>{c.message}</p>
 							<div class="flex gap-1.5">
 								<Button variant="outline" size="xs" onclick={() => onconnect(c)}>Connect now</Button>
-								{#if c.login}<Button variant="outline" size="xs" onclick={() => onlogin(c)}>Log in…</Button>{/if}
 							</div>
 						</div>
 					{/if}

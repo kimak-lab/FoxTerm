@@ -140,7 +140,7 @@ func TestPortsOfAComputer(t *testing.T) {
 	computers := NewComputers(cfg)
 	t.Cleanup(computers.Close)
 	far.approve()
-	computer, err := computers.Add(t.Context(), "Desktop", "me@desktop", "", func(string) {})
+	computer, err := computers.Add(t.Context(), "Desktop", "me@desktop", func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}

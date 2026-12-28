@@ -5,23 +5,27 @@ import (
 	"errors"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 
 	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"foxterm/internal/adapter/control"
 	"foxterm/internal/adapter/remote/client"
+	"foxterm/internal/adapter/remote/h3"
 	"foxterm/internal/adapter/remote/host"
-	"foxterm/internal/adapter/remote/ssh"
 	"foxterm/internal/adapter/ui"
+	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/infra/agentcli"
 	"foxterm/internal/infra/browser"
 	"foxterm/internal/infra/clipfiles"
 	"foxterm/internal/infra/editor"
+	"foxterm/internal/infra/editorhost"
 	"foxterm/internal/infra/files"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/local"
@@ -73,10 +77,6 @@ func runApp(build Build) error {
 	if err != nil {
 		return err
 	}
-	_, remoteSocket, err := socket.Find()
-	if err != nil {
-		return err
-	}
 
 	// Captured before Wails can add variables of its own.
 	env := os.Environ()
@@ -121,22 +121,29 @@ func runApp(build Build) error {
 	copied := clipfiles.New(filepath.Join(cacheFolder(data), "clipboard"))
 	go copied.Clean()
 	remote = host.NewSwitch(host.SwitchConfig{
-		Vault: vault, Socket: remoteSocket, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
+		Vault: vault, Listen: listenRemote, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
 		Defaults: window.RemoteDefaults, OnChange: window.RemoteChanged, OnPresence: window.PeopleChanged,
 		OnControl: window.ControlChanged, OnDraft: window.Draft, OnNews: window.News,
 		Comments: storage.At(filepath.Join(data, "comments.json")), OnComments: window.CommentsChanged,
-		Screen: shared, ClipFiles: copied,
+		Screen: shared, ClipFiles: copied, Editors: editorhost.System{Env: env},
 	})
 	computers := client.NewComputers(client.ComputersConfig{
-		Folder: vault, App: build.Version, Open: ssh.SSH{Env: os.Environ()}.Open,
+		Folder: vault, App: build.Version, Open: client.Dial,
 		OnOutput: window.Output, OnChange: window.ComputersChanged, OnProjects: window.ProjectsOf,
 		OnPresence: window.PeopleChanged, OnControl: window.ControlChanged, OnControlNews: window.News,
 		OnDraft: window.Draft, OnComments: window.CommentsChanged,
 		Clipboard: ui.Clipboard(), ClipFiles: copied,
 	})
+	gate, err := newGate(gateParts{
+		exe: exe, folder: filepath.Join(string(vault), "ssh"), window: window, manager: manager, computers: computers, log: vault.Log(),
+	})
+	if err != nil {
+		return err
+	}
 	err = window.Open(ui.Parts{
 		Manager: manager, Host: remote, Computers: computers, Browsers: browsers, Languages: languages,
 		Editors:   editor.System{Env: env},
+		Gate:      gate,
 		Terminals: client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers),
 		Worktrees: worktrees.Sessions{Store: trees, Manager: manager},
 		FindFiles: files.Find, Watcher: &files.Watcher{},
@@ -147,6 +154,7 @@ func runApp(build Build) error {
 			// First, so that the browsers of agents end the way that keeps their logins.
 			browsers.Close()
 			languages.Close()
+			gate.Close()
 			computers.Close()
 			remote.Close()
 			manager.Shutdown()
@@ -155,9 +163,9 @@ func runApp(build Build) error {
 	if err != nil {
 		return err
 	}
-	if window.RemoteAccess() {
+	if on, port := window.RemoteAccess(); on {
 		// The app also works without it, and the settings page shows the error.
-		if err := remote.Set(true); err != nil {
+		if err := remote.Set(true, port); err != nil {
 			log.Printf("cannot turn on remote access: %v", err)
 		}
 	}
@@ -167,6 +175,12 @@ func runApp(build Build) error {
 		}
 	}()
 	return window.Run()
+}
+
+// listenRemote opens the port for other computers, on all addresses. Which ones may connect is checked for each
+// connection, because a VPN can come up later.
+func listenRemote(port int, admit func(from, to netip.Addr) error) (net.Listener, error) {
+	return h3.Listen(h3.Options{Address: ":" + strconv.Itoa(port), Knock: access.AllowedAddr, Admit: admit})
 }
 
 // cacheFolder is the folder for what can be deleted at any time.

@@ -14,6 +14,7 @@ import (
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/adapter/remote/wire"
 	"foxterm/internal/domain/access"
+	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/usecase/sessions"
 )
@@ -27,7 +28,7 @@ const (
 	maxWatches      = 64
 	// history is how many lines above the screen a device gets.
 	history = 2000
-	// window is how much output can be on its way. ssh and the network would take much more, and an
+	// window is how much output can be on its way. The network would take much more, and an
 	// answer to a request would have to wait behind it.
 	window = 512 << 10
 	// maxOutput is the size of one frame of output, so that an answer can go in between.
@@ -50,6 +51,9 @@ type conn struct {
 	portsOnly bool
 	// screenOnly is the same for api.FeatureScreenOnly.
 	screenOnly bool
+	// editorOnly is the same for api.FeatureEditorOnly, and editor is the one that uses it, under mu.
+	editorOnly bool
+	editor     editor.ID
 	// clipKnown means that it also has api.FeatureScreenClipboard.
 	clipKnown bool
 	// presenceKnown means that the client has api.FeaturePresence, on a connection for terminals.
@@ -164,6 +168,9 @@ func (c *conn) okResult() string {
 	}
 	if c.screenOnly {
 		return "ok: for the screen"
+	}
+	if c.editorOnly {
+		return "ok: for an editor"
 	}
 	return "ok"
 }
@@ -288,7 +295,8 @@ func (c *conn) answerIn(queue chan func(*wire.Writer) error, id uint64, result a
 // handle runs a request. Requests that depend on the order run right away, and the others side by side.
 func (c *conn) handle(req api.Request) {
 	// So that the log does not have "for ports" for a connection that does something else.
-	if c.portsOnly && !forPortsToo(req.Op) || c.screenOnly && req.Op != api.Ping && !forScreen(req.Op) {
+	if c.portsOnly && !forPortsToo(req.Op) || c.screenOnly && req.Op != api.Ping && !forScreen(req.Op) ||
+		c.editorOnly && req.Op != api.Ping && !forEditor(req.Op) {
 		c.refuse(req, access.ErrNoRight)
 		return
 	}
@@ -312,7 +320,7 @@ func (c *conn) handle(req api.Request) {
 		c.refuse(req, err)
 		return
 	}
-	if forScreen(req.Op) && !c.screenOnly {
+	if forScreen(req.Op) && !c.screenOnly || forEditor(req.Op) && !c.editorOnly {
 		c.refuse(req, access.ErrNoRight)
 		return
 	}
@@ -392,6 +400,8 @@ func refused(err error) *api.Error {
 		code = api.UnknownDevice
 	case errors.Is(err, access.ErrAgentsOff):
 		code = api.AgentsOff
+	case errors.Is(err, access.ErrEditorsOff):
+		code = api.EditorsOff
 	}
 	return &api.Error{Code: code, Message: err.Error()}
 }

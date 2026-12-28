@@ -15,18 +15,15 @@ func markedAncestor() bool {
 		if exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid)); err == nil && exe == self {
 			return false
 		}
-		env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
-		for kv := range bytes.SplitSeq(env, []byte{0}) {
-			if v, ok := bytes.CutPrefix(kv, []byte(ChildMarker+"=")); ok && len(v) > 0 {
-				return true
-			}
+		if Marked(pid) {
+			return true
 		}
 	}
 	return false
 }
 
-// parent returns the parent process, or 0 if it is unknown.
-func parent(pid int) (ppid int) {
+// Parent returns the parent process, or 0 if it is unknown.
+func Parent(pid int) (ppid int) {
 	stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	// The process name is in parentheses and may contain spaces.
 	if i := bytes.LastIndexByte(stat, ')'); i >= 0 {
@@ -34,4 +31,15 @@ func parent(pid int) (ppid int) {
 		_, _ = fmt.Sscan(string(stat[i+1:]), &state, &ppid)
 	}
 	return ppid
+}
+
+// Marked reports whether a program has ChildMarker in its environment, so that it runs in an AI session.
+func Marked(pid int) bool {
+	env, _ := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid))
+	for kv := range bytes.SplitSeq(env, []byte{0}) {
+		if v, ok := bytes.CutPrefix(kv, []byte(ChildMarker+"=")); ok && len(v) > 0 {
+			return true
+		}
+	}
+	return false
 }

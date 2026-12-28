@@ -350,7 +350,7 @@ func (c *conn) endPorts() {
 func (c *conn) forPorts() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.mux != nil && !c.screenOnly
+	return c.mux != nil && !c.screenOnly && !c.editorOnly
 }
 
 func (c *conn) appendPorts(list []ActivePort) []ActivePort {

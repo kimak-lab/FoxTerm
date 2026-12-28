@@ -24,6 +24,7 @@
 	import { filesPanel } from '#lib/state/files.svelte.ts';
 	import { follow } from '#lib/state/follow.svelte.ts';
 	import { presence } from '#lib/state/presence.svelte.ts';
+	import { editors } from '#lib/state/editors.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { screenSharing } from '#lib/state/screen-sharing.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
@@ -37,6 +38,7 @@
 	const computer = $derived(projects.computer);
 
 	$effect(() => projects.connect());
+	$effect(() => editors.connect());
 	$effect(() => updates.connect());
 	$effect(() => settings.connect());
 	$effect(() => browserUses.connect());
@@ -78,7 +80,6 @@
 		onaddcomputer={() => (shell.addingComputer = true)}
 		onconnect={(c) => shell.attempt(() => RemoteComputersService.Connect(c.id))}
 		onscreen={(c) => shell.attempt(() => RemoteComputersService.OpenScreen(c.id))}
-		onlogin={(c) => shell.logIn(c.address)}
 		onremovecomputer={(c) => shell.askRemoveComputer(c)}
 		onupdate={() => shell.update()}
 	/>

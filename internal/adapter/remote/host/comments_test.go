@@ -53,9 +53,9 @@ func newCommentApp(t *testing.T, folder string, identify func(access.Device) ses
 	if err != nil {
 		t.Fatal(err)
 	}
-	sw = NewSwitch(SwitchConfig{Vault: hostkeys.Vault(a.folder), Files: localfiles.System{}, Addrs: local.Addrs, Socket: a.socket, Manager: a.manager, App: "host-1", OnChange: func() {},
+	sw = NewSwitch(SwitchConfig{Vault: hostkeys.Vault(a.folder), Files: localfiles.System{}, Addrs: local.Addrs, Listen: listenFor(a.socket), Manager: a.manager, App: "host-1", OnChange: func() {},
 		Comments: storage.At(filepath.Join(folder, "comments.json")), Identify: identify})
-	if err := sw.Set(true); err != nil {
+	if err := sw.Set(true, 1); err != nil {
 		t.Fatal(err)
 	}
 	a.sw, a.access, a.server = sw, sw.store, sw.server

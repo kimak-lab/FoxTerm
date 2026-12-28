@@ -3,7 +3,7 @@
 	import { Browser } from '#lib/infra/desktop.ts';
 	import { on } from '#lib/infra/events.ts';
 	import { RemoteAccessService, AgentMode } from '#lib/infra/backend.ts';
-	import type { AccessEvent as Event, ActivePort, DeviceInfo, SwitchState } from '#lib/domain/types.ts';
+	import type { AccessEvent as Event, ActiveEditor, ActivePort, DeviceInfo, SwitchState } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -14,6 +14,7 @@
 	import AgentAccess from '#lib/components/remote/agent-access.svelte';
 	import Confirm from '#lib/components/common/confirm.svelte';
 	import type { Question } from '#lib/domain/question.ts';
+	import SettingsInput from '#lib/components/settings/settings-input.svelte';
 	import ScreenSharing from '#lib/components/screen/screen-sharing.svelte';
 
 	const GUIDE = 'https://github.com/kimak-lab/FoxTerm/blob/main/docs/remote-access.md';
@@ -97,6 +98,20 @@
 			document.getElementById(`agents-${p.deviceId}`)?.focus();
 		});
 
+	const editorsOf = (d: DeviceInfo) => access?.editors?.filter((e) => e.deviceId === d.id) ?? [];
+	const editorList = (list: ActiveEditor[]) => list.map((e) => `${e.editor} since ${time(e.since)}`).join(', ');
+
+	function turnEditors(d: DeviceInfo, on: boolean) {
+		if (!on) return attempt(() => RemoteAccessService.SetEditors(d.id, false));
+		question = {
+			title: `Let editors on ${d.name} open projects of this computer?`,
+			description:
+				'An editor gets a shell here and all files of your user, not only the projects. While one is connected, other programs on that computer, including agents, may be able to use it too.',
+			action: 'Allow editors',
+			run: () => RemoteAccessService.SetEditors(d.id, true)
+		};
+	}
+
 	const counted = (n: number, what: string) => `${n || 'no'} ${what}${n === 1 ? '' : 's'}`;
 
 	function agentAccess({ agents: { mode, projects, skipConfirm } }: DeviceInfo) {
@@ -120,7 +135,7 @@
 		question = {
 			title: `Remove ${d.name}?`,
 			description:
-				'It is disconnected right away and cannot connect again. What it has already seen or copied cannot be taken back, and its ssh key still works until you remove that from this computer.',
+				'It is disconnected right away and cannot connect again. What it has already seen or copied cannot be taken back.',
 			action: 'Remove device',
 			run: () => RemoteAccessService.RemoveDevice(d.id)
 		};
@@ -146,13 +161,22 @@
 			<Field.Content>
 				<Field.Label for="remote-access">Let your other computers connect</Field.Label>
 				<Field.Description>
-					Over ssh, from your local network or a VPN. A computer that you approve can do everything that you can do here: type, answer
+					From your local network or a VPN, on the port below. A computer that you approve can do everything that you can do here: type, answer
 					permission dialogs, and open shells. While this is on, closing the window only hides it.
 					<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>How to set it up</button>
 				</Field.Description>
 			</Field.Content>
 			<Switch id="remote-access" disabled={busy} bind:checked={() => settings.current.remoteAccess, turn} />
 		</Field.Field>
+		<SettingsInput
+			id="remote-port"
+			label="Port"
+			numeric
+			class="w-28"
+			value={settings.current.remotePort}
+			description="UDP, and TCP for networks that block UDP. A firewall on this computer must let both in. If you change it, add this computer again on the others, with the new port."
+			onsave={(port) => settings.save(() => ({ remotePort: Number(port) }))}
+		/>
 	</Field.Group>
 </Field.Set>
 
@@ -170,6 +194,17 @@
 					</div>
 					<Button id="agents-{d.id}" variant="outline" size="sm" aria-label="Agents on {d.name}" onclick={() => (agentsOn = d.id)}>Agents…</Button>
 					<Button variant="outline" size="sm" aria-label="Remove {d.name}" onclick={() => askRemove(d)}>Remove…</Button>
+					<div class="flex basis-full items-center gap-3 border-t pt-2 text-sm">
+						<label class="min-w-0 flex-1" for="editors-{d.id}">
+							Editors <span class="text-muted-foreground wrap-anywhere">· {editorList(editorsOf(d)) || (d.editors ? 'none is connected' : 'off')}</span>
+						</label>
+						{#if editorsOf(d).length}
+							<Button variant="outline" size="sm" aria-label="Stop the editors on {d.name}" onclick={() => attempt(() => RemoteAccessService.StopEditors(d.id))}>
+								Stop
+							</Button>
+						{/if}
+						<Switch id="editors-{d.id}" disabled={busy} bind:checked={() => d.editors, (on) => void turnEditors(d, on)} />
+					</div>
 					{#if portsOf(d).length}
 						<div class="grid basis-full gap-2 border-t pt-2 text-sm">
 							<p class="text-muted-foreground wrap-anywhere">
@@ -256,7 +291,7 @@
 								<span class="text-muted-foreground">{date(e.time)}</span>
 								{e.event}: {e.result}
 								<span class="text-muted-foreground">
-									{[e.other && `${e.person} and ${e.other}`, e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project, e.port && `port ${e.port}`]
+									{[e.other && `${e.person} and ${e.other}`, e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project, e.port && `port ${e.port}`, e.editor]
 										.filter(Boolean)
 										.join(' · ')}
 								</span>

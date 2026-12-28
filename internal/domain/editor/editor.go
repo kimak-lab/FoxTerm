@@ -52,8 +52,8 @@ var ErrNone = errors.New("This editor was not found on this computer. Choose its
 
 // Target is what to open.
 type Target struct {
-	// Address is the one that ssh reaches the other computer at, or nil for this computer.
-	Address *Address
+	// Computer is the ID of the other computer, or "" for this one.
+	Computer string
 	// Folder is the whole path of a folder, and File that of a file in it, or "". On another computer, both are
 	// what RemotePath returns.
 	Folder string
@@ -80,14 +80,14 @@ func Arguments(id ID, t Target) ([]string, error) {
 			args = append(args, "--goto")
 			file += place
 		}
-		if t.Address == nil {
+		if t.Computer == "" {
 			args = append(args, t.Folder)
 			if file != "" {
 				args = append(args, file)
 			}
 			return args, nil
 		}
-		on := "vscode-remote://ssh-remote+" + t.Address.String()
+		on := "vscode-remote://ssh-remote+" + Alias(t.Computer)
 		args = append(args, "--folder-uri", on+escape(t.Folder))
 		if file != "" {
 			args = append(args, "--file-uri", on+escape(file))
@@ -100,8 +100,8 @@ func Arguments(id ID, t Target) ([]string, error) {
 			paths = append(paths, t.File+place)
 		}
 		for i, path := range paths {
-			if t.Address != nil {
-				paths[i] = "ssh://" + t.Address.String() + escape(path)
+			if t.Computer != "" {
+				paths[i] = "ssh://" + Alias(t.Computer) + escape(path)
 			}
 		}
 		return append(args, paths...), nil

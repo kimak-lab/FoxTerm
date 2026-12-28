@@ -2,7 +2,7 @@
 // in it frames with JSON, terminal output, or the bytes of streams. It knows nothing about what the
 // messages mean.
 //
-// The connection can be anything that carries bytes, such as the input and output of ssh.
+// The connection can be anything that carries bytes, such as a stream of HTTP/3.
 package wire
 
 import (

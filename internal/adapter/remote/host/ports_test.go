@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,12 +49,12 @@ func (d *device) streamEvent(m api.Message) bool {
 	}
 	var err error
 	switch m.Event {
-	case api.PortWindow, api.ScreenClipWindow:
+	case api.PortWindow, api.ScreenClipWindow, api.EditorWindow:
 		var a api.PortWindowArgs
 		if err = json.Unmarshal(m.Data, &a); err == nil {
 			err = mux.Credit(a.Stream, a.Bytes)
 		}
-	case api.PortClose, api.ScreenClipClose:
+	case api.PortClose, api.ScreenClipClose, api.EditorClose:
 		var a api.PortStreamArgs
 		if err = json.Unmarshal(m.Data, &a); err == nil {
 			err = mux.Drop(a.Stream)
@@ -775,10 +776,7 @@ func TestClientWithoutPorts(t *testing.T) {
 	if _, err := a.access.Add(key.Public().(ed25519.PublicKey), "Laptop"); err != nil {
 		t.Fatal(err)
 	}
-	raw, status := a.begin(caller)
-	if status != "ok" {
-		t.Fatal(status)
-	}
+	raw := a.begin()
 	tls, err := wire.Client(t.Context(), raw, key, wire.Pin(a.access.Key().Public().(ed25519.PublicKey)))
 	if err != nil {
 		t.Fatal(err)
@@ -1008,6 +1006,14 @@ func (d *device) write(req api.Request) {
 // What a device turns on by itself stays off if the user here has turned it off, also if the device
 // has not heard of that.
 func TestPortStaysOffForAutomaticTries(t *testing.T) {
+	// It is changed before the app starts, and back after it has ended.
+	var checked atomic.Pointer[func()]
+	portChecked = func() {
+		if f := checked.Load(); f != nil {
+			(*f)()
+		}
+	}
+	t.Cleanup(func() { portChecked = func() {} })
 	a := newApp(t)
 	p := a.project()
 	device := newKey(t)
@@ -1035,9 +1041,10 @@ func TestPortStaysOffForAutomaticTries(t *testing.T) {
 		t.Fatalf("%+v", err)
 	}
 	// Turned off while the port is being turned on.
-	portChecked = func() { a.server.TurnOffPort(info.ID, p.ID, port) }
+	turnOff := func() { a.server.TurnOffPort(info.ID, p.ID, port) }
+	checked.Store(&turnOff)
 	refused := next.call(api.PortOn, key, nil)
-	portChecked = func() {}
+	checked.Store(nil)
 	if refused == nil || refused.Code != api.PortTurnedOff || len(a.server.State().Ports) != 0 {
 		t.Fatalf("%+v %+v", refused, a.server.State().Ports)
 	}

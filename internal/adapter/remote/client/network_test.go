@@ -39,16 +39,16 @@ func newNetwork(open Open) *network {
 	return n
 }
 
-func (n *network) Open(ctx context.Context, address, command string) (net.Conn, string, error) {
+func (n *network) Open(ctx context.Context, address string) (net.Conn, error) {
 	n.mu.Lock()
 	cut := n.cut
 	n.mu.Unlock()
 	if cut {
-		return nil, "", &Error{Message: "no route to host"}
+		return nil, &Error{Message: "no route to host"}
 	}
-	server, command, err := n.open(ctx, address, command)
+	server, err := n.open(ctx, address)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	client, inner := net.Pipe()
 	n.mu.Lock()
@@ -56,7 +56,7 @@ func (n *network) Open(ctx context.Context, address, command string) (net.Conn, 
 	n.mu.Unlock()
 	go n.pass(server, inner)
 	go n.pass(inner, server)
-	return client, command, nil
+	return client, nil
 }
 
 // pass keeps what is held, and delivers it later even if the sender is gone by then, as TCP does.
