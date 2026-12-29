@@ -38,6 +38,27 @@ func (m *Manager) projectLocked(p *project) session.Project {
 	return out
 }
 
+// Mode is how much an AI CLI may do in a terminal without asking, as chosen when the terminal was made. It is empty for a
+// shell.
+type Mode struct {
+	Terminal string       `json:"terminal"`
+	Kind     session.Kind `json:"kind"`
+	Mode     string       `json:"mode"`
+}
+
+// Modes returns the ones of the terminals of a project.
+func (m *Manager) Modes(projectID string) []Mode {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Mode{}
+	for _, s := range m.sessions {
+		if s.project.id == projectID {
+			out = append(out, Mode{Terminal: s.spec.Name, Kind: s.spec.Kind, Mode: s.spec.PermissionMode})
+		}
+	}
+	return out
+}
+
 // CreateProject registers a folder as a project. An empty name is derived from the folder name.
 func (m *Manager) CreateProject(name, path string) (session.Project, error) {
 	if err := m.cfg.Folders.Check(path); err != nil {

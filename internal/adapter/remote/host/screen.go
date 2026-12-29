@@ -98,11 +98,13 @@ type share struct {
 // fromDevice reports whether a device has unlocked the screen, if it is unlocked now. If nobody has control
 // or had it just now, it was the user of this computer. This may be wrong if both are there, and then the
 // screen is locked once too often.
-func (s *share) fromDevice() bool { return s.holder != nil || time.Since(s.typedAt) < unlockTime }
+func (s *share) fromDevice() bool {
+	return s.holder != nil && !isGuest(s.holder) || time.Since(s.typedAt) < unlockTime
+}
 
 // screenViewer is a device that watches. Its fields belong to screens.mu.
 type screenViewer struct {
-	conn *conn
+	conn screenUser
 	// entry is the start of the entries of the log about it, because the device may be gone at the end.
 	entry access.Event
 	since time.Time
@@ -148,7 +150,7 @@ func (x *screens) close() {
 	x.work.Wait()
 }
 
-func (x *screens) log(e access.Event) { x.server.cfg.Access.Log.Add(e) }
+func (x *screens) log(e access.Event) { x.server.log(e) }
 
 // here starts an entry of the log about the user of this computer.
 func (x *screens) here(event, result string) access.Event {
@@ -156,11 +158,14 @@ func (x *screens) here(event, result string) access.Event {
 }
 
 // open lets a device watch, and starts to capture the screen if nothing is shared yet.
-func (x *screens) open(c *conn) (api.ScreenState, error) {
-	if !x.server.spendBudget(api.ScreenOpen, c.device) {
+func (x *screens) open(c screenUser) (api.ScreenState, error) {
+	if !x.server.spendBudget(api.ScreenOpen, c.userID()) {
 		return api.ScreenState{}, errScreenOften
 	}
-	ctx, cancel := context.WithTimeout(c.ctx, screenOpenTimeout)
+	if err := x.guestMayOpen(c); err != nil {
+		return api.ScreenState{}, err
+	}
+	ctx, cancel := context.WithTimeout(c.line().ctx, screenOpenTimeout)
 	defer cancel()
 	select {
 	case x.opening <- struct{}{}:
@@ -173,6 +178,9 @@ func (x *screens) open(c *conn) (api.ScreenState, error) {
 	x.mu.Unlock()
 	if idle && asking {
 		return api.ScreenState{}, errScreenChoosing // the system has one dialog at a time, and may take long
+	}
+	if idle && !mayStart(c) {
+		return api.ScreenState{}, errScreenNotShared
 	}
 	if idle {
 		if x.server.cfg.Access.ScreenStopped() {
@@ -277,6 +285,9 @@ func (x *screens) begin(capture screen.Capture, byHost bool, again *share, e acc
 	}
 	x.work.Go(func() { x.pass(next) })
 	x.server.cfg.OnChange()
+	if byHost && x.server.cfg.Sharing != nil {
+		x.server.GuestsChanged() // those who only watch can do that now
+	}
 	return true
 }
 
@@ -388,6 +399,9 @@ func (x *screens) end(s *share, result string, reason *api.Error) {
 	}
 	x.log(x.here("screen-end", result))
 	x.nobodyWatches(s)
+	if s.byHost {
+		x.guestsDone()
+	}
 	x.server.cfg.OnChange()
 }
 
@@ -446,7 +460,7 @@ func (x *screens) lockOnceUnlocked(within time.Duration) {
 		}
 	}
 	x.mu.Lock()
-	again := x.share != nil && len(x.share.viewers) > 0
+	again := x.share != nil && x.share.ownersWatch()
 	if again {
 		x.share.relock = true // once they have left too
 	}
@@ -461,7 +475,7 @@ func (x *screens) keepAwake() {
 	x.awake.Lock()
 	defer x.awake.Unlock()
 	x.mu.Lock()
-	want := x.share != nil && len(x.share.viewers) > 0
+	want := x.share != nil && x.share.ownersWatch()
 	x.mu.Unlock()
 	switch {
 	case want && x.release == nil:
@@ -478,23 +492,32 @@ func (x *screens) keepAwake() {
 }
 
 // join adds a device to those who watch.
-func (x *screens) join(c *conn) (api.ScreenState, error) {
+func (x *screens) join(c screenUser) (api.ScreenState, error) {
 	v := &screenViewer{conn: c, entry: c.event("screen-watch", "ok"), since: time.Now(), wake: sync.NewCond(&x.mu), wait: true, tellPointers: true}
+	starts := mayStart(c)
 	x.mu.Lock()
 	s := x.share
-	if s == nil || c.ctx.Err() != nil {
+	if s == nil || c.line().ctx.Err() != nil {
 		x.mu.Unlock()
 		if s != nil {
 			x.endIfUnused(s)
 		}
 		return api.ScreenState{}, errScreenNotOpen
 	}
+	if !starts && !s.byHost {
+		x.mu.Unlock()
+		return api.ScreenState{}, errScreenNotShared
+	}
 	var before *screenViewer
-	others := 0
+	others, guests := 0, 0
 	for _, o := range s.viewers {
-		if o.conn.device == c.device {
+		switch {
+		case o.conn.userID() == c.userID():
 			before = o
-		} else {
+		case isGuest(o):
+			guests++
+			others++
+		default:
 			others++
 		}
 	}
@@ -503,7 +526,7 @@ func (x *screens) join(c *conn) (api.ScreenState, error) {
 		x.mu.Unlock()
 		return state, nil
 	}
-	if others >= maxScreenViewers {
+	if others >= maxScreenViewers || c.guest() != nil && guests >= maxScreenGuests {
 		x.mu.Unlock()
 		x.endIfUnused(s)
 		return api.ScreenState{}, errScreenFull
@@ -519,14 +542,17 @@ func (x *screens) join(c *conn) (api.ScreenState, error) {
 		before.conn.close()
 	}
 	x.log(v.entry)
-	c.server.work.Go(func() { x.feed(v) })
+	if g := c.guest(); g != nil && before == nil && x.server.cfg.Sharing.OnScreen != nil {
+		x.server.cfg.Sharing.OnScreen(g.state())
+	}
+	x.server.work.Go(func() { x.feed(v) })
 	x.keepAwake()
 	x.server.cfg.OnChange()
 	return state, nil
 }
 
 // leave removes a connection from those who watch.
-func (x *screens) leave(c *conn) {
+func (x *screens) leave(c screenUser) {
 	if x == nil {
 		return
 	}
@@ -565,7 +591,8 @@ func (x *screens) remove(v *screenViewer) {
 		s.endClipLocked()
 	}
 	x.stateChangedLocked()
-	last := len(s.viewers) == 0
+	// A guest who stays does not keep the screen awake, or unlocked after a device of the owner has done that.
+	last := len(s.viewers) == 0 || !isGuest(v) && !s.ownersWatch()
 	x.mu.Unlock()
 	if held {
 		s.letGo()
@@ -591,7 +618,7 @@ func (x *screens) endIfUnused(s *share) {
 
 // feed sends pictures and events to a device until it leaves or sharing ends.
 func (x *screens) feed(v *screenViewer) {
-	c := v.conn
+	c := v.conn.line()
 	event := func(name string, data any) bool {
 		m := api.Message{Event: name, Data: marshal(data)}
 		return c.send(c.first, func(w *wire.Writer) error { return w.JSON(m) })
@@ -631,7 +658,7 @@ func (x *screens) feed(v *screenViewer) {
 			list := api.ScreenPointerList{Pointers: []api.ScreenPointerOf{}}
 			for _, o := range s.viewers {
 				if o != v && o.pointer != nil {
-					list.Pointers = append(list.Pointers, api.ScreenPointerOf{ID: o.conn.device, X: o.pointer.X, Y: o.pointer.Y})
+					list.Pointers = append(list.Pointers, api.ScreenPointerOf{ID: x.shownAs(v, o).ID, X: o.pointer.X, Y: o.pointer.Y})
 				}
 			}
 			x.mu.Unlock()
@@ -641,6 +668,10 @@ func (x *screens) feed(v *screenViewer) {
 			v.queue = v.queue[1:]
 			v.queued -= len(p.Data)
 			x.mu.Unlock()
+			if !v.conn.may(api.ScreenOpen) {
+				v.conn.close()
+				return
+			}
 			ok = x.sendPicture(v, p)
 		}
 	}
@@ -649,7 +680,7 @@ func (x *screens) feed(v *screenViewer) {
 // sendPicture sends a picture in parts, and waits while too much is on its way. It returns false if the
 // connection has ended.
 func (x *screens) sendPicture(v *screenViewer, p screen.Picture) bool {
-	c := v.conn
+	c, on := v.conn.line(), v.conn.window()
 	if len(p.Data) == 0 || len(p.Data) > wire.MaxPicture {
 		return true
 	}
@@ -657,14 +688,14 @@ func (x *screens) sendPicture(v *screenViewer, p screen.Picture) bool {
 	for at := 0; at < len(p.Data); {
 		part := p.Data[at:min(len(p.Data), at+wire.MaxScreenData)]
 		x.mu.Lock()
-		for !c.screenWindow.HasRoom(len(part)) && !v.gone && v.ended == nil {
+		for !on.HasRoom(len(part)) && !v.gone && v.ended == nil {
 			v.wake.Wait()
 		}
 		if v.gone || v.ended != nil {
 			x.mu.Unlock()
 			return true // what was sent of the picture is dropped by the client
 		}
-		c.screenWindow.Sent(len(part), time.Now())
+		on.Sent(len(part), time.Now())
 		x.mu.Unlock()
 		f := wire.ScreenPart{First: at == 0, Last: at+len(part) == len(p.Data), Key: p.Key, Width: size(p.ShownWidth), Height: size(p.ShownHeight), Data: part}
 		if !c.send(c.later, func(w *wire.Writer) error { return w.Screen(f) }) {
@@ -676,10 +707,10 @@ func (x *screens) sendPicture(v *screenViewer, p screen.Picture) bool {
 }
 
 // arrived takes what a device says about the bytes that it has got. It reports false if that is wrong.
-func (x *screens) arrived(c *conn, n int) bool {
+func (x *screens) arrived(c screenUser, n int) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if !c.screenWindow.Arrived(n, time.Now()) {
+	if !c.window().Arrived(n, time.Now()) {
 		return false
 	}
 	if x.share != nil {
@@ -703,25 +734,24 @@ func (x *screens) stateChangedLocked() {
 func (x *screens) stateLocked(s *share, you *screenViewer) api.ScreenState {
 	c := you.conn
 	out := api.ScreenState{Kind: string(s.capture.Kind()), Locked: s.locked, Viewers: []api.ScreenViewer{}, Clipboard: x.clipboardLocked(s),
-		CanControl: s.capture.CanControl() && c.server.cfg.Access.Can(c.device, api.ScreenControl) == nil}
+		CanControl: s.capture.CanControl() && c.may(api.ScreenControl)}
+	if isGuest(you) {
+		out.Clipboard = ""
+	}
 	if s.holder != nil {
-		out.Holder = s.holder.conn.device
+		out.Holder = x.shownAs(you, s.holder).ID
 	}
 	for _, v := range s.viewers {
-		if v.conn.device == c.device && v != you {
+		if v.conn.userID() == c.userID() && v != you {
 			continue // an old connection of the same device, which is about to end
 		}
-		one := api.ScreenViewer{ID: v.conn.device, Person: apiPerson(c.server.identify(v.conn.device)), You: v == you}
-		if d, ok := c.server.cfg.Access.Device(v.conn.device); ok {
-			one.Device = access.CleanName(d.Name)
-		}
-		out.Viewers = append(out.Viewers, one)
+		out.Viewers = append(out.Viewers, x.shownAs(you, v))
 	}
 	return out
 }
 
 // viewerLocked returns the one of a connection.
-func (x *screens) viewerLocked(c *conn) (*share, *screenViewer) {
+func (x *screens) viewerLocked(c screenUser) (*share, *screenViewer) {
 	if x.share != nil {
 		for _, v := range x.share.viewers {
 			if v.conn == c && !v.gone {
@@ -732,7 +762,7 @@ func (x *screens) viewerLocked(c *conn) (*share, *screenViewer) {
 	return nil, nil
 }
 
-func (x *screens) point(c *conn, a api.ScreenPointerArgs) {
+func (x *screens) point(c screenUser, a api.ScreenPointerArgs) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	s, v := x.viewerLocked(c)
@@ -759,8 +789,8 @@ func (x *screens) point(c *conn, a api.ScreenPointerArgs) {
 func part(v float64) float64 { return max(0, min(1, v)) }
 
 // control gives a device control, or takes it back.
-func (x *screens) control(c *conn, take bool) error {
-	if take && !x.server.spendBudget(api.ScreenControl, c.device) {
+func (x *screens) control(c screenUser, take bool) error {
+	if take && !x.server.spendBudget(api.ScreenControl, c.userID()) {
 		return errScreenOften
 	}
 	x.input.Lock()
@@ -777,6 +807,12 @@ func (x *screens) control(c *conn, take bool) error {
 	case take == (s.holder == v):
 		x.mu.Unlock()
 		return nil
+	case take && isGuest(v) && s.locked:
+		x.mu.Unlock()
+		return errScreenGuestLock
+	case take && isGuest(v) && s.holder != nil:
+		x.mu.Unlock()
+		return errScreenHeld
 	case !take && s.holder != v:
 		x.mu.Unlock()
 		return nil
@@ -789,7 +825,7 @@ func (x *screens) control(c *conn, take bool) error {
 	if take {
 		e.Result = "ok: taken"
 		if before != nil {
-			e.Other = before.entry.Device
+			e.Other = viewerName(before.entry)
 		}
 		s.holder = v
 		x.startClipLocked(s)
@@ -806,7 +842,7 @@ func (x *screens) control(c *conn, take bool) error {
 
 // loseControl takes control from a device, or from any if c is nil. If the screen was unlocked from there,
 // it is still locked again at the end: whoever asked for this may not be at this computer.
-func (x *screens) loseControl(c *conn, e access.Event) {
+func (x *screens) loseControl(c screenUser, e access.Event) {
 	x.input.Lock()
 	defer x.input.Unlock()
 	x.mu.Lock()
@@ -815,7 +851,7 @@ func (x *screens) loseControl(c *conn, e access.Event) {
 		x.mu.Unlock()
 		return
 	}
-	e.Other = s.holder.entry.Device
+	e.Other = viewerName(s.holder.entry)
 	s.holder = nil
 	s.endClipLocked()
 	x.stateChangedLocked()
@@ -827,7 +863,7 @@ func (x *screens) loseControl(c *conn, e access.Event) {
 
 // tooLate is called when something that a device has done with the mouse and keyboard arrives so late that
 // it is refused. That may have been letting go of a key.
-func (x *screens) tooLate(c *conn) {
+func (x *screens) tooLate(c screenUser) {
 	if x != nil {
 		x.loseControl(c, x.here("screen-control", "ok: the input arrived too late"))
 	}
@@ -835,19 +871,19 @@ func (x *screens) tooLate(c *conn) {
 
 // silent is called when nothing arrives from a device anymore. A key that it has pressed must not stay
 // down until the connection ends.
-func (x *screens) silent(c *conn) {
-	if x != nil && c.quiet.isSilent() {
+func (x *screens) silent(c screenUser) {
+	if x != nil && c.isSilent() {
 		x.loseControl(c, x.here("screen-control", "ok: the device was silent"))
 	}
 }
 
 // typed passes on what a device does with the mouse and keyboard, if it has control.
-func (x *screens) typed(c *conn, list []api.ScreenInputOne) error {
+func (x *screens) typed(c screenUser, list []api.ScreenInputOne) error {
 	x.input.Lock()
 	defer x.input.Unlock()
 	x.mu.Lock()
 	s, v := x.viewerLocked(c)
-	holds := v != nil && s.holder == v
+	holds := v != nil && s.holder == v && !(isGuest(v) && s.locked)
 	dead := holds && !s.capture.CanControl()
 	switch {
 	case dead:
@@ -864,7 +900,7 @@ func (x *screens) typed(c *conn, list []api.ScreenInputOne) error {
 	if dead {
 		s.letGo()
 		e := x.here("screen-control", "ok: the desktop does not take input anymore")
-		e.Other = v.entry.Device
+		e.Other = viewerName(v.entry)
 		x.log(e)
 		x.server.cfg.OnChange()
 		return errScreenNoInput
@@ -899,6 +935,9 @@ func (x *screens) lockChanged(s *share, locked bool) {
 		return
 	}
 	s.relock = !locked && s.fromDevice()
+	if locked && !x.closed {
+		x.work.Go(func() { x.guestLocked(s) })
+	}
 	s.typedAt = time.Time{}
 	x.stateChangedLocked()
 }
@@ -985,6 +1024,8 @@ type ScreenWatcher struct {
 	DeviceID string    `json:"deviceId"`
 	Name     string    `json:"name"`
 	Since    time.Time `json:"since"`
+	// Guest means that it is a member of an organization, and not a device of the user.
+	Guest bool `json:"guest"`
 }
 
 // sharing returns nil while nothing is shared.
@@ -1000,10 +1041,10 @@ func (x *screens) sharing() *ScreenSharing {
 	}
 	out := &ScreenSharing{Kind: string(s.capture.Kind()), Since: s.since, ByHost: s.byHost, Locked: s.locked, Viewers: []ScreenWatcher{}}
 	if s.holder != nil {
-		out.Holder = s.holder.conn.device
+		out.Holder = s.holder.conn.userID()
 	}
 	for _, v := range s.viewers {
-		out.Viewers = append(out.Viewers, ScreenWatcher{DeviceID: v.conn.device, Name: v.entry.Device, Since: v.since})
+		out.Viewers = append(out.Viewers, ScreenWatcher{DeviceID: v.conn.userID(), Name: viewerName(v.entry), Since: v.since, Guest: isGuest(v)})
 	}
 	return out
 }
@@ -1014,7 +1055,10 @@ func (c *conn) screenOpen(struct{}) (any, error) {
 	if c.server.screens == nil {
 		return nil, errScreenUnsupported
 	}
-	state, err := c.server.screens.open(c)
+	if c.relay != nil && !c.dug && c.server.relayRefuses(access.Guest{Account: c.relay.Account, Org: c.relay.Org}) {
+		return nil, errScreenRelay
+	}
+	state, err := c.server.screens.open(ownScreen{c})
 	if err != nil {
 		code := api.Failed
 		if e := (*api.Error)(nil); errors.As(err, &e) {
@@ -1027,12 +1071,12 @@ func (c *conn) screenOpen(struct{}) (any, error) {
 }
 
 func (c *conn) screenClose(struct{}) (any, error) {
-	c.server.screens.leave(c)
+	c.server.screens.leave(ownScreen{c})
 	return struct{}{}, nil
 }
 
 func (c *conn) screenAck(a api.AckArgs) (any, error) {
-	if x := c.server.screens; x == nil || !x.arrived(c, a.Bytes) {
+	if x := c.server.screens; x == nil || !x.arrived(ownScreen{c}, a.Bytes) {
 		c.close()
 	}
 	return struct{}{}, nil
@@ -1040,7 +1084,7 @@ func (c *conn) screenAck(a api.AckArgs) (any, error) {
 
 func (c *conn) screenPointer(a api.ScreenPointerArgs) (any, error) {
 	if x := c.server.screens; x != nil {
-		x.point(c, a)
+		x.point(ownScreen{c}, a)
 	}
 	return struct{}{}, nil
 }
@@ -1049,7 +1093,7 @@ func (c *conn) screenControl(a api.ScreenControlArgs) (any, error) {
 	if c.server.screens == nil {
 		return nil, errScreenUnsupported
 	}
-	return struct{}{}, c.server.screens.control(c, a.Take)
+	return struct{}{}, c.server.screens.control(ownScreen{c}, a.Take)
 }
 
 func (c *conn) screenInput(a api.ScreenInputArgs) (any, error) {
@@ -1060,5 +1104,5 @@ func (c *conn) screenInput(a api.ScreenInputArgs) (any, error) {
 		c.close() // this is not a client that follows the protocol
 		return nil, errScreenNoControl
 	}
-	return struct{}{}, c.server.screens.typed(c, a.Inputs)
+	return struct{}{}, c.server.screens.typed(ownScreen{c}, a.Inputs)
 }

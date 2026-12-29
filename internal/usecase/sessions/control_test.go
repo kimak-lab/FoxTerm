@@ -472,3 +472,27 @@ func TestControlWhileBothType(t *testing.T) {
 		t.Fatalf("%d and %d were accepted, and %d and %d arrived", accepted[0], accepted[1], o, r)
 	}
 }
+
+func TestLimit(t *testing.T) {
+	h := newHeld(t)
+	// One that has not been opened since FoxTerm started has no screen.
+	h.m.sessions = append(h.m.sessions, &record{id: "saved", project: h.s.project, spec: spec{Kind: session.Claude, Name: "saved"}})
+	guest := session.Seat{Person: session.Person{ID: "g", Name: "Budi"}, Connection: "c"}
+	owner := session.Seat{}
+	h.types(guest, "x")
+	h.m.mu.Lock()
+	h.s.held = []byte("later")
+	h.m.mu.Unlock()
+
+	h.m.Limit("c", map[string]bool{"p": true})
+	h.m.Limit("other", nil)
+	h.m.Limit("", nil)
+	if c := h.m.Controls(); len(c) != 1 || string(h.s.held) != "later" {
+		t.Fatalf("%+v, %q", c, h.s.held)
+	}
+	h.m.Limit("c", map[string]bool{"another": true})
+	if c := h.m.Controls(); len(c) != 0 || h.s.held != nil {
+		t.Errorf("%+v, %q", c, h.s.held)
+	}
+	h.types(owner, "y")
+}

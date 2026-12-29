@@ -9,6 +9,7 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import SunIcon from '@lucide/svelte/icons/sun';
+	import UsersIcon from '@lucide/svelte/icons/users';
 	import { SettingsService, UpdateService, Theme, Kind } from '#lib/infra/backend.ts';
 	import type { Programs, Settings } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -20,6 +21,7 @@
 	import { agents, permissionModes } from '#lib/state/labels.ts';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { fonts, models } from '#lib/state/catalog.svelte.ts';
+	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { fontFamily } from '#lib/infra/themes.ts';
 	import { updates } from '#lib/state/update.svelte.ts';
@@ -27,21 +29,23 @@
 	import EditorSettings from '#lib/components/editors/editor-settings.svelte';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import NotificationSettings from '#lib/components/settings/notification-settings.svelte';
+	import OrganizationSettings from '#lib/components/organization/organization-settings.svelte';
 	import Picker from '#lib/components/common/picker.svelte';
 	import RemoteSettings from '#lib/components/remote/remote-settings.svelte';
 	import SettingsInput from '#lib/components/settings/settings-input.svelte';
 
 	let { onupdate }: { onupdate: () => void } = $props();
 
-	const groups = [
+	const groups = $derived([
 		{ value: 'general', label: 'General', icon: SettingsIcon },
 		{ value: 'terminal', label: 'Terminal', icon: TerminalIcon },
 		{ value: 'notifications', label: 'Notifications', icon: BellIcon },
 		{ value: 'clis', label: 'AI CLIs', icon: BotIcon },
 		{ value: 'mcp', label: 'MCP', icon: PlugIcon },
 		{ value: 'browser', label: 'Browser', icon: GlobeIcon },
-		{ value: 'remote', label: 'Remote access', icon: LaptopIcon }
-	];
+		{ value: 'remote', label: 'Remote access', icon: LaptopIcon },
+		...(organizations.enabled ? [{ value: 'organizations', label: 'Organizations', icon: UsersIcon }] : [])
+	]);
 	const themes = [
 		{ value: Theme.Dark, label: 'Dark', icon: MoonIcon },
 		{ value: Theme.Light, label: 'Light', icon: SunIcon },
@@ -327,6 +331,9 @@
 			<Tabs.Content value="browser" class="grid gap-10">{#if group === 'browser'}<BrowserSettings />{/if}</Tabs.Content>
 
 			<Tabs.Content value="remote" class="grid gap-10"><RemoteSettings /></Tabs.Content>
+
+			<!-- Only while it is shown: this asks the servers that the user is signed in to. -->
+			<Tabs.Content value="organizations" class="grid gap-10">{#if group === 'organizations'}<OrganizationSettings />{/if}</Tabs.Content>
 		</div>
 	</Tabs.Root>
 </div>

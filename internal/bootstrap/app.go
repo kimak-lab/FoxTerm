@@ -30,6 +30,7 @@ import (
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/local"
 	"foxterm/internal/infra/lsp"
+	"foxterm/internal/infra/procenv"
 	localscreen "foxterm/internal/infra/screen"
 	"foxterm/internal/infra/settings"
 	"foxterm/internal/infra/socket"
@@ -60,6 +61,7 @@ func runApp(build Build) error {
 		return control.NewClient(address).Show(context.Background())
 	}
 	defer listener.Close()
+	inSession := procenv.InChild()
 	local.SetupEnv()
 	store, err := socket.StorePath()
 	if err != nil {
@@ -86,6 +88,7 @@ func runApp(build Build) error {
 	}
 	// The manager can call it before there is one, which does nothing.
 	var remote *host.Switch
+	var sharing *team
 	manager, err := sessions.NewManager(sessions.Config{
 		Options:  window.SessionOptions(),
 		Ports:    local.Ports(agentcli.Config{Hook: []string{exe, "hook"}, Socket: address, Env: env}),
@@ -96,8 +99,13 @@ func runApp(build Build) error {
 			trees.Moved(context.Background(), projectID, from, to)
 		},
 		// The comments follow the names of terminals, and go with their project.
-		OnRenamed:        func(projectID, from, to string) { remote.TerminalRenamed(projectID, from, to) },
-		OnProjectRemoved: func(projectID, name string) { remote.ProjectRemoved(projectID, name) },
+		OnRenamed: func(projectID, from, to string) { remote.TerminalRenamed(projectID, from, to) },
+		OnProjectRemoved: func(projectID, name string) {
+			remote.ProjectRemoved(projectID, name)
+			sharing.projectRemoved(projectID)
+		},
+		// A policy of an organization where the project is shared can ask for it.
+		MustConfirm: func(projectID string) bool { return sharing.mustConfirm(projectID) },
 		OnChange: func() {
 			window.SessionsChanged()
 			remote.Changed()
@@ -120,19 +128,21 @@ func runApp(build Build) error {
 	// What was copied between two computers. It is large, so it is not with the other data, which may be saved.
 	copied := clipfiles.New(filepath.Join(cacheFolder(data), "clipboard"))
 	go copied.Clean()
+	sharing = newTeam(vault, window, manager, build.Version, inSession)
 	remote = host.NewSwitch(host.SwitchConfig{
-		Vault: vault, Listen: listenRemote, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
-		Defaults: window.RemoteDefaults, OnChange: window.RemoteChanged, OnPresence: window.PeopleChanged,
+		Vault: vault, Listen: sharing.listen, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
+		Defaults: window.RemoteDefaults, OnChange: sharing.remoteChanged, OnPresence: window.PeopleChanged,
 		OnControl: window.ControlChanged, OnDraft: window.Draft, OnNews: window.News,
 		Comments: storage.At(filepath.Join(data, "comments.json")), OnComments: window.CommentsChanged,
-		Screen: shared, ClipFiles: copied, Editors: editorhost.System{Env: env},
+		Screen: shared, ClipFiles: copied, Editors: editorhost.System{Env: env}, Sharing: sharing.gate(),
 	})
+	sharing.remote = remote
 	computers := client.NewComputers(client.ComputersConfig{
 		Folder: vault, App: build.Version, Open: client.Dial,
 		OnOutput: window.Output, OnChange: window.ComputersChanged, OnProjects: window.ProjectsOf,
 		OnPresence: window.PeopleChanged, OnControl: window.ControlChanged, OnControlNews: window.News,
 		OnDraft: window.Draft, OnComments: window.CommentsChanged,
-		Clipboard: ui.Clipboard(), ClipFiles: copied,
+		Clipboard: ui.Clipboard(), ClipFiles: copied, Internet: sharing.internet(),
 	})
 	gate, err := newGate(gateParts{
 		exe: exe, folder: filepath.Join(string(vault), "ssh"), window: window, manager: manager, computers: computers, log: vault.Log(),
@@ -142,11 +152,16 @@ func runApp(build Build) error {
 	}
 	err = window.Open(ui.Parts{
 		Manager: manager, Host: remote, Computers: computers, Browsers: browsers, Languages: languages,
-		Editors:   editor.System{Env: env},
-		Gate:      gate,
-		Terminals: client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers),
-		Worktrees: worktrees.Sessions{Store: trees, Manager: manager},
-		FindFiles: files.Find, Watcher: &files.Watcher{},
+		Editors:         editor.System{Env: env},
+		Gate:            gate,
+		Organizations:   sharing.orgs,
+		Guests:          sharing.guests,
+		OrgComputers:    sharing.others,
+		Relays:          sharing.relays,
+		OrganizationsOn: organizationsOn(),
+		Terminals:       client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers, sharing.others),
+		Worktrees:       worktrees.Sessions{Store: trees, Manager: manager},
+		FindFiles:       files.Find, Watcher: &files.Watcher{},
 		Releases: func() (ui.Releases, error) {
 			return update.New(update.Config{Repository: repository, PublicKey: build.ReleaseKey})
 		},
@@ -156,6 +171,7 @@ func runApp(build Build) error {
 			languages.Close()
 			gate.Close()
 			computers.Close()
+			sharing.close()
 			remote.Close()
 			manager.Shutdown()
 		},
@@ -169,6 +185,8 @@ func runApp(build Build) error {
 			log.Printf("cannot turn on remote access: %v", err)
 		}
 	}
+	// After that, or it would first tell the others that nothing is shared here.
+	sharing.start()
 	go func() {
 		if err := control.Serve(listener, manager, client.NewAgents(computers), window.Show); !errors.Is(err, net.ErrClosed) {
 			log.Print(err)
@@ -179,8 +197,8 @@ func runApp(build Build) error {
 
 // listenRemote opens the port for other computers, on all addresses. Which ones may connect is checked for each
 // connection, because a VPN can come up later.
-func listenRemote(port int, admit func(from, to netip.Addr) error) (net.Listener, error) {
-	return h3.Listen(h3.Options{Address: ":" + strconv.Itoa(port), Knock: access.AllowedAddr, Admit: admit})
+func listenRemote(port int, admit func(from, to netip.Addr) error, guests func() bool) (net.Listener, error) {
+	return h3.Listen(h3.Options{Address: ":" + strconv.Itoa(port), Knock: access.AllowedAddr, Admit: admit, Guests: guests})
 }
 
 // cacheFolder is the folder for what can be deleted at any time.

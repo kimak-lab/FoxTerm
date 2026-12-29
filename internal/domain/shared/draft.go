@@ -137,6 +137,17 @@ func (d *Draft) Leave(client string) {
 	}
 }
 
+// Forget removes the editors of an owner, who may not see what was in the draft meanwhile when they come back.
+func (d *Draft) Forget(owner string) {
+	gone := func(client string) bool { return d.seats[client].owner == owner }
+	for _, client := range d.order {
+		if gone(client) {
+			defer delete(d.seats, client)
+		}
+	}
+	d.order = slices.DeleteFunc(d.order, gone)
+}
+
 // Owner returns who a client ID was given to.
 func (d *Draft) Owner(client string) (string, bool) {
 	s := d.seats[client]

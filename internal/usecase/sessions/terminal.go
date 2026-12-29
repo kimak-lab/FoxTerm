@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"foxterm/internal/domain/session"
+	"slices"
 )
 
 import "sync"
@@ -82,6 +83,13 @@ func (t *terminal) resize(controller string, size session.Size) bool {
 		v.sizeLocked(size)
 	}
 	return true
+}
+
+// controlledFrom reports whether a viewer of a connection decides on the size.
+func (t *terminal) controlledFrom(connection string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.ContainsFunc(t.viewers, func(v *Viewer) bool { return v.id == t.controller && v.options.Seat.Connection == connection })
 }
 
 func (t *terminal) controlledBy() string {

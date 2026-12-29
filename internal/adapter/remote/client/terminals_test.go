@@ -177,7 +177,7 @@ func TestFilesOfAnyComputer(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(p.Path, ".env"), "TOKEN=very-secret")
-	terminals := NewTerminals(m, nil, localfiles.System{}, NewComputers(ComputersConfig{Folder: hostkeys.Vault(t.TempDir()), OnChange: func() {}}))
+	terminals := NewTerminals(m, nil, localfiles.System{}, NewComputers(ComputersConfig{Folder: hostkeys.Vault(t.TempDir()), OnChange: func() {}}), nil)
 
 	here, err := terminals.Of(p.ID)
 	if err != nil {

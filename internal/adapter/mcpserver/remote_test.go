@@ -25,6 +25,8 @@ var features = map[string][]string{
 	"shared drafts":    {"shared", "comments"},
 	"browser":          {"browser"},
 	"language support": {"lsp"},
+	"organizations":    {"org", "orgs", "orgserver"},
+	"sharing":          {"guests"},
 	"the app window":   {"ui"},
 }
 
@@ -92,6 +94,10 @@ func TestAgentsCannotReachRemoteAccess(t *testing.T) {
 		"browser",
 		// Nor turn on language support, which runs programs that can run code of a project.
 		"language support",
+		// Nor use the servers that the user is signed in to, or sign in to one.
+		"organizations",
+		// Nor share a project with somebody, or see who is there.
+		"sharing",
 		// Nor use the window, which has all of that.
 		"the app window",
 	)
@@ -103,7 +109,7 @@ func TestAgentsCannotReachRemoteAccess(t *testing.T) {
 // A device of another computer must not learn or choose what this one runs as its browser, nor turn
 // on or use language support.
 func TestDevicesCannotReachTheBrowser(t *testing.T) {
-	doesNotReach(t, "remote access", []string{"../remote/host"}, "browser", "settings", "language support", "worktrees")
+	doesNotReach(t, "remote access", []string{"../remote/host"}, "browser", "settings", "language support", "worktrees", "organizations")
 }
 
 // aboutBrowser matches the names, descriptions, and arguments of tools for the browser and its profiles.
@@ -125,6 +131,9 @@ var aboutControl = regexp.MustCompile(`(?i)(take|give|keep|ask.?for).?control|co
 // aboutSharedDraft matches the names, descriptions, and arguments of tools for the drafts that people write
 // together.
 var aboutSharedDraft = regexp.MustCompile(`(?i)shared.?draft|draft.?(open|push|close|send|ask)`)
+
+// aboutOrganizations matches the names, descriptions, and arguments of tools for the servers of organizations.
+var aboutOrganizations = regexp.MustCompile(`(?i)organi[sz]ation|invit(e|ation)|sign.?in([^a-z]|$)|(^|[^a-z])(log.?in|account|member)s?([^a-z]|$)`)
 
 // aboutComments matches the names, descriptions, and arguments of tools for the comments that people write
 // on sessions.
@@ -183,6 +192,10 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			"clipboard", "read-clipboard", "write-clipboard", "copy", "paste", "screen-clip-offer", "screen-clip-open", "screen-clip-refuse",
 			"screen-clip-window", "screen-clip-close", "remote-clipboard", "remote-screen-clip-open", "agent-clipboard", "agent-screen-clip-open",
 			"remote-screen", "remote-screen-open", "remote-screen-control", "remote-screen-input", "agent-screen", "agent-screen-open", "agent-screen-input",
+			// The servers of organizations take the user for whoever signs in: no agent does, or invites anybody.
+			"organization", "organizations", "accounts", "sign-in", "signin", "login", "sign-out", "invite", "invitation", "accept", "join",
+			"members", "member", "set-role", "remove-member", "claim", "operator", "create-organization", "appoint", "revoke-device",
+			"remote-organizations", "remote-sign-in", "remote-invite", "agent-organizations", "agent-sign-in",
 			// So is who may type into a terminal.
 			"control", "take-control", "control-ask", "control-answer", "ask-control", "answer-control", "give-control", "keep-control",
 			"remote-take-control", "remote-control-ask", "remote-control-answer", "agent-take-control", "agent-control-ask", "agent-control-answer"} {
@@ -204,7 +217,7 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) || aboutPeople.Match(all) || aboutControl.Match(all) || aboutSharedDraft.Match(all) || aboutComments.Match(all) {
+			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) || aboutPeople.Match(all) || aboutControl.Match(all) || aboutSharedDraft.Match(all) || aboutComments.Match(all) || aboutOrganizations.Match(all) {
 				t.Errorf("%s: %s", tool.Name, all)
 			}
 			text := strings.ToLower(tool.Name + " " + tool.Description)

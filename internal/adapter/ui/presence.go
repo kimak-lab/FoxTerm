@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"maps"
 	"strings"
 	"sync"
 
@@ -15,6 +16,7 @@ import (
 type presence struct {
 	host      *host.Switch
 	computers *client.Computers
+	others    *client.OrgComputers // of other members of organizations
 
 	mu                sync.Mutex
 	project, terminal string
@@ -66,11 +68,13 @@ func (p *presence) tellLocked() {
 	}
 	p.host.SetWindow(here)
 	p.computers.SetPresence(project, terminal, scroll, p.hidden)
+	p.others.SetPresence(project, terminal, p.hidden)
 }
 
 // controls returns who has control of terminals, by computer, as far as it concerns the user.
 func (p *presence) controls() map[string][]api.Control {
 	out := p.computers.Controls()
+	maps.Copy(out, p.others.Controls())
 	if here := p.host.Controls(); len(here) > 0 {
 		out[""] = here
 	}
@@ -80,6 +84,7 @@ func (p *presence) controls() map[string][]api.Control {
 // people returns who is where, by computer. This one is "".
 func (p *presence) people() map[string][]api.Someone {
 	out := p.computers.People()
+	maps.Copy(out, p.others.People())
 	if here := p.host.People(); len(here) > 0 {
 		out[""] = here
 	}

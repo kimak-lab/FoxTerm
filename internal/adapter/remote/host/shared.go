@@ -75,8 +75,10 @@ type drafts struct {
 	mu      sync.Mutex
 	drafts  map[string]*sharedDraft // by terminal
 	budgets map[string]draftBudget  // by device
-	asked   map[string][]time.Time  // by person, when they have asked in the last day
-	max     int                     // maxDrafts, but for tests
+	// guests are those who have opened a draft, by who they are. The last connection of each is enough, see check.
+	guests map[string]*draftReader
+	asked  map[string][]time.Time // by person, when they have asked in the last day
+	max    int                    // maxDrafts, but for tests
 	// typeIn is sessions.Manager.SendShared, but for tests.
 	typeIn func(id string, by session.Seat, text string, empty bool, take func() error) (func() session.Unsent, error)
 	// window is the app window here. onWindow is told what it has not seen, once it has opened a draft.
@@ -106,8 +108,20 @@ type sharedDraft struct {
 
 // draftReader is a connection, or the app window here.
 type draftReader struct {
-	who  string // see access.DeviceID, or api.HostWindow
+	who  string // see access.DeviceID, or api.HostWindow, or guestConn.id
 	wake chan struct{}
+	// mask hides who somebody is, if the reader is a guest who may not know. It is nil for the owner.
+	mask func(who string, p api.Person) (string, api.Person)
+	// may reports whether a guest may still write in the drafts of a project, also once they are not connected anymore. It
+	// is nil for the owner.
+	may func(project string) bool
+}
+
+func (r *draftReader) names(who string, p api.Person) (string, api.Person) {
+	if r.mask == nil {
+		return who, p
+	}
+	return r.mask(who, p)
 }
 
 func newDraftReader(who string) *draftReader {
@@ -131,7 +145,7 @@ type draftBudget struct {
 
 func newDrafts(manager *sessions.Manager, log func(access.Event), onWindow func(api.DraftState)) *drafts {
 	return &drafts{
-		manager: manager, typeIn: manager.SendShared, asked: map[string][]time.Time{}, max: maxDrafts, log: log, onWindow: onWindow, drafts: map[string]*sharedDraft{}, budgets: map[string]draftBudget{},
+		manager: manager, typeIn: manager.SendShared, asked: map[string][]time.Time{}, max: maxDrafts, log: log, onWindow: onWindow, drafts: map[string]*sharedDraft{}, budgets: map[string]draftBudget{}, guests: map[string]*draftReader{},
 		window: newDraftReader(api.HostWindow), done: make(chan struct{}),
 	}
 }
@@ -200,6 +214,9 @@ func (d *drafts) open(r *draftReader, person api.Person, a api.DraftOpenArgs, ma
 		d.count.Store(int32(len(d.drafts)))
 	}
 	s.project, s.terminal = p.Name, t.Name
+	if r.may != nil {
+		d.guests[r.who] = r
+	}
 	before := ""
 	if a.Draft == s.draft.ID {
 		before = a.Client
@@ -319,7 +336,7 @@ func (d *drafts) send(r *draftReader, seat session.Seat, by access.Event, a api.
 	s.writers = nil
 	d.answeredLocked(t.ID, s)
 	s.wakeLocked()
-	by.Event, by.Project, by.Terminal, by.Writers = "draft-send", p.Name, t.Name, writers
+	by.Event, by.Project, by.ProjectID, by.Terminal, by.Writers = "draft-send", p.Name, p.ID, t.Name, writers
 	return func() error {
 		unsent := typing()
 		d.mu.Lock()
@@ -389,7 +406,7 @@ func (d *drafts) ask(r *draftReader, person api.Person, by access.Event, a api.D
 	s.asks = append(s.asks, api.DraftRequest{Who: r.who, Person: person})
 	s.project, s.terminal = p.Name, t.Name
 	d.manager.SharedAsked(t.ID, true)
-	by.Event, by.Project, by.Terminal = "draft-ask", p.Name, t.Name
+	by.Event, by.Project, by.ProjectID, by.Terminal = "draft-ask", p.Name, p.ID, t.Name
 	d.log(by)
 	s.wakeLocked()
 	return p.ID, true, nil
@@ -400,6 +417,7 @@ func (s *sharedDraft) requests(receiver *draftReader) []api.DraftRequest {
 	out := slices.Clone(s.asks)
 	for i := range out {
 		out[i].You = out[i].Who == receiver.who
+		out[i].Who, out[i].Person = receiver.names(out[i].Who, out[i].Person)
 	}
 	return out
 }
@@ -436,6 +454,44 @@ func (d *drafts) drop(r *draftReader) {
 	}
 }
 
+// check ends what guests have in the drafts of projects that they may not write in anymore, also of those who have left:
+// nobody waits for them, and they do not see what was in a draft meanwhile if they may write there again. only is one of the
+// guests, or "" for all.
+func (d *drafts) check(only string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for who, r := range d.guests {
+		if (only == "" || only == who) && d.checkLocked(r) == 0 {
+			delete(d.guests, who)
+		}
+	}
+}
+
+// checkLocked returns in how many drafts the guest may still write.
+func (d *drafts) checkLocked(g *draftReader) (left int) {
+	for terminal, s := range d.drafts {
+		if g.may(s.projectID) {
+			left++
+			continue
+		}
+		for r := range s.subs {
+			if r.who == g.who {
+				s.leaveLocked(r)
+			}
+		}
+		s.draft.Forget(g.who)
+		before := len(s.asks)
+		s.asks = slices.DeleteFunc(s.asks, func(q api.DraftRequest) bool { return q.Who == g.who })
+		if len(s.asks) < before {
+			if len(s.asks) == 0 {
+				d.manager.SharedAsked(terminal, false)
+			}
+			s.wakeLocked()
+		}
+	}
+	return left
+}
+
 func (s *sharedDraft) leaveLocked(r *draftReader) {
 	if sub := s.subs[r]; sub != nil {
 		delete(s.subs, r)
@@ -456,7 +512,8 @@ func (s *sharedDraft) cursors(except *draftReader) []api.DraftCursor {
 	out := []api.DraftCursor{}
 	for r, sub := range s.subs {
 		if c, ok := at[sub.client]; ok && r != except {
-			out = append(out, api.DraftCursor{Client: sub.client, Who: r.who, Person: sub.person,
+			who, person := except.names(r.who, sub.person)
+			out = append(out, api.DraftCursor{Client: sub.client, Who: who, Person: person,
 				DraftSelection: api.DraftSelection{Anchor: c.Anchor, Head: c.Head}})
 		}
 	}
@@ -624,81 +681,109 @@ func (c *conn) cutOff(op, why string) (any, error) {
 	return nil, errAnswerLater
 }
 
+// drafter is who works with drafts over a connection: a device of the owner, or a guest.
+type drafter struct {
+	*pipe
+	reader *draftReader
+	person api.Person
+	seat   session.Seat
+	by     access.Event
+	// may reports whether the operation is allowed in a project.
+	may    func(project string) bool
+	cutOff func(op, why string) (any, error)
+}
+
+func (c *conn) drafter(string) drafter {
+	return drafter{&c.pipe, c.drafts, apiPerson(c.server.identify(c.device)), c.seat(), c.by(), c.maySee, c.cutOff}
+}
+
 func (c *conn) draftOpen(req api.Request) (any, error) {
-	if c.ctx.Err() != nil {
+	return c.server.draftOpen(c.drafter(req.Op), req)
+}
+func (c *conn) draftPush(req api.Request) (any, error) {
+	return c.server.draftPush(c.drafter(req.Op), req)
+}
+func (c *conn) draftSend(req api.Request) (any, error) {
+	return c.server.draftSend(c.drafter(req.Op), req)
+}
+func (c *conn) draftAsk(req api.Request) (any, error) {
+	return c.server.draftAsk(c.drafter(req.Op), req)
+}
+
+func (s *Server) draftOpen(d drafter, req api.Request) (any, error) {
+	if d.ctx.Err() != nil {
 		return nil, errAnswerLater
 	}
-	if !c.server.drafts.allow(c.device) {
-		return c.cutOff(req.Op, "too many")
+	if !s.drafts.allow(d.reader.who) {
+		return d.cutOff(req.Op, "too many")
 	}
 	var a api.DraftOpenArgs
 	if err := wire.Decode(req.Args, &a); err != nil {
 		return nil, err
 	}
-	out, ready, err := c.server.drafts.open(c.drafts, apiPerson(c.server.identify(c.device)), a, c.maySee)
+	out, ready, err := s.drafts.open(d.reader, d.person, a, d.may)
 	if err != nil {
 		return nil, draftError(err)
 	}
 	// Here, so that the answer is before any event about what happens next.
-	c.answer(req.ID, out, nil)
+	d.answer(req.ID, out, nil)
 	ready()
 	return nil, errAnswerLater
 }
 
-func (c *conn) draftPush(req api.Request) (any, error) {
+func (s *Server) draftPush(d drafter, req api.Request) (any, error) {
 	// What had arrived already when the connection was cut off is not done either.
-	if c.ctx.Err() != nil {
+	if d.ctx.Err() != nil {
 		return nil, errAnswerLater
 	}
-	if !c.server.drafts.allow(c.device) {
-		return c.cutOff(req.Op, "too many")
+	if !s.drafts.allow(d.reader.who) {
+		return d.cutOff(req.Op, "too many")
 	}
 	var a api.DraftPushArgs
 	if wire.Decode(req.Args, &a) != nil {
-		return c.cutOff(req.Op, "invalid change")
+		return d.cutOff(req.Op, "invalid change")
 	}
-	err := c.server.drafts.push(c.drafts, a, c.by(), c.maySee)
+	err := s.drafts.push(d.reader, a, d.by, d.may)
 	if errors.Is(err, shared.ErrInvalid) {
-		return c.cutOff(req.Op, "invalid change")
+		return d.cutOff(req.Op, "invalid change")
 	}
 	return struct{}{}, draftError(err)
 }
 
-func (c *conn) draftSend(req api.Request) (any, error) {
-	if c.ctx.Err() != nil {
+func (s *Server) draftSend(d drafter, req api.Request) (any, error) {
+	if d.ctx.Err() != nil {
 		return nil, errAnswerLater
 	}
-	if !c.server.drafts.allow(c.device) {
-		return c.cutOff(req.Op, "too many")
+	if !s.drafts.allow(d.reader.who) {
+		return d.cutOff(req.Op, "too many")
 	}
 	var a api.DraftSendArgs
 	if err := wire.Decode(req.Args, &a); err != nil {
 		return nil, err
 	}
-	finish, err := c.server.drafts.send(c.drafts, c.seat(), c.by(), a, c.maySee)
+	finish, err := s.drafts.send(d.reader, d.seat, d.by, a, d.may)
 	if err != nil {
 		return nil, draftError(err)
 	}
 	// Typing takes a moment, which must not hold up what follows. It is done also if the connection ends.
-	c.server.work.Go(func() { c.answer(req.ID, struct{}{}, draftError(finish())) })
+	s.work.Go(func() { d.answer(req.ID, struct{}{}, draftError(finish())) })
 	return nil, errAnswerLater
 }
 
-func (c *conn) draftAsk(req api.Request) (any, error) {
-	if c.ctx.Err() != nil {
+func (s *Server) draftAsk(d drafter, req api.Request) (any, error) {
+	if d.ctx.Err() != nil {
 		return nil, errAnswerLater
 	}
-	if !c.server.drafts.allow(c.device) {
-		return c.cutOff(req.Op, "too many")
+	if !s.drafts.allow(d.reader.who) {
+		return d.cutOff(req.Op, "too many")
 	}
 	var a api.DraftAskArgs
 	if err := wire.Decode(req.Args, &a); err != nil {
 		return nil, err
 	}
-	person := apiPerson(c.server.identify(c.device))
-	project, added, err := c.server.drafts.ask(c.drafts, person, c.by(), a, c.maySee)
+	project, added, err := s.drafts.ask(d.reader, d.person, d.by, a, d.may)
 	if added {
-		c.server.sendAsked(a.Terminal, project, person, c.device)
+		s.sendAsked(a.Terminal, project, d.person, d.reader.who)
 	}
 	return struct{}{}, draftError(err)
 }
@@ -714,6 +799,11 @@ func (s *Server) sendAsked(terminal, project string, by api.Person, from string)
 	s.mu.Lock()
 	conns := slices.Clone(s.conns)
 	s.mu.Unlock()
+	for _, g := range s.allGuests() {
+		if !g.screenOnly && g.id != from && g.may(api.DraftSend)(project) {
+			g.tellNews(news)
+		}
+	}
 	for _, c := range conns {
 		if !c.controlKnown || c.device == from || s.cfg.Access.Can(c.device, api.DraftSend) != nil || !s.sees(c.device, project) {
 			continue

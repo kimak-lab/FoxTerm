@@ -9,12 +9,19 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"slices"
+	"strings"
 	"time"
 )
 
 // handshakeTimeout also limits how long someone in between can search for keys that lead to the same
 // code on both screens.
 const handshakeTimeout = 10 * time.Second
+
+// ownCode is for the computers of one user, who starts each attempt: 40 bits are too many to search within the timeout.
+// guestCode is for those of others, which connect again and again by themselves, through a relay that is always in between.
+// So somebody could search as often as they like, and 80 bits are too many for that too.
+const ownCode, guestCode = 5, 10
 
 // Conn is a connection to a computer that has proven to have the private key for Peer.
 type Conn struct {
@@ -47,7 +54,7 @@ func Client(ctx context.Context, conn net.Conn, key ed25519.PrivateKey, accept A
 	// Certificates only carry keys here. There is no authority that signs them, and VerifyConnection
 	// checks the key instead of the name.
 	c.InsecureSkipVerify = true
-	return handshake(ctx, tls.Client(conn, c))
+	return handshake(ctx, tls.Client(conn, c), ownCode)
 }
 
 // Server starts TLS on conn as the host.
@@ -57,7 +64,7 @@ func Server(ctx context.Context, conn net.Conn, key ed25519.PrivateKey, accept A
 		return nil, err
 	}
 	c.ClientAuth = tls.RequireAnyClientCert
-	return handshake(ctx, tls.Server(conn, c))
+	return handshake(ctx, tls.Server(conn, c), ownCode)
 }
 
 func config(key ed25519.PrivateKey, accept Accept) (*tls.Config, error) {
@@ -70,20 +77,24 @@ func config(key ed25519.PrivateKey, accept Accept) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	return base(key, der, func(s tls.ConnectionState) error {
+		peer, err := peerKey(s)
+		if err != nil {
+			return err
+		}
+		return accept(peer)
+	}), nil
+}
+
+func base(key ed25519.PrivateKey, der []byte, verify func(tls.ConnectionState) error) *tls.Config {
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}},
 		// A device that was removed must not come back with an earlier session.
 		SessionTicketsDisabled: true,
 		// This is also called for sessions that are resumed, unlike VerifyPeerCertificate.
-		VerifyConnection: func(s tls.ConnectionState) error {
-			peer, err := peerKey(s)
-			if err != nil {
-				return err
-			}
-			return accept(peer)
-		},
-	}, nil
+		VerifyConnection: verify,
+	}
 }
 
 func peerKey(s tls.ConnectionState) (ed25519.PublicKey, error) {
@@ -95,7 +106,8 @@ func peerKey(s tls.ConnectionState) (ed25519.PublicKey, error) {
 	return nil, errors.New("The other computer has no key of FoxTerm.")
 }
 
-func handshake(ctx context.Context, conn *tls.Conn) (*Conn, error) {
+// handshake makes a code of that many bytes, in groups of 4 characters.
+func handshake(ctx context.Context, conn *tls.Conn, code int) (*Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
 	defer cancel()
 	if err := conn.HandshakeContext(ctx); err != nil {
@@ -107,11 +119,14 @@ func handshake(ctx context.Context, conn *tls.Conn) (*Conn, error) {
 		return nil, err
 	}
 	// Someone in between has a different connection with each computer, and could try keys until both
-	// have the same code. 40 bits are too many for that within the timeout.
-	code, err := state.ExportKeyingMaterial("EXPORTER-foxterm-matching-code", nil, 5)
+	// have the same code.
+	secret, err := state.ExportKeyingMaterial("EXPORTER-foxterm-matching-code", nil, code)
 	if err != nil {
 		return nil, err
 	}
-	text := base32.StdEncoding.EncodeToString(code)
-	return &Conn{Conn: conn, Peer: peer, Code: text[:4] + "-" + text[4:]}, nil
+	var groups []string
+	for g := range slices.Chunk([]byte(base32.StdEncoding.EncodeToString(secret)), 4) {
+		groups = append(groups, string(g))
+	}
+	return &Conn{Conn: conn, Peer: peer, Code: strings.Join(groups, "-")}, nil
 }

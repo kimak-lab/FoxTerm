@@ -1,0 +1,135 @@
+<script lang="ts">
+	import { OrganizationsService } from '#lib/infra/backend.ts';
+	import type { Group, OrganizationDetails } from '#lib/domain/types.ts';
+	import Confirm from '#lib/components/common/confirm.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { errorText } from '#lib/domain/errors.ts';
+	import { mayManage } from '#lib/domain/organizations.ts';
+	import type { Question } from '#lib/domain/question.ts';
+
+	interface Props {
+		account: string;
+		details: OrganizationDetails;
+		onchange: () => Promise<unknown>;
+	}
+
+	let { account, details, onchange }: Props = $props();
+
+	const uid = $props.id();
+	const groups = $derived(details.groups ?? []);
+	const manages = $derived(mayManage(details.role));
+	const people = $derived(details.list ?? []);
+
+	/** What the dialog is about. A new group has no ID yet. */
+	let editing = $state.raw<Pick<Group, 'id' | 'name'>>();
+	let name = $state('');
+	let chosen = $state.raw<string[]>([]);
+	let error = $state('');
+	let busy = $state(false);
+	let question = $state.raw<Question>();
+
+	const namesOf = (g: Group) => people.filter((m) => g.members?.includes(m.id)).map((m) => m.name).join(', ') || 'Nobody yet';
+
+	function edit(g?: Group) {
+		editing = g ?? { id: '', name: '' };
+		name = g?.name ?? '';
+		chosen = g?.members ?? [];
+		error = '';
+	}
+
+	const toggle = (id: string, on: boolean) => (chosen = on ? [...chosen, id] : chosen.filter((c) => c !== id));
+
+	async function save(e: SubmitEvent) {
+		e.preventDefault();
+		if (!editing) return;
+		busy = true;
+		error = '';
+		try {
+			await OrganizationsService.SaveGroup(account, details.id, editing.id, { name: name.trim(), members: chosen });
+			editing = undefined;
+			await onchange();
+		} catch (e) {
+			error = errorText(e);
+		} finally {
+			busy = false;
+		}
+	}
+
+	function askDelete(g: Group) {
+		question = {
+			title: `Delete the group ${g.name}?`,
+			description: 'What was shared with the group is not shared with its members anymore. What was shared with them by name stays.',
+			action: 'Delete group',
+			run: async () => {
+				await OrganizationsService.DeleteGroup(account, details.id, g.id);
+				await onchange();
+			}
+		};
+	}
+</script>
+
+{#if groups.length || manages}
+	<section class="grid gap-2" aria-label="Groups of {details.name}">
+		<div class="flex items-center gap-2">
+			<h4 class="flex-1 text-sm font-medium">Groups</h4>
+			{#if manages}<Button variant="outline" size="sm" onclick={() => edit()}>New group…</Button>{/if}
+		</div>
+		{#if groups.length}
+			<ul class="grid gap-2">
+				{#each groups as g (g.id)}
+					<li class="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
+						<div class="min-w-0 flex-1 basis-48">
+							<p class="truncate font-medium">{g.name}{#if g.directory}<Badge variant="secondary" class="ml-2">From the directory</Badge>{/if}</p>
+							<p class="text-muted-foreground wrap-anywhere">{namesOf(g)}</p>
+						</div>
+						{#if manages && !g.directory}
+							<Button variant="outline" size="sm" aria-label="Edit the group {g.name}" onclick={() => edit(g)}>Edit…</Button>
+							<Button variant="outline" size="sm" aria-label="Delete the group {g.name}" onclick={() => askDelete(g)}>Delete…</Button>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="text-muted-foreground text-sm">With a group, a project is shared with a whole team at once.</p>
+		{/if}
+	</section>
+{/if}
+
+{#if editing}
+	<Dialog.Root open onOpenChange={(open) => !open && (editing = undefined)}>
+		<Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-md">
+			<form class="grid gap-4" onsubmit={save}>
+				<Dialog.Header>
+					<Dialog.Title class="pr-8 wrap-anywhere">{editing.id ? `Group ${editing.name}` : 'New group'}</Dialog.Title>
+					<Dialog.Description>
+						Whoever is added gets what is shared with the group, and whoever is taken out loses it. Both work within a few seconds.
+					</Dialog.Description>
+				</Dialog.Header>
+				<Field.Field>
+					<Field.Label for="{uid}-name">Name</Field.Label>
+					<Input id="{uid}-name" bind:value={name} required maxlength={100} autocomplete="off" spellcheck="false" placeholder="Backend" />
+				</Field.Field>
+				<Field.Set>
+					<Field.Legend variant="label">Members</Field.Legend>
+					{#each people as m (m.id)}
+						<Field.Field orientation="horizontal">
+							<Checkbox id="{uid}-{m.id}" bind:checked={() => chosen.includes(m.id), (on) => toggle(m.id, on)} />
+							<Field.Label for="{uid}-{m.id}" class="min-w-0 font-normal wrap-anywhere">{m.email ? `${m.name} (${m.email})` : m.name}</Field.Label>
+						</Field.Field>
+					{/each}
+				</Field.Set>
+				{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
+				<Dialog.Footer>
+					<Button variant="outline" onclick={() => (editing = undefined)}>Cancel</Button>
+					<Button type="submit" disabled={busy || !name.trim()}>Save</Button>
+				</Dialog.Footer>
+			</form>
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}
+{#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

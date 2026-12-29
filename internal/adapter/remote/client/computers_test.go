@@ -60,7 +60,7 @@ func TestTwoApps(t *testing.T) {
 	eventually(t, "online", func() bool { return computers.List()[0].Status == Online })
 
 	windows := newScreen()
-	terminals := NewTerminals(near.manager, sessions.NewWindow(near.manager, windows.add), localfiles.System{}, computers)
+	terminals := NewTerminals(near.manager, sessions.NewWindow(near.manager, windows.add), localfiles.System{}, computers, nil)
 	on := func(id string) Backend {
 		b, err := terminals.On(id)
 		if err != nil {
@@ -148,7 +148,7 @@ func TestTwoApps(t *testing.T) {
 	if h := next.hosts.List()[0]; h.Address != "tower" {
 		t.Errorf("%+v", h)
 	}
-	terminals = NewTerminals(near.manager, nil, localfiles.System{}, next)
+	terminals = NewTerminals(near.manager, nil, localfiles.System{}, next, nil)
 	if err := next.Remove(computer); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestTypingHereTakesControlBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	here := NewTerminals(a.manager, sessions.NewWindow(a.manager, func(session.Output) {}), localfiles.System{}, NewComputers(ComputersConfig{})).local
+	here := NewTerminals(a.manager, sessions.NewWindow(a.manager, func(session.Output) {}), localfiles.System{}, NewComputers(ComputersConfig{}), nil).local
 	mine, err := here.Attach(info.ID)
 	if err != nil {
 		t.Fatal(err)

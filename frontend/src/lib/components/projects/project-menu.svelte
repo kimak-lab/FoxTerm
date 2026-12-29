@@ -15,12 +15,14 @@
 	import UnpinIcon from '@lucide/svelte/icons/pin-off';
 	import PlayIcon from '@lucide/svelte/icons/play';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import ShareIcon from '@lucide/svelte/icons/share-2';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import type { Snippet } from 'svelte';
 	import { asksForMenu, openMenu } from '#lib/components/common/context-menu-key.ts';
 	import OpenInMenu from '#lib/components/editors/open-in-menu.svelte';
 	import * as ContextMenu from '#lib/components/ui/context-menu/index.js';
 	import { wholeProject } from '#lib/domain/editors.ts';
+	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { savedTerminals } from '#lib/state/labels.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
@@ -74,6 +76,9 @@
 		<ContextMenu.Item onSelect={() => actions.changeFolder(project)}><FolderInputIcon /> Change folder…</ContextMenu.Item>
 		<ContextMenu.Separator />
 		<OpenInMenu {project} place={wholeProject} />
+		{#if organizations.enabled && !projects.computerOf(project.id)}
+			<ContextMenu.Item onSelect={() => actions.share(project)}><ShareIcon /> Share…</ContextMenu.Item>
+		{/if}
 		{#if !projects.computerOf(project.id)}
 			<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> Open folder</ContextMenu.Item>
 			<ContextMenu.Item onSelect={() => actions.worktrees(project)}><GitBranchIcon /> Worktrees…</ContextMenu.Item>

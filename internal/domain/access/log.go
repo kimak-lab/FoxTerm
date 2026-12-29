@@ -27,6 +27,12 @@ type Event struct {
 	Writers []string `json:"writers,omitempty"`
 	// Via is "agent" if an agent on the device did it, not its user.
 	Via string `json:"via,omitempty"`
+	// Guest is set for what a member of an organization has done, and ProjectID and Role say more about it. They are not
+	// written here: the log of the organization has no names of projects, see host.Sharing.
+	Guest       *Guest `json:"-"`
+	GuestDevice string `json:"-"`
+	ProjectID   string `json:"-"`
+	Role        Role   `json:"-"`
 }
 
 // Log keeps the events.

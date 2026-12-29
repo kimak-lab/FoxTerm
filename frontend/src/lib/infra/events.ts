@@ -2,7 +2,7 @@ import { Events, Updater } from '@wailsio/runtime';
 import type { News } from '#lib/domain/control.ts';
 import type { FileChanges, FilesDropped, LanguageChange } from '#lib/domain/events.ts';
 import type { Target } from '#lib/domain/open.ts';
-import type { BrowserUse, CommentCount, Computer, Control, DraftState, EditorConnections, Project, SettingsState, Someone, Update } from '#lib/domain/types.ts';
+import type { BrowserUse, CommentCount, Computer, Control, DraftState, EditorConnections, Project, SettingsState, Someone, TeamComputer, Update } from '#lib/domain/types.ts';
 import type { Output } from '#lib/domain/updates.ts';
 
 /** Lists by computer, "" for this one. */
@@ -20,6 +20,8 @@ interface AppEvents {
 	'files-dropped': FilesDropped;
 	'language-changed': LanguageChange;
 	'open-terminal': Target;
+	'org-computers': TeamComputer[] | null;
+	organizations: null;
 	output: Output;
 	'pairing-code': string;
 	presence: ByComputer<Someone>;

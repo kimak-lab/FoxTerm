@@ -9,6 +9,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/usecase/notices"
@@ -25,6 +26,11 @@ func (a *App) follow() {
 		go emitChanges(a, a.commentsChanged, "comments", 100*time.Millisecond, a.people.commentCounts)
 		go emitChanges(a, a.editorsChanged, "editors", 0, a.parts.Gate.State)
 		go a.followRemoteAccess()
+		go a.followOrganizations()
+		go emitChanges(a, a.orgComputersChanged, "org-computers", 0, func() []client.OrgState {
+			a.screens.keep()
+			return a.parts.OrgComputers.List()
+		})
 		// On its own, so that nothing delays how fast the window shows that an agent uses a browser.
 		go func() {
 			for range a.parts.Browsers.Changes() {
@@ -61,7 +67,7 @@ func (a *App) followSessions() {
 		case <-a.computersChanged:
 			list := computers.List()
 			a.app.Event.Emit("remote-computers", list)
-			a.screens.keep(list)
+			a.screens.keep()
 		case <-a.looked:
 		case <-a.chosen:
 		case <-due.C:

@@ -4,8 +4,8 @@ import type { Question } from '#lib/domain/question.ts';
 import type { LoopbackLink } from '#lib/domain/links.ts';
 import { errorText } from '#lib/domain/errors.ts';
 import { openTarget, type Target } from '#lib/domain/open.ts';
-import type { Computer, Info, Project, Update } from '#lib/domain/types.ts';
-import { Kind, SessionService, Status } from '#lib/infra/backend.ts';
+import type { Computer, Info, Project, TeamComputer, Update } from '#lib/domain/types.ts';
+import { Kind, OrganizationsService, SessionService, Status } from '#lib/infra/backend.ts';
 import { Clipboard } from '#lib/infra/desktop.ts';
 import { browserPanel } from '#lib/state/browser-panel.svelte.ts';
 import { browserUses, type TerminalUse } from '#lib/state/browser-uses.svelte.ts';
@@ -30,6 +30,8 @@ export interface ProjectActions {
 	/** Shows the git worktrees of a project of this computer. */
 	worktrees: (p: Project) => void;
 	copyPath: (p: Project) => void;
+	/** Lets other members of an organization watch a project of this computer. */
+	share: (p: Project) => void;
 	remove: (p: Project) => void;
 }
 
@@ -46,6 +48,8 @@ class Shell {
 	worktreesOf = $state.raw<Project>();
 	/** The worktree that the user is asked about removing. */
 	removingWorktree = $state<string>();
+	/** The project of this computer that the user shares with others. */
+	sharing = $state<string>();
 	/** The project of another computer whose ports are shown. */
 	portsOf = $state<string>();
 	/** The project that a page is opened from. */
@@ -61,11 +65,13 @@ class Shell {
 	previewButton = $state<HTMLButtonElement | null>(null);
 	peopleButton = $state<HTMLButtonElement | null>(null);
 
-	files = $derived(projects.project && filesPanel.of(projects.project));
+	/** Not for what somebody else shares: only their terminals are. */
+	files = $derived(projects.project && !projects.owner ? filesPanel.of(projects.project) : undefined);
+	browserOpen = $derived(browserPanel.open && !projects.owner);
 	/** Whether the files panel is over the terminals. */
 	filesCover = $derived(!!this.files?.open && this.files.maximized);
 	/** Whether the files panel or the browser panel is over the terminals. */
-	covered = $derived(this.filesCover || (browserPanel.open && browserPanel.maximized));
+	covered = $derived(this.filesCover || (this.browserOpen && browserPanel.maximized));
 
 	/** The user has clicked a notification. */
 	async openNotified(target: Target) {
@@ -153,6 +159,20 @@ class Shell {
 		});
 	}
 
+	/** A link in a terminal of somebody else, who decides what it looks like. */
+	askLink(url: string, open: () => Promise<unknown>) {
+		this.question = { title: 'Open this link?', description: url, action: 'Open link', run: open };
+	}
+
+	askTrust(c: TeamComputer) {
+		this.question = {
+			title: `Trust the new key of ${c.name}?`,
+			description: `Only continue if ${c.person} has told you, outside of FoxTerm, that they have set up this computer again. Otherwise, somebody else may show you their terminals as those of ${c.person}.`,
+			action: 'Trust this computer',
+			run: () => OrganizationsService.TrustComputer(c.id)
+		};
+	}
+
 	askRemoveComputer(c: Computer) {
 		this.question = {
 			title: `Remove computer ${c.name}?`,
@@ -208,6 +228,7 @@ class Shell {
 		worktrees: (p) => (this.worktreesOf = p),
 		openFolder: (p) => this.attempt(() => SessionService.OpenProjectFolder(p.id)),
 		copyPath: (p) => this.attempt(() => Clipboard.SetText(p.path)),
+		share: (p) => (this.sharing = p.id),
 		remove: (p) => this.askRemove(p)
 	};
 }

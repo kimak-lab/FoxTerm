@@ -356,12 +356,19 @@ func (s *SessionService) CloseDraft(terminal string) error {
 }
 
 // draftComputer returns the computer of a terminal, or nil if it is this one.
-func (s *SessionService) draftComputer(terminal string) (*client.Client, error) {
+func (s *SessionService) draftComputer(terminal string) (client.Drafts, error) {
 	computer, _, ok := strings.Cut(terminal, ":")
 	if !ok {
 		return nil, nil
 	}
-	return s.presence.computers.Get(computer)
+	c, err := s.presence.computers.Get(computer)
+	if err == nil {
+		return c, nil
+	}
+	if d, e := s.presence.others.Drafts(computer); e == nil {
+		return d, nil
+	}
+	return nil, err
 }
 
 // SetShown records which terminals the page shows, by their IDs. The page calls it when they change.

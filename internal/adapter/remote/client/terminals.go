@@ -44,11 +44,12 @@ var (
 type Terminals struct {
 	local     local
 	computers *Computers
+	others    *OrgComputers // of other members of an organization, or nil
 }
 
 // NewTerminals uses f for the files of this computer.
-func NewTerminals(m *sessions.Manager, w *sessions.Window, f files.Reader, c *Computers) *Terminals {
-	return &Terminals{local: local{m, w, f}, computers: c}
+func NewTerminals(m *sessions.Manager, w *sessions.Window, f files.Reader, c *Computers, others *OrgComputers) *Terminals {
+	return &Terminals{local: local{m, w, f}, computers: c, others: others}
 }
 
 // Of returns the backend for an ID. The IDs of other computers start with the ID of the computer.
@@ -64,6 +65,9 @@ func (t *Terminals) Of(id string) (Backend, error) {
 func (t *Terminals) On(computer string) (Backend, error) {
 	if computer == "" {
 		return t.local, nil
+	}
+	if t.others != nil && strings.HasPrefix(computer, orgPrefix) {
+		return t.others.Get(computer)
 	}
 	c, err := t.computers.Get(computer)
 	if err != nil {

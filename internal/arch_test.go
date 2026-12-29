@@ -28,15 +28,38 @@ var system = []string{"os", "os/exec", "os/signal", "net", "net/http", "syscall"
 // outside are the packages that are no part of the app: they only help the tests.
 var outside = []string{"fakecli", "attack"}
 
+const (
+	// protocol is what the app and the server share. Every layer may use it, because it is as pure as the domain.
+	protocol = "foxterm/protocol"
+	// server is under the AGPL, so nothing under the Apache License may contain any of it.
+	server = "foxterm/server"
+)
+
+func within(pkg, folder string) bool { return pkg == folder || strings.HasPrefix(pkg, folder+"/") }
+
 // problems returns what one package imports although its layer does not allow it.
 func problems(pkg string, imports []string) (out []string) {
+	if within(pkg, protocol) {
+		for _, i := range imports {
+			// Of the standard library, a package has no dot in its first part.
+			if first, _, _ := strings.Cut(i, "/"); !within(i, protocol) && (first == "foxterm" || slices.Contains(system, i) || strings.Contains(first, ".")) {
+				out = append(out, i)
+			}
+		}
+		return out
+	}
+	for _, i := range imports {
+		if within(i, server) {
+			out = append(out, i)
+		}
+	}
 	layer, _, _ := strings.Cut(strings.TrimPrefix(pkg, module), "/")
 	allowed, ok := layers[layer]
 	if !ok {
 		if strings.HasPrefix(pkg, module) && !slices.Contains(outside, layer) {
 			return []string{"anything, because it is in no layer"}
 		}
-		return nil
+		return out
 	}
 	pure := layer == "domain" || layer == "usecase"
 	for _, i := range imports {
@@ -107,6 +130,68 @@ func TestLayersNotices(t *testing.T) {
 	} {
 		if got := len(problems(module+c.pkg, []string{c.imported})) == 0; got != c.ok {
 			t.Errorf("%s imports %s: allowed is %t", c.pkg, c.imported, got)
+		}
+	}
+	for _, c := range []struct {
+		pkg, imported string
+		ok            bool
+	}{
+		{module + "domain/org", protocol + "/api", true},
+		{module + "domain/org", server + "/internal/orgs", false},
+		{module + "infra/orgserver", server, false},
+		{module + "bootstrap", server + "/internal/orgs", false},
+		{module + "fakecli", server + "/internal/orgs", false},
+		{"foxterm", server + "/internal/orgs", false},
+		{protocol + "/cert", "crypto/x509", true},
+		{protocol + "/cert", protocol + "/proof", true},
+		{protocol + "/cert", server + "/internal/orgs", false},
+		{protocol + "/cert", module + "domain/access", false},
+		{protocol + "/cert", "github.com/x/y", false},
+		{protocol + "/cert", "net/http", false},
+	} {
+		if got := len(problems(c.pkg, []string{c.imported})) == 0; got != c.ok {
+			t.Errorf("%s imports %s: allowed is %t", c.pkg, c.imported, got)
+		}
+	}
+}
+
+// The protocol has a module of its own, so that the server does not need the one of the app.
+func TestProtocol(t *testing.T) {
+	cmd := exec.Command("go", "list", "-f", `{{.ImportPath}} {{join .Imports " "}}`, "./...")
+	cmd.Dir = "../protocol"
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	n := 0
+	for line := range strings.Lines(string(out)) {
+		words := strings.Fields(line)
+		if !within(words[0], protocol) {
+			t.Errorf("unexpected package %s", words[0])
+		}
+		for _, i := range problems(words[0], words[1:]) {
+			t.Errorf("%s may not import %s", words[0], i)
+		}
+		n++
+	}
+	if n < 4 {
+		t.Errorf("found only %d packages", n)
+	}
+	mod, err := os.ReadFile("../protocol/go.mod")
+	if err != nil || strings.Contains(string(mod), "require") {
+		t.Errorf("the protocol has dependencies: %s, %v", mod, err)
+	}
+}
+
+// Not even the dependencies of the app have the server, and neither do the tests.
+func TestServerIsNotInTheApp(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", "-test", "foxterm", "./...").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pkg := range strings.FieldsSeq(string(out)) {
+		if within(pkg, server) {
+			t.Errorf("the app uses %s", pkg)
 		}
 	}
 }

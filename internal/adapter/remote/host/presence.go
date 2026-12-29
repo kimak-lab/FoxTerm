@@ -97,6 +97,9 @@ func (s *Server) presenceChanged() {
 	for _, c := range s.conns {
 		wake(c.people)
 	}
+	for _, g := range s.guests {
+		wake(g.people)
+	}
 	s.mu.Unlock()
 	s.cfg.OnPresence()
 }
@@ -124,6 +127,15 @@ type someone struct {
 	said   bool // the device has said where its user is
 	// followable means that the app there shows its user who follows them.
 	followable bool
+	guest      *guestConn // nil for the owner
+}
+
+// sees reports whether this one may see a project.
+func (p someone) sees(s *Server, project session.Project) bool {
+	if p.guest != nil {
+		return p.guest.allows("presence", project)
+	}
+	return s.sees(p.ID, project.ID)
 }
 
 // everyone returns one entry for the app window here, and one for each device that is connected. A
@@ -160,6 +172,17 @@ func (s *Server) everyone() ([]someone, map[string]following) {
 		p.Typing = cmp.Or(p.Typing, old.Typing)
 		list[i] = p
 	}
+	for _, g := range s.allGuests() {
+		if g.screenOnly || g.quiet.isSilent() {
+			continue
+		}
+		if p := g.someone(); at[p.ID] == 0 {
+			list = append(list, p)
+			at[p.ID] = len(list)
+		} else if p.said {
+			list[at[p.ID]-1] = p
+		}
+	}
 	// In the same order every time, whenever they connected.
 	slices.SortFunc(list, func(a, b someone) int { return cmp.Or(cmp.Compare(a.Device, b.Device), cmp.Compare(a.ID, b.ID)) })
 	if window.Open {
@@ -176,26 +199,37 @@ func (s *Server) everyone() ([]someone, map[string]following) {
 // peopleFor returns what a device, or the app window here, learns about who is there. A project that it
 // may not see is left out, and with it that someone is there. Someone who has no project in common with
 // it is not listed at all.
-func (s *Server) peopleFor(receiver string) []api.Someone {
+func (s *Server) peopleFor(receiver string) []api.Someone { return s.peopleOf(receiver, nil) }
+
+// peopleOf is peopleFor, also for a guest.
+func (s *Server) peopleOf(receiver string, guest *guestConn) []api.Someone {
+	me := someone{Someone: api.Someone{ID: receiver}, guest: guest}
 	list, follows := s.everyone()
 	projects := s.cfg.Manager.Projects()
 	out := []api.Someone{}
 	for _, p := range list {
-		both := func(project string) bool { return s.sees(receiver, project) && s.sees(p.ID, project) }
-		if p.ID != receiver && !slices.ContainsFunc(projects, func(q session.Project) bool { return both(q.ID) }) {
+		// Guests of two organizations do not learn about each other.
+		if guest != nil && p.guest != nil && !guest.sameOrg(p.guest) {
+			continue
+		}
+		both := func(project session.Project) bool { return me.sees(s, project) && p.sees(s, project) }
+		if p.ID != receiver && !slices.ContainsFunc(projects, both) {
 			continue
 		}
 		one := p.Someone
 		one.You = p.ID == receiver
 		// Only what exists here is passed on, never what a device has sent.
 		one.Project, one.Terminal, one.Typing, one.Scroll = "", "", "", 0
-		if p.ID != receiver {
+		if guest != nil {
+			one.Device = "" // which computers the owner has is not shared
+		}
+		if p.ID != receiver && guest == nil {
 			one.CanFollow = p.followable && !followsIn(follows, p.ID, receiver)
 			one.Follows = follows[p.ID].target == receiver
 		}
 		if !p.hidden {
 			for _, q := range projects {
-				if !both(q.ID) {
+				if !both(q) {
 					continue
 				}
 				has := func(id string) bool {
@@ -215,6 +249,9 @@ func (s *Server) peopleFor(receiver string) []api.Someone {
 					one.Typing = p.Typing
 				}
 			}
+		}
+		if guest != nil && p.guest == nil && p.ID != api.HostWindow && one.Project == "" && one.Typing == "" {
+			continue // otherwise a guest could count the other computers of the owner, and see when each is on
 		}
 		out = append(out, one)
 	}

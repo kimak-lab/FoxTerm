@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/adapter/remote/client"
 )
@@ -64,7 +66,11 @@ func (s *SessionService) DeleteComment(a api.CommentDeleteArgs) error {
 
 // commentComputer returns the computer of a terminal, or nil if it is this one.
 func (s *SessionService) commentComputer(terminal string) (*client.Client, error) {
-	return s.draftComputer(terminal)
+	computer, _, ok := strings.Cut(terminal, ":")
+	if !ok {
+		return nil, nil
+	}
+	return s.presence.computers.Get(computer) // not one of somebody else
 }
 
 func (p *presence) commentCounts() map[string][]api.CommentCount {

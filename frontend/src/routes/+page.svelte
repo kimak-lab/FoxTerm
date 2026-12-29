@@ -23,6 +23,7 @@
 	import { controls } from '#lib/state/control.svelte.ts';
 	import { filesPanel } from '#lib/state/files.svelte.ts';
 	import { follow } from '#lib/state/follow.svelte.ts';
+	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { presence } from '#lib/state/presence.svelte.ts';
 	import { editors } from '#lib/state/editors.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
@@ -30,12 +31,15 @@
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { shell } from '#lib/state/shell.svelte.ts';
 	import { sidebarWidth } from '#lib/state/sidebar.svelte.ts';
-	import { restyleTerminals, setPortOpener, setUncover } from '#lib/state/terminal.ts';
+	import { restyleTerminals, setLinkAsker, setPortOpener, setUncover } from '#lib/state/terminal.ts';
 	import { updates } from '#lib/state/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
 
 	const project = $derived(projects.project);
 	const computer = $derived(projects.computer);
+
+	/** Whether the user may open terminals in the project on display, which can be one of somebody else. */
+	const mayOpen = $derived(!!projects.project && projects.mayType(projects.project.id));
 
 	$effect(() => projects.connect());
 	$effect(() => editors.connect());
@@ -46,9 +50,17 @@
 	$effect(() => controls.connect());
 	$effect(() => comments.connect());
 	$effect(() => screenSharing.connect());
+	$effect(() => organizations.connect());
 	$effect(() => follow.connect(() => shell.peopleButton?.focus()));
 	$effect(() => restyleTerminals());
-	$effect(() => setPortOpener((terminalId, link) => (shell.portLink = { terminalId, link })));
+	$effect(() =>
+		setPortOpener((terminalId, link) => {
+			const owner = projects.teamOf(terminalId);
+			if (owner) shell.error = `This address is on ${owner.name}, which shares only its terminals with you.`;
+			else shell.portLink = { terminalId, link };
+		})
+	);
+	$effect(() => setLinkAsker((url, open) => shell.askLink(url, open)));
 	$effect(() => setUncover(() => shell.uncover()));
 
 	// The app needs to know what the user can see, to tell them only about the rest.
@@ -103,11 +115,13 @@
 											<Empty.Media variant="icon"><FolderPlusIcon /></Empty.Media>
 											<Empty.Title>{project ? 'No terminals yet' : 'No projects yet'}</Empty.Title>
 											<Empty.Description>
-												{project ? 'Open Claude Code, Codex, or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
+												{projects.owner && !mayOpen ? 'What is opened in this project appears here.' : project ? 'Open Claude Code, Codex, or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
 											</Empty.Description>
 										</Empty.Header>
 										<Empty.Content>
-											{#if project}
+											{#if projects.owner && !mayOpen}
+												<!-- There is nothing to do but to wait. -->
+											{:else if project}
 												<Button onclick={() => (shell.creatingIn = project)}>New terminal</Button>
 											{:else}
 												<Button onclick={() => (shell.creatingProject = 'here')}>New project</Button>
@@ -117,7 +131,7 @@
 								{/if}
 							</div>
 						</Resizable.Pane>
-						{#if browserPanel.open}
+						{#if shell.browserOpen}
 							<Resizable.Handle class={cn(shell.covered && 'invisible')} withHandle aria-label="Resize browser panel" />
 							<Resizable.Pane
 								id="browser"

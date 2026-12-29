@@ -42,6 +42,7 @@ var (
 // belong to screens.mu.
 type clip struct {
 	viewer *screenViewer
+	on     *conn           // of viewer
 	ctx    context.Context // ends when the device loses control, and everything on its way with it
 	cancel context.CancelFunc
 
@@ -98,11 +99,11 @@ func (x *screens) clipboardLocked(s *share) string {
 
 // startClipLocked is called when a device gets control.
 func (x *screens) startClipLocked(s *share) {
-	if s.holder == nil || !s.holder.conn.clipKnown || x.clipboardLocked(s) != api.ClipOn {
+	if s.holder == nil || s.holder.conn.clips() == nil || x.clipboardLocked(s) != api.ClipOn {
 		return
 	}
-	c := &clip{viewer: s.holder, wants: map[uint64]clipWant{}, sending: make(chan struct{}, maxClips)}
-	c.ctx, c.cancel = context.WithCancel(s.holder.conn.ctx)
+	c := &clip{viewer: s.holder, on: s.holder.conn.clips(), wants: map[uint64]clipWant{}, sending: make(chan struct{}, maxClips)}
+	c.ctx, c.cancel = context.WithCancel(c.on.ctx)
 	s.clip = c
 }
 
@@ -162,7 +163,7 @@ func (x *screens) clipOffered(c *conn, a api.ScreenClipArgs) {
 	x.input.Lock()
 	defer x.input.Unlock()
 	x.mu.Lock()
-	s, v := x.viewerLocked(c)
+	s, v := x.viewerLocked(ownScreen{c})
 	if v == nil || s.holder != v || s.clip == nil || s.locked || a.Offer <= s.clip.offer.number {
 		x.mu.Unlock()
 		return
@@ -240,12 +241,12 @@ func (x *screens) load(c *clip, offer int, kind screen.ClipKind) (data []byte, e
 		select {
 		case s, ok := <-want.stream: // it came too late
 			if ok {
-				c.viewer.conn.refuseClip(s, errClipGone)
+				c.on.refuseClip(s, errClipGone)
 			}
 		default:
 		}
 	}()
-	to := c.viewer.conn
+	to := c.on
 	to.message(api.ScreenClipWanted, api.ScreenClipWantedOf{Ask: ask, Offer: offer, Kind: string(kind)})
 	limit := clipAnswer
 	if kind == screen.ClipFiles {
@@ -269,7 +270,7 @@ func (x *screens) load(c *clip, offer int, kind screen.ClipKind) (data []byte, e
 }
 
 func (x *screens) receiveClip(c *clip, kind screen.ClipKind, s clipStream) ([]byte, error) {
-	on := c.viewer.conn
+	on := c.on
 	if kind == screen.ClipFiles {
 		return x.receiveFiles(c, s)
 	}
@@ -280,7 +281,7 @@ func (x *screens) receiveClip(c *clip, kind screen.ClipKind, s clipStream) ([]by
 }
 
 func (x *screens) receiveFiles(c *clip, s clipStream) ([]byte, error) {
-	on, files := c.viewer.conn, x.server.cfg.ClipFiles
+	on, files := c.on, x.server.cfg.ClipFiles
 	if err := files.HasSpace(s.args.Size); err != nil {
 		on.refuseClip(s, err)
 		return nil, err
@@ -314,7 +315,7 @@ func (c *conn) refuseClip(s clipStream, err error) {
 // clipOpen takes a stream that the device has opened, in one of the two directions.
 func (x *screens) clipOpen(c *conn, s clipStream) {
 	x.mu.Lock()
-	share, v := x.viewerLocked(c)
+	share, v := x.viewerLocked(ownScreen{c})
 	if v == nil || share.clip == nil || share.clip.viewer != v || share.locked {
 		x.mu.Unlock()
 		c.refuseClip(s, errClipGone)
@@ -357,7 +358,7 @@ func (x *screens) clipOpen(c *conn, s clipStream) {
 
 // sendClip sends what the clipboard here has to the device.
 func (x *screens) sendClip(c *clip, from screen.Clipboard, kind screen.ClipKind, s clipStream) (int, error) {
-	on := c.viewer.conn
+	on := c.on
 	ctx, cancel := context.WithCancel(c.ctx)
 	defer cancel()
 	data, err := from.Read(ctx, kind)
@@ -385,7 +386,7 @@ func (x *screens) sendClip(c *clip, from screen.Clipboard, kind screen.ClipKind,
 func (x *screens) clipRefused(c *conn, ask uint64) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if s, v := x.viewerLocked(c); v != nil && s.clip != nil && s.clip.viewer == v {
+	if s, v := x.viewerLocked(ownScreen{c}); v != nil && s.clip != nil && s.clip.viewer == v {
 		if want, ok := s.clip.wants[ask]; ok {
 			delete(s.clip.wants, ask)
 			close(want.stream)

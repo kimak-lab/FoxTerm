@@ -31,6 +31,8 @@ type Error struct {
 	Message string
 	// Permanent means that trying again later does not help. The user has to do something first.
 	Permanent bool
+	// over means that nothing is shared with this computer anymore.
+	over bool
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -84,11 +86,11 @@ func Dial(ctx context.Context, address string) (net.Conn, error) {
 	if len(found) == 0 {
 		return nil, errNotLocal
 	}
-	return dialAny(ctx, found[:min(len(found), maxTried)], port)
+	return dialAny(ctx, found[:min(len(found), maxTried)], port, h3.Dial)
 }
 
 // dialAny returns the first connection that works.
-func dialAny(ctx context.Context, to []netip.Addr, port int) (net.Conn, error) {
+func dialAny(ctx context.Context, to []netip.Addr, port int, dial func(context.Context, *net.UDPAddr) (net.Conn, error)) (net.Conn, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
@@ -98,7 +100,7 @@ func dialAny(ctx context.Context, to []netip.Addr, port int) (net.Conn, error) {
 	results := make(chan result, len(to))
 	for _, a := range to {
 		go func() {
-			c, err := h3.Dial(ctx, net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, uint16(port))))
+			c, err := dial(ctx, net.UDPAddrFromAddrPort(netip.AddrPortFrom(a, uint16(port))))
 			results <- result{c, err}
 		}()
 	}

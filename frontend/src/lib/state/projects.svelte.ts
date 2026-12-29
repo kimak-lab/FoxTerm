@@ -1,12 +1,16 @@
 import { on } from '#lib/infra/events.ts';
 import { SvelteMap } from 'svelte/reactivity';
-import { RemoteComputersService, SessionService, Connection, Kind, Status } from '#lib/infra/backend.ts';
-import type { Computer, Info, Project, StartOptions } from '#lib/domain/types.ts';
+import { OrganizationsService, RemoteComputersService, SessionService, Connection, Kind, Status } from '#lib/infra/backend.ts';
+import type { Computer, Info, Project, StartOptions, TeamComputer } from '#lib/domain/types.ts';
 import { carry, fit, keep, rename, type Kept, type Row } from '#lib/domain/layout.ts';
 import { place, type Place } from '#lib/domain/order.ts';
 import { turnedOn } from '#lib/domain/ports.ts';
+import type { ProjectRole } from '#lib/domain/sharing.ts';
 
 const SAVE_DELAY = 300;
+
+/** Projects of other members of an organization have no folder here. */
+const layoutKey = (p: Project) => p.path || p.id;
 
 /**
  * The layouts of projects on another computer, by folder. Only this window needs them: the other
@@ -31,8 +35,10 @@ class Projects {
 	local = $state.raw<Project[]>([]);
 	/** The other computers that the user has added, with the projects they have, or had when they were last connected. */
 	computers = $state.raw<Computer[]>([]);
+	/** The computers of other members of organizations, with what they share. See roleOf for what the user may do there. */
+	team = $state.raw<TeamComputer[]>([]);
 	/** The projects of all computers. */
-	list = $derived([...this.local, ...this.computers.flatMap((c) => c.projects ?? [])]);
+	list = $derived([...this.local, ...[...this.computers, ...this.team].flatMap((c) => c.projects ?? [])]);
 	#projectId = $state<string>();
 	// Selected by name, because a terminal's ID changes every time it is reopened.
 	#name = $state<string>();
@@ -53,15 +59,35 @@ class Projects {
 	rows = $derived(this.project ? fit(this.#layout(this.project), this.terminals.map((t) => t.name)) : []);
 	/** The computer that has the project on display, if it is another one. */
 	computer = $derived(this.project && this.computerOf(this.project.id));
+	/** Set if the project on display is one of somebody else. */
+	owner = $derived(this.project && this.teamOf(this.project.id));
 
 	#layout(p: Project) {
 		const computer = this.computerOf(p.id);
-		return this.#layouts.get(p.id) ?? (computer && storedLayouts(computer.id)[p.path]) ?? p.layout;
+		return this.#layouts.get(p.id) ?? (computer && storedLayouts(computer.id)[layoutKey(p)]) ?? p.layout;
 	}
 
 	/** The other computer that a project or terminal belongs to. Undefined for this one. */
-	computerOf(id: string) {
-		return this.computers.find((c) => id.startsWith(`${c.id}:`));
+	computerOf(id: string): Computer | undefined {
+		return this.computers.find((c) => id.startsWith(`${c.id}:`)) ?? this.teamOf(id);
+	}
+
+	/** The computer of another member that a project or terminal belongs to. */
+	teamOf(id: string) {
+		return this.team.find((c) => id.startsWith(`${c.id}:`));
+	}
+
+	/** What the user may do in a project of another member, or with a terminal in it. Undefined for the user's own. */
+	roleOf(id: string): ProjectRole | undefined {
+		const owner = this.teamOf(id);
+		if (!owner) return undefined;
+		const p = owner.projects?.find((p) => p.id === id || p.terminals?.some((t) => t.id === id));
+		return (p && (owner.roles?.[p.id] as string as ProjectRole)) || 'viewer';
+	}
+
+	/** Whether the user may type in the terminals of a project, and open and close them. */
+	mayType(id: string) {
+		return (this.roleOf(id) ?? 'full') === 'full';
 	}
 
 	/** " on" and the name of the other computer that a project or terminal belongs to. Empty for this one. */
@@ -89,6 +115,7 @@ class Projects {
 	connect() {
 		let fresh = false;
 		let freshComputers = false;
+		let freshTeam = false;
 		const offs = [
 			on('projects', (e) => {
 				fresh = true;
@@ -97,6 +124,10 @@ class Projects {
 			on('remote-computers', (e) => {
 				freshComputers = true;
 				this.#setComputers(e.data ?? []);
+			}),
+			on('org-computers', (e) => {
+				freshTeam = true;
+				this.#setTeam(e.data ?? []);
 			})
 		];
 		void SessionService.Projects().then((list) => {
@@ -104,6 +135,9 @@ class Projects {
 		});
 		void RemoteComputersService.List().then((list) => {
 			if (!freshComputers) this.computers = list ?? [];
+		});
+		void OrganizationsService.Computers().then((list) => {
+			if (!freshTeam) this.team = list ?? [];
 		});
 		$effect(() => this.#keepLayout());
 		return () => offs.forEach((off) => off());
@@ -119,10 +153,15 @@ class Projects {
 		this.computers = list;
 	}
 
+	#setTeam(list: TeamComputer[]) {
+		this.#follow(list.flatMap((c) => c.projects ?? []));
+		this.team = list;
+	}
+
 	/** This window refers to terminals by name, so it has to follow renames in a new list. */
 	#follow(list: Project[]) {
 		const before = new Map(this.list.flatMap((p) => (p.terminals ?? []).map((t) => [t.id, t.name] as const)));
-		const folders = new Map(this.list.map((p) => [p.id, p.path]));
+		const folders = new Map(this.list.map((p) => [p.id, layoutKey(p)]));
 		for (const p of list) {
 			const names = new Map<string, string>();
 			for (const t of p.terminals ?? []) {
@@ -130,7 +169,7 @@ class Projects {
 				if (old && old !== t.name) names.set(old, t.name);
 			}
 			const computer = this.computerOf(p.id);
-			if (computer) storeLayouts(computer.id, carry(storedLayouts(computer.id), folders.get(p.id) ?? p.path, p.path, names));
+			if (computer) storeLayouts(computer.id, carry(storedLayouts(computer.id), folders.get(p.id) ?? layoutKey(p), layoutKey(p), names));
 			if (!names.size) continue;
 			const rows = this.#layouts.get(p.id);
 			if (rows) this.#layouts.set(p.id, rename(rows, names));
@@ -147,7 +186,7 @@ class Projects {
 	 */
 	#keepLayout() {
 		const { computer, project, rows, visiting } = this;
-		if (computer && project && !visiting) storeLayouts(computer.id, keep(storedLayouts(computer.id), project.path, rows));
+		if (computer && project && !visiting) storeLayouts(computer.id, keep(storedLayouts(computer.id), layoutKey(project), rows));
 	}
 
 	show(projectId: string) {
@@ -221,7 +260,7 @@ class Projects {
 		const computer = this.computerOf(id);
 		if (!computer) return void SessionService.SetLayout(id, rows).catch(() => {});
 		const p = computer.projects?.find((p) => p.id === id);
-		if (p) storeLayouts(computer.id, { ...storedLayouts(computer.id), [p.path]: rows });
+		if (p) storeLayouts(computer.id, { ...storedLayouts(computer.id), [layoutKey(p)]: rows });
 	}
 
 	async removeComputer(id: string) {

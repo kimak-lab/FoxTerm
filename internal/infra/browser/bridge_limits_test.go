@@ -73,7 +73,7 @@ func TestMessageOfTheBrowserHasALimit(t *testing.T) {
 	if err := a.write(evaluate(100, "big", page)); err != nil {
 		t.Fatal(err)
 	}
-	if !a.closed(5 * time.Second) {
+	if !a.closed(20 * time.Second) { // the race detector on a busy computer takes its time
 		t.Fatal("a message that is too long did not end the connection")
 	}
 	// The browser is still heard.

@@ -23,7 +23,42 @@ type Refused struct{ Reason string }
 func (e *Refused) Error() string { return "the host refused the connection: " + e.Reason }
 
 // Dial connects to a host at one address. It prefers HTTP/3.
-func Dial(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
+func Dial(ctx context.Context, to *net.UDPAddr) (net.Conn, error) { return dial(ctx, to, path) }
+
+// DialGuest is Dial for a computer that somebody else shares projects of.
+func DialGuest(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
+	return dial(ctx, to, guestPath)
+}
+
+func dial(ctx context.Context, to *net.UDPAddr, path string) (net.Conn, error) {
+	return target{udp: func(context.Context) (*net.UDPAddr, error) { return to, nil }, tcp: to.String(), url: "https://foxterm" + path, tls: clientTLS(), upgrade: upgrade}.dial(ctx)
+}
+
+// target is something that answers a request with a connection, over HTTP/3 and HTTPS.
+type target struct {
+	udp func(context.Context) (*net.UDPAddr, error)
+	// lookup returns one address of IPv4 and one of IPv6, as far as there are. It is only set for a relay.
+	lookup  func(context.Context) ([]*net.UDPAddr, error)
+	tcp     string
+	url     string
+	tls     *tls.Config // nil for HTTP without TLS, which has no HTTP/3 either
+	upgrade string
+	// header is called for each request, or nil.
+	header func(*http.Request)
+}
+
+func (t target) request() (*http.Request, error) {
+	r, err := http.NewRequest(http.MethodPost, t.url, nil)
+	if err == nil && t.header != nil {
+		t.header(r)
+	}
+	return r, err
+}
+
+func (t target) dial(ctx context.Context) (net.Conn, error) {
+	if t.tls == nil {
+		return t.dialHTTPS(ctx)
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
@@ -31,11 +66,11 @@ func Dial(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
 		err  error
 	}
 	results := make(chan result, 2)
-	try := func(dial func(context.Context, *net.UDPAddr) (net.Conn, error)) {
-		c, err := dial(ctx, to)
+	try := func(dial func(context.Context) (net.Conn, error)) {
+		c, err := dial(ctx)
 		results <- result{c, err}
 	}
-	go try(dialH3)
+	go try(t.dialH3)
 	start := time.NewTimer(headStart)
 	defer start.Stop()
 	waiting, second := 1, false
@@ -48,12 +83,11 @@ func Dial(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
 		case <-start.C:
 			if !second {
 				second, waiting = true, waiting+1
-				go try(dialHTTPS)
+				go try(t.dialHTTPS)
 			}
 		case r := <-results:
 			waiting--
-			var refused *Refused
-			if r.err == nil || errors.As(r.err, &refused) {
+			if r.err == nil || final(r.err) {
 				go func() { // the other one is not needed
 					for range waiting {
 						if o := <-results; o.conn != nil {
@@ -70,40 +104,64 @@ func Dial(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
 	}
 }
 
+// final reports whether the other end has decided, so that another way to it makes no difference.
+func final(err error) bool {
+	_, refused := errors.AsType[*Refused](err)
+	_, answered := errors.AsType[*Status](err)
+	return refused || answered
+}
+
 func clientTLS() *tls.Config {
 	// The TLS inside of the connection checks who the host is, see the comment of the package.
 	return &tls.Config{MinVersion: tls.VersionTLS13, InsecureSkipVerify: true}
 }
 
-func dialH3(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
+func (to target) dialH3(ctx context.Context) (net.Conn, error) {
+	addr, err := to.udp(ctx)
+	if err != nil {
+		return nil, err
+	}
 	udp, err := net.ListenUDP("udp", nil)
 	if err != nil {
 		return nil, err
 	}
 	t := &quic.Transport{Conn: udpConn{udp}, ConnectionIDLength: quicIDs}
 	end := func() { _ = t.Close(); _ = udp.Close() }
-	q, err := t.Dial(ctx, to, http3.ConfigureTLSConfig(clientTLS()), quicConfig())
+	c, err := to.dialOn(ctx, t, addr, end)
 	if err != nil {
 		end()
-		return nil, err
 	}
-	fail := func(err error) (net.Conn, error) {
-		_ = q.CloseWithError(0x100, "")
-		end()
-		return nil, err
+	return c, err
+}
+
+// ask connects over HTTP/3 and sends the request.
+func (to target) ask(ctx context.Context, t *quic.Transport, addr *net.UDPAddr) (*quic.Conn, *http3.RequestStream, error) {
+	q, err := t.Dial(ctx, addr, http3.ConfigureTLSConfig(to.tls), quicConfig())
+	if err != nil {
+		return nil, nil, err
 	}
 	s, err := (&http3.Transport{}).NewClientConn(q).OpenRequestStream(ctx)
-	if err != nil {
-		return fail(err)
+	if err == nil {
+		var r *http.Request
+		if r, err = to.request(); err == nil {
+			err = s.SendRequestHeader(r)
+		}
 	}
+	if err != nil {
+		_ = q.CloseWithError(0x100, "")
+		return nil, nil, err
+	}
+	return q, s, nil
+}
+
+// dialOn uses a port that is there already. after runs once the connection has ended.
+func (to target) dialOn(ctx context.Context, t *quic.Transport, addr *net.UDPAddr, after func()) (net.Conn, error) {
+	q, s, err := to.ask(ctx, t, addr)
+	if err != nil {
+		return nil, err
+	}
+	fail := func(err error) (net.Conn, error) { _ = q.CloseWithError(0x100, ""); return nil, err }
 	stop := context.AfterFunc(ctx, func() { _ = q.CloseWithError(0x100, "") })
-	r, err := http.NewRequest(http.MethodPost, "https://foxterm"+path, nil)
-	if err != nil {
-		return fail(err)
-	}
-	if err := s.SendRequestHeader(r); err != nil {
-		return fail(err)
-	}
 	res, err := s.ReadResponse()
 	if err != nil {
 		return fail(err)
@@ -120,7 +178,7 @@ func dialH3(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
 		case <-time.After(linger):
 		}
 		_ = q.CloseWithError(0x100, "")
-		end()
+		after()
 	}), nil
 }
 
@@ -131,34 +189,61 @@ func check(r *http.Response, want int) error {
 	case r.StatusCode == http.StatusForbidden && why != "":
 		return &Refused{why}
 	}
-	return fmt.Errorf("unexpected answer: %s", r.Status)
+	return &Status{r.StatusCode}
 }
 
-func dialHTTPS(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
-	d := tls.Dialer{Config: clientTLS()}
-	c, err := d.DialContext(ctx, "tcp", to.String())
+// Status is another answer than a connection.
+type Status struct{ Code int }
+
+func (e *Status) Error() string {
+	return fmt.Sprintf("unexpected answer: %d %s", e.Code, http.StatusText(e.Code))
+}
+
+func (to target) dialHTTPS(ctx context.Context) (net.Conn, error) {
+	var c net.Conn
+	var err error
+	if to.tls == nil {
+		c, err = (&net.Dialer{}).DialContext(ctx, "tcp", to.tcp)
+	} else {
+		c, err = (&tls.Dialer{Config: to.tls}).DialContext(ctx, "tcp", to.tcp)
+	}
 	if err != nil {
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	fail := func(err error) (net.Conn, error) { c.Close(); return nil, err }
-	if _, err := fmt.Fprintf(c, "POST %s HTTP/1.1\r\nHost: foxterm\r\nConnection: Upgrade\r\nUpgrade: %s\r\nContent-Length: 0\r\n\r\n", path, upgrade); err != nil {
+	r, err := to.request()
+	if err != nil {
 		return fail(err)
 	}
-	// The host says nothing before the client does, so nothing after the answer is lost here.
-	r := bufio.NewReader(c)
-	res, err := http.ReadResponse(r, &http.Request{Method: http.MethodPost})
+	r.Header.Set("Connection", "Upgrade")
+	r.Header.Set("Upgrade", to.upgrade)
+	if err := r.Write(c); err != nil {
+		return fail(err)
+	}
+	from := bufio.NewReader(c)
+	res, err := http.ReadResponse(from, r)
 	if err != nil {
 		return fail(err)
 	}
 	if err := check(res, http.StatusSwitchingProtocols); err != nil {
 		return fail(err)
 	}
-	if r.Buffered() > 0 {
-		return fail(errors.New("the host said something too early"))
-	}
 	if !stop() {
 		return fail(context.Cause(ctx))
 	}
-	return c, nil
+	return &buffered{c, from}, nil
+}
+
+// buffered has read more than the answer, if the other end has said something right after it.
+type buffered struct {
+	net.Conn
+	first *bufio.Reader // only read by the goroutine that reads
+}
+
+func (c *buffered) Read(b []byte) (int, error) {
+	if c.first.Buffered() > 0 {
+		return c.first.Read(b)
+	}
+	return c.Conn.Read(b)
 }

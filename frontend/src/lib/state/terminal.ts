@@ -48,6 +48,13 @@ export function setPortOpener(open: typeof openPort) {
 	openPort = open;
 }
 
+/** Asks before a link of somebody else is opened: a terminal can show another address than the one of the link. */
+let askLink: (url: string, open: () => Promise<unknown>) => void = () => {};
+
+export function setLinkAsker(ask: typeof askLink) {
+	askLink = ask;
+}
+
 /** Told whether a terminal has text selected, when that changes. */
 let onSelected: (id: string, selected: boolean) => void = () => {};
 
@@ -63,6 +70,7 @@ export const openLink = (id: string) => (_: MouseEvent, url: string) => {
 	if (!/^https?:\/\//i.test(url)) return;
 	const link = isRemote(id) ? loopbackLink(url) : undefined;
 	if (link) openPort(id, link);
+	else if (projects.teamOf(id)) askLink(url, () => Browser.OpenURL(url));
 	else void Browser.OpenURL(url);
 };
 
@@ -73,8 +81,8 @@ function fileLinks(term: Terminal, id: string) {
 		context() {
 			const found = project();
 			const computer = found && projects.computerOf(found.id);
-			// Nothing is asked of a computer that is not connected.
-			if (!found || (computer && computer.status !== Connection.Online)) return;
+			// Nothing is asked of a computer that is not connected, or of one that only shares its terminals.
+			if (!found || projects.teamOf(id) || (computer && computer.status !== Connection.Online)) return;
 			const cwd = found.terminals?.find((t) => t.id === id)?.cwd;
 			// The paths are those of the computer that runs the program.
 			const windows = computer ? computer.os === 'windows' : System.IsWindows();
@@ -131,6 +139,7 @@ interface View {
 	/** Does nothing until the terminal takes typing. */
 	paste: (text: string) => void;
 	selection: () => string;
+	setViewOnly: (value: boolean) => void;
 	restyle: (options: ITerminalOptions) => void;
 	/** Fits the terminal to its tile. */
 	refit: () => void;
@@ -180,6 +189,9 @@ export function scrollTerminal(id: string, lines: number) {
 function scrollable(host: HTMLElement, value: boolean) {
 	host.style.overflow = value ? 'auto' : 'hidden';
 }
+
+/** Whether the user may type in a terminal of another member. */
+export const setViewOnly = (id: string, value: boolean) => views.get(id)?.setViewOnly(value);
 
 /** Tells whether another viewer decides on the size of a terminal. */
 export function setControlled(id: string, value: boolean) {
@@ -272,9 +284,13 @@ export function showTerminal(element: HTMLElement, id: string, kind: Kind) {
 }
 
 function createView(host: HTMLElement, id: string, kind: Kind): View {
+	/** The terminal is one of somebody else, who does not let the user type. Nothing that is typed leaves this window, and
+	 * the size is theirs. This can change while the terminal is shown. */
+	let viewOnly = untrack(() => !projects.mayType(id));
 	const term = new Terminal({
 		// A change of settings must not remount the terminal.
 		...untrack(look),
+		disableStdin: viewOnly,
 		linkHandler: { activate: openLink(id) }
 	});
 	const fit = new FitAddon();
@@ -302,6 +318,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		e.preventDefault();
 		if (e.type === 'keydown') {
 			if (copy && term.hasSelection()) void Clipboard.SetText(term.getSelection());
+			if (viewOnly) return false;
 			if (paste) void Clipboard.Text().then((text) => term.paste(text));
 			if (newline) void send('\x1b\r'); // Alt+Enter: a new line in Claude Code and Codex
 			if (deleteWord) void send('\x1b\x7f'); // Alt+Backspace
@@ -359,7 +376,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	/** What is said about control takes room below a terminal whose size is from elsewhere. Its last lines,
 	 * with what is typed and asked there, stay in view. */
 	function showCursor() {
-		if (!watching && (!controlled.has(id) || (!controls.of(id) && !controls.news(id)))) return;
+		if (!watching && !viewOnly && (!controlled.has(id) || (!controls.of(id) && !controls.news(id)))) return;
 		const row = host.scrollHeight / term.rows;
 		const bottom = Math.min(host.scrollHeight, (term.buffer.active.cursorY + 2) * row);
 		// Higher up, the followed one sees the line at the top, so that one has to be in view.
@@ -384,7 +401,7 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		if (lines !== scrolled) onScrolled(id, (scrolled = lines));
 	}
 	async function resize(cols: number, rows: number) {
-		if (following || watching || !viewer) return;
+		if (following || watching || viewOnly || !viewer) return;
 		try {
 			// Another viewer may have taken control just now.
 			if (!(await SessionService.Resize(id, viewer, cols, rows)) && !closed) follow();
@@ -420,8 +437,8 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 			follow();
 			term.write(decode(screen.data ?? ''), () => {
 				if (closed) return;
-				term.onData((data) => void send(data));
-				term.onBinary((data) => void send(data));
+				term.onData((data) => void (viewOnly || send(data)));
+				term.onBinary((data) => void (viewOnly || send(data)));
 				term.onResize(({ cols, rows }) => void resize(cols, rows));
 				observer.observe(host);
 				ready = true;
@@ -444,9 +461,14 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		lift,
 		focus: () => term.focus(),
 		paste: (text) => {
-			if (ready) term.paste(text);
+			if (ready && !viewOnly) term.paste(text);
 		},
 		selection: () => term.getSelection(),
+		setViewOnly(value) {
+			if (viewOnly === value) return;
+			term.options.disableStdin = viewOnly = value;
+			if (ready) refit();
+		},
 		restyle(options) {
 			term.options = options;
 			if (ready) refit(); // the size of a character may have changed

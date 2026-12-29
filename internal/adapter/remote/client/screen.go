@@ -291,7 +291,7 @@ func (v *screenViewer) receive(m screenMessage) {
 			ctx, cancel := context.WithTimeout(v.ctx, callTimeout)
 			defer cancel()
 			if err := l.call(ctx, api.ScreenControl, api.ScreenControlArgs{Take: m.Take}, nil); err != nil && l.running() {
-				v.tell(screenNews{Type: "notice", Message: err.Error()})
+				v.tell(screenNews{Type: "notice", Message: v.toldBy(err).Error()})
 			}
 		})
 	}
@@ -404,7 +404,9 @@ func (v *screenViewer) connect(terminals *link) error {
 	cfg, os := v.client.cfg, v.client.os
 	cfg.Host = v.client.host // with the command that has worked
 	v.client.mu.Unlock()
-	if !slices.Contains(terminals.features, api.FeatureScreen) {
+	if offer, _ := v.client.offered(); cfg.guest != nil && !offer.Watch {
+		return errNoScreen
+	} else if cfg.guest == nil && !slices.Contains(terminals.features, api.FeatureScreen) {
 		return v.unable(os)
 	}
 
@@ -418,35 +420,49 @@ func (v *screenViewer) connect(terminals *link) error {
 		case <-ctx.Done():
 		}
 	}()
-	conn, hello, err := dial(withHello(ctx, api.ScreenHello(cfg.App)), cfg, wire.Pin(cfg.Host.Key))
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(hello.Features, api.FeatureScreen) {
-		conn.NetConn().Close()
-		return v.unable(hello.OS)
-	}
-	l := newLink(conn, nil, func(uint32, []byte) {})
-	l.features = hello.Features
 	ended := make(chan *api.Error, 1)
-	l.event = func(name string, data []byte) { v.event(l, ended, name, data) }
-	l.picture = v.assemble(l)
-	if cfg.desk != nil && slices.Contains(hello.Features, api.FeatureScreenClipboard) {
-		l.mux = l.newMux(api.ScreenClipWindow, api.ScreenClipClose)
-	}
-	stop := context.AfterFunc(ctx, func() { l.close(errLost) })
-	defer stop()
-	read := make(chan struct{})
-	go func() { l.run(); close(read) }()
-	defer func() {
-		l.close(errLost)
-		<-read
-		if l.mux != nil {
-			l.mux.Wait()
+	// Whoever calls open calls end, which returns once nothing of the connection arrives anymore.
+	open := func(conn *wire.Conn, hello wire.Hello) (l *link, end func()) {
+		l = newLink(conn, nil, func(uint32, []byte) {})
+		l.features = hello.Features
+		l.event = func(name string, data []byte) { v.event(l, ended, name, data) }
+		l.picture = v.assemble(l)
+		if cfg.desk != nil && slices.Contains(hello.Features, api.FeatureScreenClipboard) {
+			l.mux = l.newMux(api.ScreenClipWindow, api.ScreenClipClose)
 		}
-	}()
+		stop := context.AfterFunc(ctx, func() { l.close(errLost) })
+		read := make(chan struct{})
+		go func() { l.run(); close(read) }()
+		return l, func() {
+			stop()
+			l.close(errLost)
+			<-read
+			if l.mux != nil {
+				l.mux.Wait()
+			}
+		}
+	}
+	var l *link
+	var end func()
+	if cfg.guest != nil {
+		var err error
+		if l, end, err = v.asGuest(ctx, cfg, open); err != nil {
+			return err
+		}
+	} else {
+		conn, hello, err := dial(withHello(ctx, api.ScreenHello(cfg.App)), cfg, wire.Pin(cfg.Host.Key))
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(hello.Features, api.FeatureScreen) {
+			conn.NetConn().Close()
+			return v.unable(hello.OS)
+		}
+		l, end = open(conn, hello)
+	}
+	defer end()
 	if err := l.ping(ctx); err != nil {
-		return err
+		return l.reason(err)
 	}
 
 	requests := make(chan api.Request, maxRequests)
@@ -481,22 +497,22 @@ func (v *screenViewer) connect(terminals *link) error {
 	})
 
 	var state api.ScreenState
-	open, done := context.WithTimeout(ctx, callTimeout)
+	soon, done := context.WithTimeout(ctx, callTimeout)
 	defer done()
-	if err := l.call(open, api.ScreenOpen, struct{}{}, &state); err != nil {
-		return err
+	if err := l.call(soon, api.ScreenOpen, struct{}{}, &state); err != nil {
+		return v.toldBy(err)
 	}
 	v.showOf(l, false, screenNews{Status: ScreenOn, Screen: v.screenOf(l, state)})
 	select {
 	case reason := <-ended:
-		return reason
+		return v.toldBy(reason)
 	case <-l.done:
 	}
 	select {
 	case reason := <-ended: // it came just before the connection ended
-		return reason
+		return v.toldBy(reason)
 	default:
-		return errLost
+		return l.reason(errLost)
 	}
 }
 
@@ -504,6 +520,8 @@ func (v *screenViewer) connect(terminals *link) error {
 func (v *screenViewer) event(l *link, ended chan<- *api.Error, name string, data []byte) {
 	var err error
 	switch name {
+	case api.Refused:
+		l.refuse(data)
 	case api.ScreenChanged:
 		var state api.ScreenState
 		if err = json.Unmarshal(data, &state); err == nil {
@@ -544,7 +562,19 @@ func (v *screenViewer) screenOf(l *link, s api.ScreenState) *api.ScreenState {
 	case l.mux == nil:
 		s.Clipboard = clipOld
 	}
-	return cleanScreen(s)
+	out := cleanScreen(s)
+	if g := v.client.cfg.guest; g != nil {
+		for i := range out.Viewers {
+			if o := &out.Viewers[i]; !o.You && o.Person.Name == "" {
+				// The host does not say which computers its owner has, or who somebody of another organization is.
+				if o.Person.ID == api.OwnerID {
+					o.Person.Name = cmp.Or(g.host.Person, "The owner")
+				}
+				o.Device = ""
+			}
+		}
+	}
+	return out
 }
 
 // cleanScreen makes what another computer says about its screen safe to show.

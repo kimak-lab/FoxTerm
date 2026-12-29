@@ -49,6 +49,9 @@ type Config struct {
 	// OnControl is called when who has control of a terminal has changed, or has been asked for it, without
 	// the lock of the Manager. It can be nil.
 	OnControl func(session.ControlEvent)
+	// MustConfirm reports whether agents have to ask the user in a project, although the user has turned that off. It is
+	// called without the lock of the Manager, and can be nil.
+	MustConfirm func(projectID string) bool
 	// Browser gives the MCP server of the browser to an AI CLI session that is about to be opened, and
 	// that the user allows to use one. It returns nothing for any other, and an error that says why one
 	// that is allowed gets none; that one opens anyway. It is called without the lock of the Manager, so
@@ -792,7 +795,7 @@ func (m *Manager) Type(name, text string) (session.Info, error) {
 		return session.Info{}, err
 	}
 	text = strings.TrimSpace(text)
-	if text == "/" && m.skipConfirm() {
+	if text == "/" && m.skipConfirm(s) {
 		return session.Info{}, errors.New("The user turned off confirming, so the list of commands is not available. Type the whole command instead.")
 	}
 	if s.term.mode(2004) {
@@ -813,10 +816,16 @@ func (m *Manager) Type(name, text string) (session.Info, error) {
 	return m.info(s), nil
 }
 
-func (m *Manager) skipConfirm() bool {
+func (m *Manager) skipConfirm(s *record) bool {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.cfg.SkipConfirm
+	skip, project := m.cfg.SkipConfirm, s.project.id
+	m.mu.Unlock()
+	return skip && !m.MustConfirm(project)
+}
+
+// MustConfirm is the one of Config.
+func (m *Manager) MustConfirm(projectID string) bool {
+	return m.cfg.MustConfirm != nil && m.cfg.MustConfirm(projectID)
 }
 
 // Submit asks the user to confirm on behalf of MCP, and Confirm then presses Enter. If the user takes
@@ -832,7 +841,7 @@ func (m *Manager) Submit(ctx context.Context, name string) (session.Info, error)
 		s.sending.Unlock()
 		return session.Info{}, err
 	}
-	if m.skipConfirm() {
+	if m.skipConfirm(s) {
 		defer s.sending.Unlock()
 		m.update(s, func() {
 			if err = s.agentMayLocked(); err == nil {

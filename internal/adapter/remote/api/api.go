@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	"foxterm/internal/adapter/remote/wire"
+	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/delegate"
 	"foxterm/internal/domain/files"
 	"foxterm/internal/domain/session"
@@ -52,6 +53,8 @@ const (
 	// FeatureDraftSend means that the app knows DraftSend and DraftAsk. A client must not send them to a
 	// host without it.
 	FeatureDraftSend = "draft-send"
+	// FeatureDirect means that a host can try to connect without the relay, see Direct.
+	FeatureDirect = "direct"
 	// FeatureComments means that the app knows the operations for comments. A client must not send them to
 	// a host without it. A host sends the event CommentsChanged only to a client that has asked for it.
 	FeatureComments = "comments"
@@ -91,6 +94,8 @@ const (
 	Ping   = "ping"
 	Ack    = "ack"
 	Enroll = "enroll"
+	// Renew has CertArgs with the next certificate of a guest. It is only for them.
+	Renew = "renew"
 )
 
 // Operations for the ports of the host. A connection that uses them carries the TCP connections as
@@ -302,6 +307,13 @@ const (
 	EnrollClosed  Code = "enroll-closed"
 	EnrollBusy    Code = "enroll-busy"
 	EnrollRefused Code = "enroll-refused"
+	// NotShared, Removed, and ClockWrong are only for guests: nothing is shared with them, the organization has removed
+	// them, or a clock is wrong.
+	NotShared  Code = "not-shared"
+	Removed    Code = "removed"
+	ClockWrong Code = "clock-wrong"
+	// NoInternet is for a guest who comes over the internet where the owner has turned that off.
+	NoInternet Code = "no-internet"
 	// AgentsOff means that the owner has not allowed agents on this device.
 	AgentsOff Code = "agents-off"
 	// NotFound is the same for what does not exist and for what an agent may not use.
@@ -334,6 +346,8 @@ const (
 	ScreenFull Code = "screen-full"
 	// ScreenNoControl means that the client does not have control, or not anymore.
 	ScreenNoControl Code = "screen-no-control"
+	// ScreenNoRelay means that the screen could only go through a relay that does not carry it.
+	ScreenNoRelay Code = "screen-no-relay"
 	// ScreenGone means that sharing has ended by itself, such as because the window was closed.
 	ScreenGone Code = "screen-gone"
 	// ScreenClipGone means that the clipboard has something else now, or that the client may not have it.
@@ -347,8 +361,41 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
+// SharedProject is what a guest learns about a project, in the event Projects. The names of the fields are those of
+// session.Project. Whatever is added here reaches other people.
+type SharedProject struct {
+	ID        string           `json:"id"`
+	Name      string           `json:"name"`
+	Terminals []SharedTerminal `json:"terminals"`
+	// Role is what the guest may do there now, see access.Role.
+	Role access.Role `json:"role"`
+}
+
+type SharedTerminal struct {
+	ID        string         `json:"id"`
+	ProjectID string         `json:"projectId"`
+	Project   string         `json:"project"`
+	Kind      session.Kind   `json:"kind"`
+	Name      string         `json:"name"`
+	Status    session.Status `json:"status"`
+	// The others are only for access.Full, which needs them to type and to answer.
+	Resumable  bool                  `json:"resumable,omitempty"`
+	Controller string                `json:"controller,omitempty"`
+	ConfirmID  string                `json:"confirmId,omitempty"`
+	Question   *session.SendQuestion `json:"question,omitempty"`
+}
+
+// CertArgs has a certificate of an organization.
+type CertArgs struct {
+	Cert []byte `json:"cert"`
+}
+
 // Events.
 const (
+	// Refused has an Error, and is the first and last message to a guest who may not connect.
+	Refused = "refused"
+	// Approval has an ApprovalState. Every guest gets it, before anything else.
+	Approval = "approval"
 	// Projects has the list of projects, after every change.
 	Projects = "projects"
 	// Screen starts a terminal over. Its contents follow as output.
@@ -372,6 +419,8 @@ const (
 	ScreenPointers = "screen-pointers"
 	// ScreenEnded has an Error that says why. No pictures follow until the client opens the screen again.
 	ScreenEnded = "screen-ended"
+	// ScreenOffered has a ScreenOffer. Only guests get it, on the connection for the terminals.
+	ScreenOffered = "screen-offer"
 	// ScreenClipCopied has ScreenClipCopiedOf: something was copied on the host.
 	ScreenClipCopied = "screen-clip-copied"
 	// ScreenClipWanted has ScreenClipWantedOf: a program on the host wants what the client has offered.
@@ -867,3 +916,26 @@ type (
 		PermissionMode string `json:"permissionMode"`
 	}
 )
+
+// ApprovalState tells a guest whether they have to wait for the owner, who sees the same code.
+// It comes again and again until Waiting is false.
+type ApprovalState struct {
+	Waiting bool `json:"waiting"`
+}
+
+// ScreenOffer is what a guest may do with the screen of the host. It asks for that on a connection of its own, see
+// FeatureScreenOnly.
+type ScreenOffer struct {
+	Watch   bool `json:"watch"`
+	Control bool `json:"control"`
+}
+
+// Direct is for whoever came through a relay. Both say where they can be reached on the internet, and the one that
+// asks then tries to connect there. For a guest, what goes through the relay stays open: without it, the other connection ends, because only the relay
+// hears within seconds that somebody was removed, also if this computer does not reach the server.
+const Direct = "direct"
+
+// Places are the addresses of a computer on the internet, each with a port that was opened only for this.
+type Places struct {
+	Addresses []string `json:"addresses"`
+}

@@ -9,6 +9,8 @@ import (
 
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/adapter/remote/wire"
+	"foxterm/internal/domain/access"
+	"foxterm/internal/usecase/guests"
 )
 
 const (
@@ -55,6 +57,31 @@ type link struct {
 	asked time.Time
 	done  chan struct{}
 	err   error
+	// refused is what a computer of somebody else has said before it ended the connection.
+	refused error
+}
+
+func (l *link) refuse(data []byte) {
+	var e api.Error
+	if json.Unmarshal(data, &e) != nil {
+		return
+	}
+	text := access.CleanName(e.Message)
+	switch e.Code {
+	case api.NotShared:
+		text = access.ErrNotShared.Error()
+	case api.NoInternet:
+		text = guests.ErrNoInternet.Error()
+	case api.EnrollRefused:
+		text = "You were refused on the other computer. Ask its owner. They can let you in after a while."
+	case api.Removed:
+		text = guests.ErrRemoved.Error()
+	case api.ClockWrong:
+		text = "The other computer says that your certificate is not valid at this time. Check the clock of both computers."
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refused = &Error{Message: text, over: e.Code == api.NotShared || e.Code == api.Removed || e.Code == api.NoInternet}
 }
 
 func newLink(conn *wire.Conn, event func(string, []byte), output func(uint32, []byte)) *link {

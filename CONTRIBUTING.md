@@ -74,8 +74,11 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/domain/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
 | `internal/domain/editor` | What an editor is started with to open a project, also one on another computer |
 | `internal/domain/access` | Which devices may connect, and what each may do |
+| `internal/domain/org` | The servers that the user is signed in to, and what their addresses and invitations look like |
 | `internal/usecase/sessions` | The running terminals: starting them, typing, control, and storing projects |
 | `internal/usecase/{comments,devices,worktrees,notices}` | Comments on sessions, approved devices, worktrees of sessions, and what notifications say |
+| `internal/usecase/orgs` | Signing in to servers, managing organizations there, and keeping up with them |
+| `internal/usecase/guests` | What is shared with whom, and who is still a member. Its files are what decides about access |
 | `internal/adapter/ui` | The window, the tray, notifications, and the API for the page. The page can call every exported method of a service |
 | `internal/adapter/control` | The socket between the app, `mcp`, and `hook` |
 | `internal/adapter/mcpserver` | MCP tools |
@@ -87,10 +90,20 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/infra/{editorgate,editorhost}` | The socket for editors, which program is behind a connection, and the settings of ssh. On the host: the shell and the files for them |
 | `internal/infra/{editor,programs}` | Editors that projects open in, and finding and starting programs of the user, which browsers use too |
 | `internal/infra/{storage,settings,hostkeys,socket,update}` | Stored files, the settings, the keys of remote access, the place of the socket, and signed releases |
+| `internal/infra/orgserver` | Requests to the servers, and the browser that comes back from a sign-in |
 | `internal/infra/local` | The ports of the sessions, put together for this computer |
 | `internal/fakecli`, `internal/attack` | Only for tests: the fake Claude and Codex, and the attacker page. They are in no layer, and not in the app |
 | `build` | Icons, the release key, and the files that macOS and Windows need in the app |
 | `frontend` | SvelteKit UI (SPA) with xterm.js and [shadcn-svelte](https://shadcn-svelte.com) |
+
+Two folders have Go modules of their own:
+
+| Folder | What it does | License |
+|---|---|---|
+| [`protocol`](protocol) | What the app and the server send each other, and how they prove it. Only the standard library, without the system | Apache 2.0 |
+| [`server`](server) | [FoxTerm Server](server/README.md), which people install themselves. It is not ready | **AGPL 3.0** |
+
+The server may use `protocol`, but nothing in the app or in `protocol` may import or copy code of `server`: `internal/arch_test.go` checks the imports. Run its tests with `wails3 task test:server`, which needs Docker.
 
 `frontend/src` has layers too, which `frontend/test/layers.test.mjs` checks. They go from `routes` to `lib/components`, `lib/state`, `lib/infra`, and `lib/domain`:
 
@@ -138,6 +151,12 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 - A repository can name programs that Git runs: hooks, also from config, filters, `core.fsmonitor`, and transports. `internal/infra/worktree` runs Git only through `Store.git`, which turns them off, and its tests use a hostile repository. Run them with `FOXTERM_TEST_GIT` set to a newer Git too, if your Git is older than 2.54.
 - `internal/infra/worktree` deletes files. It only ever removes a folder that it made, right after showing the user what is in it, and never a branch without a question of its own. Agents and other computers must not reach it.
 - Agents must not reach remote access either: `internal/adapter/mcpserver` and `internal/adapter/control` must not use the packages for remote access or the settings of any layer. They only reach other computers through the interface in `internal/domain/delegate`, which must never get anything for approving devices, allowing agents, settings, or raw input to a terminal.
+- Organizations are only for the user, in the app window: nothing that agents or the devices of the user reach may use `internal/domain/org`, `usecase/orgs`, `usecase/guests`, or `infra/orgserver`. Without a sign-in, the app sends nothing to any server. Until its security was reviewed, the app only does any of this if it was started with `FOXTERM_ORGANIZATIONS=1`.
+- Members of an organization are guests, not devices. What they can ask is only the list `guestOps` in `internal/adapter/remote/host/guest.go`, and each operation checks the project each time, also before every update that it sends. Never send a guest a type that is made for the user: a field that is added later would leak. `api.SharedProject` and `api.SharedTerminal` have the few that they may see. Nothing from a server may add access: only the window calls `guests.Store.Give`.
+- Whoever comes over the internet gets nothing but `api.Approval` until the owner has let the device in, see `internal/adapter/remote/host/approve.go`. This computer calls the relay only while `guests.Store.OnInternet` says so, and never opens its own port to public addresses. The way without the relay (`h3/hole.go`, `host/direct.go`) uses a new port for one connection of a device that was let in, and ends with the connection through the relay, which hears first that somebody was removed.
+- The screen for guests is `access.ScreenGrant`, never part of a role: it shows everything. A connection for it is made with `FeatureScreenOnly` and has only `guestScreenOps`, and the others never have those. `screenUser` in `internal/adapter/remote/host/screenuser.go` tells a guest from a device of the owner. Guests get no clipboard, and nothing on a locked screen. Without `Control`, a guest only watches what the user has started to share (`byHost`), and the grant ends with that.
+- Other computers of the user can come through a relay too, see `internal/adapter/remote/host/owndirect.go`. Then only the keys of the two computers count, never a certificate or anything else from the organization, and nothing can be enrolled that way.
+- What is in `protocol/testdata` of a released version is never changed: servers and apps are not updated at the same time. Each query of the server for an organization runs in `store.In` with its scope, and each new table needs row-level security, or the server does not start.
 - Every operation in `internal/adapter/remote/host` needs a right in `internal/domain/access`, and a test that a device without it is refused. The ones for agents start with `agent-`. They must also check the project, both before they act and before they return what a session shows, and answer the same for what is not allowed as for what does not exist.
 - The user must see all of the text of an agent on another computer before it is typed, unless they turned that off for the computer, in the window of the host. Also then, ask if there may be other text in the terminal. No operation of a device or an agent may change this choice. Do not trust text from another computer: clean it on the computer that receives it, and keep it between the markers in the results of tools. What has to be outside of them must be short, and the result must say that it is data.
 - A language server can run code of its project, so `internal/infra/lsp` only runs one that the user has allowed in the app window: nothing that agents or other computers reach may use it. Go alone speaks to the servers and builds their settings, and never sends `workspace/executeCommand`. What a server says comes from the files of the project: show it as text, never as HTML or Markdown.
@@ -155,7 +174,7 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 - Write commit messages as [Conventional Commits](https://www.conventionalcommits.org), such as `fix: show the app icon in the taskbar`.
 - Write code, comments, documentation, and UI text in English.
 
-Unless you state otherwise, any contribution you intentionally submit to this project is licensed under the [Apache License 2.0](LICENSE), as described in section 5 of that license.
+Unless you state otherwise, any contribution you intentionally submit to this project is licensed under the [Apache License 2.0](LICENSE), as described in section 5 of that license. The folder `server` is the exception: contributions to it are licensed under the [GNU AGPL 3.0](server/LICENSE).
 
 ## Releases
 

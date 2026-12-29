@@ -42,16 +42,32 @@ func (s *record) mayLocked(by session.Seat) bool {
 	return !s.holdingLocked() || s.hold.by.Person.ID == by.Person.ID
 }
 
-// refusedLocked says why someone may not type.
-func (s *record) refusedLocked(by session.Seat) error {
-	name, next := s.hold.by.Person.Name, "Ask for control first."
-	if s.hold.by.Person.Owner() {
+// HeldError says who may type, for whoever may not. A guest of another organization may not see the name.
+type HeldError struct {
+	By   session.Person
+	next string
+}
+
+func (e *HeldError) Error() string {
+	name := e.By.Name
+	if e.By.Owner() {
 		name = "The owner"
 	}
+	return e.Named(name)
+}
+
+// Named is the text with another name for who has control.
+func (e *HeldError) Named(name string) string {
+	return fmt.Sprintf("%s has control of this terminal. %s", name, e.next)
+}
+
+// refusedLocked says why someone may not type.
+func (s *record) refusedLocked(by session.Seat) error {
+	next := "Ask for control first."
 	if by.Person.Owner() {
 		next = "Take control first."
 	}
-	return fmt.Errorf("%s has control of this terminal. %s", name, next)
+	return &HeldError{By: s.hold.by.Person, next: next}
 }
 
 // agentMayLocked refuses what an agent would type while a person other than the owner has control. An agent
@@ -189,6 +205,40 @@ func (m *Manager) Disconnected(connection string) {
 		}
 	}
 	m.mu.Unlock()
+	m.tell(events)
+}
+
+// Limit is for a connection that may only type in some projects from now on. Elsewhere, it has no control anymore, does not
+// wait for it, and does not decide on the size, and what it has typed and what has waited here until now is not typed.
+func (m *Manager) Limit(connection string, projects map[string]bool) {
+	if connection == "" {
+		return
+	}
+	m.mu.Lock()
+	var events []session.ControlEvent
+	resized := false
+	for _, s := range m.sessions {
+		if s.dead || s.term == nil || projects[s.project.id] { // a saved one has no screen
+			continue
+		}
+		if s.hold.asked != nil && s.hold.asked.by.Connection == connection {
+			s.hold.asked = nil
+			events = append(events, s.event(session.ControlChanged, s.hold.by, nil))
+		}
+		if s.hold.had && s.hold.by.Connection == connection {
+			s.held = nil
+			if s.hold.held {
+				events = append(events, s.freeLocked()...)
+			}
+		}
+		if s.term.controlledFrom(connection) {
+			resized = s.term.setController("") || resized
+		}
+	}
+	m.mu.Unlock()
+	if resized {
+		m.cfg.OnChange()
+	}
 	m.tell(events)
 }
 

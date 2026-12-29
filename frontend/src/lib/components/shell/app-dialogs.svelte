@@ -6,6 +6,8 @@
 	import NewProject from '#lib/components/projects/new-project.svelte';
 	import RenameProject from '#lib/components/projects/rename-project.svelte';
 	import AddComputer from '#lib/components/remote/add-computer.svelte';
+	import GuestRequest from '#lib/components/organization/guest-request.svelte';
+	import ShareProject from '#lib/components/organization/share-project.svelte';
 	import OpenPort from '#lib/components/remote/open-port.svelte';
 	import Ports from '#lib/components/remote/ports.svelte';
 	import UpdateDialog from '#lib/components/shell/update-dialog.svelte';
@@ -13,9 +15,12 @@
 	import RemoveWorktree from '#lib/components/worktrees/remove-worktree.svelte';
 	import Worktrees from '#lib/components/worktrees/worktrees.svelte';
 	import { editors } from '#lib/state/editors.svelte.ts';
+	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { shell } from '#lib/state/shell.svelte.ts';
 
+	const sharedProject = $derived(projects.local.find((p) => p.id === shell.sharing));
+	const guestRequest = $derived(organizations.requests.find((r) => r.id === organizations.comparing));
 	const portsProject = $derived(projects.list.find((p) => p.id === shell.portsOf));
 </script>
 
@@ -46,6 +51,8 @@
 	/>
 {/if}
 {#if shell.removingWorktree}<RemoveWorktree id={shell.removingWorktree} onclose={() => (shell.removingWorktree = undefined)} />{/if}
+{#if sharedProject}{#key sharedProject.id}<ShareProject project={sharedProject} onclose={() => (shell.sharing = undefined)} />{/key}{/if}
+{#if guestRequest}<GuestRequest request={guestRequest} onclose={() => (organizations.comparing = '')} />{/if}
 {#if portsProject}<Ports project={portsProject} onclose={() => (shell.portsOf = undefined)} />{/if}
 {#if shell.pageOf}<OpenPage project={shell.pageOf} onclose={() => (shell.pageOf = undefined)} />{/if}
 {#if shell.portLink}<OpenPort {...shell.portLink} onclose={() => (shell.portLink = undefined)} />{/if}

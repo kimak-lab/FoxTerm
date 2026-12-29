@@ -145,6 +145,9 @@ func (s *Server) enroll(c *conn, name string) error {
 	if _, ok := s.cfg.Access.Device(c.device); ok {
 		return nil
 	}
+	if c.relay != nil {
+		return errEnrollClosed // only in the same network, also for a device that was in the list a moment ago
+	}
 	r := &request{id: rand.Text(), conn: c, name: access.CleanName(name), answer: make(chan error, 1)}
 	s.mu.Lock()
 	e := s.enrolment

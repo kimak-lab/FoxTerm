@@ -290,6 +290,7 @@
 							<li class="px-3 py-1.5 wrap-anywhere">
 								<span class="text-muted-foreground">{date(e.time)}</span>
 								{e.event}: {e.result}
+								{#if e.event.startsWith('guest-')}{e.person}{/if}
 								<span class="text-muted-foreground">
 									{[e.other && `${e.person} and ${e.other}`, e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project, e.port && `port ${e.port}`, e.editor]
 										.filter(Boolean)

@@ -24,6 +24,7 @@ func (c *Client) Controls() []api.Control {
 	out := slices.Clone(c.controls)
 	for i := range out {
 		out[i].Terminal = c.prefix + out[i].Terminal
+		out[i].Holder, out[i].Asker = c.named(out[i].Holder), c.named(out[i].Asker)
 	}
 	return out
 }
@@ -62,7 +63,7 @@ func (c *Client) controlNews(news api.News) {
 		return
 	}
 	news.Terminal, news.Kind = c.prefix+access.CleanName(news.Terminal), access.CleanName(news.Kind)
-	news.By = cleanPerson(news.By)
+	news.By = c.named(news.By)
 	c.cfg.OnControlNews(news)
 }
 

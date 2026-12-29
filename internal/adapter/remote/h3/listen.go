@@ -34,20 +34,25 @@ type Options struct {
 	Knock func(from netip.Addr) bool
 	// Admit is asked before there is a connection, with both ends of it. The client learns that it was refused.
 	Admit func(from, to netip.Addr) error
+	// Guests reports whether members of organizations may connect now. They have an address of their own on the same port,
+	// see Listener.Guests. Without it, there is nothing at that address.
+	Guests func() bool
 }
 
 // Listener accepts connections over HTTP/3 and HTTPS.
 type Listener struct {
-	opts  Options
-	udp   *net.UDPConn
-	tcp   net.Listener
-	quic  *quic.Transport
-	h3    *http3.Server
-	https *http.Server
-	conns chan net.Conn
-	once  sync.Once
-	done  chan struct{}
-	over  chan struct{} // closed when no connection is waited for any more
+	opts   Options
+	udp    *net.UDPConn
+	tcp    net.Listener
+	quic   *quic.Transport
+	h3     *http3.Server
+	https  *http.Server
+	conns  chan net.Conn
+	guests chan net.Conn
+	once   sync.Once
+	done   chan struct{}
+	over   chan struct{} // closed when no connection is waited for any more
+	crowd  crowd
 
 	mu     sync.Mutex
 	second time.Time
@@ -64,7 +69,7 @@ func Listen(o Options) (*Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Listener{opts: o, udp: udp, tcp: tcp, conns: make(chan net.Conn), done: make(chan struct{}), over: make(chan struct{})}
+	l := &Listener{opts: o, udp: udp, tcp: tcp, conns: make(chan net.Conn), guests: make(chan net.Conn), done: make(chan struct{}), over: make(chan struct{})}
 	conf := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, SessionTicketsDisabled: true}
 	qc := quicConfig()
 	qc.GetConfigForClient = func(i *quic.ClientInfo) (*quic.Config, error) {
@@ -82,11 +87,27 @@ func Listen(o Options) (*Listener, error) {
 	}
 	quiet := log.New(io.Discard, "", 0) // anyone in the network can cause errors
 	l.h3 = &http3.Server{Handler: http.HandlerFunc(l.serveH3), MaxHeaderBytes: maxHeader, ReadHeaderTimeout: headerTimeout, IdleTimeout: headerTimeout,
-		ConnContext: func(ctx context.Context, q *quic.Conn) context.Context { return context.WithValue(ctx, quicConn{}, q) }}
+		ConnContext: func(ctx context.Context, q *quic.Conn) context.Context {
+			leave := l.crowd.enter(addr(q.RemoteAddr()))
+			if leave == nil {
+				_ = q.CloseWithError(0, "")
+				leave = func() {}
+			}
+			context.AfterFunc(q.Context(), leave)
+			return context.WithValue(context.WithValue(ctx, quicConn{}, q), leaving{}, leave)
+		}}
 	l.https = &http.Server{Handler: http.HandlerFunc(l.serveHTTPS), MaxHeaderBytes: maxHeader, ReadHeaderTimeout: headerTimeout, IdleTimeout: headerTimeout,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
+			if t, ok := c.(*tls.Conn); ok {
+				if n, ok := t.NetConn().(*counted); ok {
+					return context.WithValue(ctx, leaving{}, n.leave)
+				}
+			}
+			return ctx
+		},
 		ErrorLog: quiet, TLSConfig: conf, TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){}}
 	go func() { _ = l.h3.ServeListener(incoming) }()
-	go func() { _ = l.https.ServeTLS(knocking{tcp, o.Knock}, "", "") }()
+	go func() { _ = l.https.ServeTLS(knocking{tcp, o.Knock, &l.crowd}, "", "") }()
 	return l, nil
 }
 
@@ -116,17 +137,23 @@ func inUse(port int, err error) error {
 	return fmt.Errorf("Cannot listen on port %d. Another program may use it: choose another port. (%w)", port, err)
 }
 
-// knocking closes connections from other addresses before TLS starts.
+// knocking closes connections from other addresses, and too many, before TLS starts.
 type knocking struct {
 	net.Listener
 	knock func(netip.Addr) bool
+	crowd *crowd
 }
 
 func (k knocking) Accept() (net.Conn, error) {
 	for {
 		c, err := k.Listener.Accept()
-		if err != nil || k.knock(addr(c.RemoteAddr())) {
-			return c, err
+		if err != nil {
+			return nil, err
+		}
+		if from := addr(c.RemoteAddr()); k.knock(from) {
+			if leave := k.crowd.enter(from); leave != nil {
+				return &counted{c, leave}, nil
+			}
 		}
 		c.Close()
 	}
@@ -168,30 +195,48 @@ func towards(to net.Addr) netip.Addr {
 	return addr(c.LocalAddr())
 }
 
-func (l *Listener) admit(w http.ResponseWriter, r *http.Request, local, remote net.Addr) bool {
+// admit returns where the connection goes, or nil if it was refused.
+func (l *Listener) admit(w http.ResponseWriter, r *http.Request, local, remote net.Addr) chan net.Conn {
+	var to chan net.Conn
+	switch {
+	case r.URL.Path == path:
+		to = l.conns
+	case r.URL.Path == guestPath && l.opts.Guests != nil && l.opts.Guests():
+		to = l.guests
+	}
 	// Browsers say which page a request comes from. No page has anything to do here, not even with the certificate
 	// accepted.
-	if r.Method != http.MethodPost || r.URL.Path != path || r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Mode") != "" {
+	if to == nil || r.Method != http.MethodPost || r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Mode") != "" {
 		w.WriteHeader(http.StatusNotFound)
-		return false
+		return nil
 	}
-	to := addr(local)
-	if !to.IsValid() || to.IsUnspecified() {
-		to = towards(remote)
+	here := addr(local)
+	if !here.IsValid() || here.IsUnspecified() {
+		here = towards(remote)
 	}
-	if err := l.opts.Admit(addr(remote), to); err != nil {
+	if err := l.opts.Admit(addr(remote), here); err != nil {
 		refuse(w, ReasonAddress)
-		return false
+		return nil
 	}
-	return true
+	return to
 }
 
 // quicConn is the key of the connection in the context of a request.
 type quicConn struct{}
 
+// leaving is the key of what to call once a connection is no longer one of the crowd.
+type leaving struct{}
+
+func leave(r *http.Request) {
+	if fn, ok := r.Context().Value(leaving{}).(func()); ok {
+		fn()
+	}
+}
+
 func (l *Listener) serveH3(w http.ResponseWriter, r *http.Request) {
 	q := r.Context().Value(quicConn{}).(*quic.Conn)
-	if !l.admit(w, r, q.LocalAddr(), q.RemoteAddr()) {
+	to := l.admit(w, r, q.LocalAddr(), q.RemoteAddr())
+	if to == nil {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -199,9 +244,10 @@ func (l *Listener) serveH3(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := newConn(w.(http3.HTTPStreamer).HTTPStream(), q.LocalAddr(), q.RemoteAddr(), nil)
-	if !l.pass(c) {
+	if !l.pass(to, c) {
 		return
 	}
+	leave(r)
 	select {
 	case <-c.closed:
 	case <-q.Context().Done():
@@ -216,7 +262,8 @@ func (l *Listener) serveHTTPS(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	if !l.admit(w, r, local, remote) {
+	to := l.admit(w, r, local, remote)
+	if to == nil {
 		return
 	}
 	c, rw, err := http.NewResponseController(w).Hijack()
@@ -230,13 +277,15 @@ func (l *Listener) serveHTTPS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
-	l.pass(c)
+	if l.pass(to, c) {
+		leave(r)
+	}
 }
 
-// pass gives a connection to Accept.
-func (l *Listener) pass(c net.Conn) bool {
+// pass gives a connection to Accept, or to the one of the guests.
+func (l *Listener) pass(to chan net.Conn, c net.Conn) bool {
 	select {
-	case l.conns <- c:
+	case to <- c:
 		return true
 	case <-l.done:
 		c.Close()
@@ -244,9 +293,19 @@ func (l *Listener) pass(c net.Conn) bool {
 	}
 }
 
-func (l *Listener) Accept() (net.Conn, error) {
+func (l *Listener) Accept() (net.Conn, error) { return l.next(l.conns) }
+
+// Guests accepts the connections for guests. They never come out of Accept, and the others never out of this one. It ends
+// with the listener.
+func (l *Listener) Guests() net.Listener { return guestListener{l} }
+
+type guestListener struct{ *Listener }
+
+func (g guestListener) Accept() (net.Conn, error) { return g.next(g.guests) }
+
+func (l *Listener) next(from chan net.Conn) (net.Conn, error) {
 	select {
-	case c := <-l.conns:
+	case c := <-from:
 		return c, nil
 	case <-l.done:
 		return nil, net.ErrClosed

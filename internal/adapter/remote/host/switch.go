@@ -18,6 +18,7 @@ import (
 	"foxterm/internal/domain/store"
 	"foxterm/internal/usecase/comments"
 	"foxterm/internal/usecase/devices"
+	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/sessions"
 )
 
@@ -72,6 +73,8 @@ type SwitchConfig struct {
 	Editors editor.Host
 	Files   files.Reader
 	Addrs   func() ([]netip.Addr, error)
+	// Sharing lets members of organizations in. Listen must return a Listener with their connections then.
+	Sharing *Sharing
 }
 
 func NewSwitch(cfg SwitchConfig) *Switch {
@@ -95,6 +98,10 @@ func NewSwitch(cfg SwitchConfig) *Switch {
 func (w *Switch) logIfAny(e access.Event) {
 	if store, err := w.open(false); err == nil && store != nil {
 		store.Log.Add(e)
+	}
+	if e.Guest != nil && w.cfg.Sharing != nil && w.cfg.Sharing.OnEvent != nil {
+		e.Time = time.Now()
+		w.cfg.Sharing.OnEvent(e)
 	}
 }
 
@@ -225,7 +232,7 @@ func (w *Switch) set(on bool, port int) error {
 	}
 	next := New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange,
 		OnPresence: w.cfg.OnPresence, OnControl: w.cfg.OnControl, OnNews: w.cfg.OnNews, Identify: w.cfg.Identify, drafts: w.drafts,
-		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, Editors: w.cfg.Editors, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs})
+		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, Editors: w.cfg.Editors, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs, Sharing: w.cfg.Sharing})
 	// Before the old port is closed, which stays if this one cannot be used.
 	opened, err := w.cfg.Listen(port, next.Admit)
 	if err != nil {
@@ -240,6 +247,9 @@ func (w *Switch) set(on bool, port int) error {
 	next.SetWindow(w.window)
 	w.mu.Unlock()
 	go next.Serve(opened)
+	if l, ok := opened.(interface{ Guests() net.Listener }); ok && w.cfg.Sharing != nil {
+		go next.ServeGuests(l.Guests())
+	}
 	w.cfg.OnChange()
 	return nil
 }
@@ -349,6 +359,50 @@ func (w *Switch) Changed() {
 	} else {
 		w.drafts.changed()
 	}
+}
+
+// GuestsChanged ends what guests may not see anymore, see Server.GuestsChanged. It does nothing on nil, like Changed.
+func (w *Switch) GuestsChanged() {
+	if w == nil {
+		return
+	}
+	if s, err := w.running(); err == nil {
+		s.GuestsChanged()
+	}
+}
+
+// ServeRelayed takes a connection that came over the internet, see Server.ServeRelayed.
+func (w *Switch) ServeRelayed(ctx context.Context, raw net.Conn, p guests.Place) {
+	if s, err := w.running(); err == nil && w.cfg.Sharing != nil {
+		s.ServeRelayed(ctx, raw, p)
+	}
+}
+
+// ApproveGuest lets the device of a member in over the internet, see Server.ApproveGuest.
+func (w *Switch) ApproveGuest(id string) error {
+	s, err := w.running()
+	if err != nil {
+		return err
+	}
+	return s.ApproveGuest(id)
+}
+
+func (w *Switch) RefuseGuest(id string) error {
+	s, err := w.running()
+	if err != nil {
+		return err
+	}
+	return s.RefuseGuest(id)
+}
+
+// Port returns the port that is open, or 0 while remote access is off.
+func (w *Switch) Port() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.server == nil {
+		return 0
+	}
+	return w.port
 }
 
 // SwitchState is what the settings page shows.

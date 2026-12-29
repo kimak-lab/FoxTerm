@@ -22,6 +22,7 @@ const screenWindow = "screen-"
 type screenWindows struct {
 	app       *application.App
 	computers *client.Computers
+	others    *client.OrgComputers // of members of organizations, or nil
 	dark      func() bool
 }
 
@@ -36,9 +37,18 @@ func guardWindows(app *application.App) {
 	})
 }
 
+// get returns the connection to a computer: one of the user, or one whose screen somebody else shares.
+func (s *screenWindows) get(id string) (*client.Client, error) {
+	c, err := s.computers.Get(id)
+	if err != nil && s.others != nil {
+		return s.others.Screen(id)
+	}
+	return c, err
+}
+
 // open shows the window for a computer.
 func (s *screenWindows) open(id string) error {
-	c, err := s.computers.Get(id)
+	c, err := s.get(id)
 	if err != nil {
 		return err
 	}
@@ -72,17 +82,29 @@ func (s *screenWindows) serve(conn *application.StreamConn) {
 	if !ok {
 		return
 	}
-	if c, err := s.computers.Get(id); err == nil {
+	if c, err := s.get(id); err == nil {
 		c.ServeScreen(conn)
 	}
 }
 
-// keep closes the windows of computers that were removed. With none, it closes all.
-func (s *screenWindows) keep(list []client.State) {
+// closeAll closes all windows, because the app quits.
+func (s *screenWindows) closeAll() { s.keepOnly(nil) }
+
+// keep closes the windows of computers that were removed, and of those whose screen is not shared anymore.
+func (s *screenWindows) keep() {
 	there := map[string]bool{}
-	for _, c := range list {
+	for _, c := range s.computers.List() {
 		there[screenWindow+c.ID] = true
 	}
+	if s.others != nil {
+		for _, c := range s.others.List() {
+			there[screenWindow+c.ID] = c.Screen.Watch
+		}
+	}
+	s.keepOnly(there)
+}
+
+func (s *screenWindows) keepOnly(there map[string]bool) {
 	for _, w := range s.app.Window.GetAll() {
 		if name := w.Name(); strings.HasPrefix(name, screenWindow) && !there[name] {
 			w.Close()
@@ -105,6 +127,6 @@ func screenMenu(s *host.ScreenSharing) string {
 	case 1:
 		return fmt.Sprintf("Stop sharing the %s with %s", what, s.Viewers[0].Name)
 	default:
-		return fmt.Sprintf("Stop sharing the %s with %d devices", what, n)
+		return fmt.Sprintf("Stop sharing the %s with %d others", what, n)
 	}
 }

@@ -5,8 +5,10 @@ package hostkeys
 import (
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/store"
@@ -59,6 +61,50 @@ func (v Vault) DeviceKey() (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	return loadKey(filepath.Join(string(v), "device.key"))
+}
+
+// accountKey is the file with the key for one server, see package org.
+func (v Vault) accountKey(id string) (string, error) {
+	if id == "" || strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789") != "" {
+		return "", fmt.Errorf("%q is not the ID of an account", id)
+	}
+	return filepath.Join(string(v), "account-"+id+".key"), nil
+}
+
+// NewAccountKey makes the key for a server that the user signs in to. None is used for two servers.
+func (v Vault) NewAccountKey(id string) (ed25519.PrivateKey, error) {
+	path, err := v.accountKey(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := makePrivate(string(v)); err != nil {
+		return nil, err
+	}
+	return newKey(path)
+}
+
+// AccountKey returns the key again. It makes none: the server would not know it.
+func (v Vault) AccountKey(id string) (ed25519.PrivateKey, error) {
+	path, err := v.accountKey(id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("the key for this server is gone, sign in again: %w", err)
+	}
+	return loadKey(path)
+}
+
+// RemoveAccountKey succeeds if there is none.
+func (v Vault) RemoveAccountKey(id string) error {
+	path, err := v.accountKey(id)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // File is another file in the folder. Its contents survive a loss of power.

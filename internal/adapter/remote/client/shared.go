@@ -120,12 +120,12 @@ func (c *Client) cleanDraft(d api.DraftState) api.DraftState {
 	d.Cursors = d.Cursors[:min(len(d.Cursors), maxDraftCursors)]
 	for i := range d.Cursors {
 		p := &d.Cursors[i]
-		p.Who, p.Person = access.CleanName(p.Who), cleanPerson(p.Person)
+		p.Who, p.Person = access.CleanName(p.Who), c.named(p.Person)
 	}
 	d.Asks = d.Asks[:min(len(d.Asks), maxDraftCursors)]
 	for i := range d.Asks {
 		q := &d.Asks[i]
-		q.Who, q.Person = access.CleanName(q.Who), cleanPerson(q.Person)
+		q.Who, q.Person = access.CleanName(q.Who), c.named(q.Person)
 	}
 	return d
 }

@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -57,7 +59,15 @@ func pair(t *testing.T, l *Listener, dial func(context.Context, *net.UDPAddr) (n
 	return client, host
 }
 
-var ways = map[string]func(context.Context, *net.UDPAddr) (net.Conn, error){"http3": dialH3, "https": dialHTTPS}
+type dialer = func(context.Context, *net.UDPAddr) (net.Conn, error)
+
+func on(path string, dial func(target, context.Context) (net.Conn, error)) dialer {
+	return func(ctx context.Context, to *net.UDPAddr) (net.Conn, error) {
+		return dial(target{udp: func(context.Context) (*net.UDPAddr, error) { return to, nil }, tcp: to.String(), url: "https://foxterm" + path, tls: clientTLS(), upgrade: upgrade}, ctx)
+	}
+}
+
+var ways = map[string]dialer{"http3": on(path, target.dialH3), "https": on(path, target.dialHTTPS)}
 
 func TestConnection(t *testing.T) {
 	for name, dial := range ways {
@@ -214,7 +224,7 @@ func TestAllAddresses(t *testing.T) {
 
 func TestCloseFreesThePort(t *testing.T) {
 	l := listen(t, Options{})
-	client, host := pair(t, l, dialH3)
+	client, host := pair(t, l, ways["http3"])
 	read := make(chan string, 1)
 	go func() { rest, _ := io.ReadAll(client); read <- string(rest) }()
 	host.Write([]byte("last"))
@@ -304,5 +314,136 @@ func TestBrowsersAreRefused(t *testing.T) {
 			}
 		}
 		client.CloseIdleConnections()
+	}
+}
+
+// Guests have an address of their own, and what arrives there never comes out with the computers of the owner.
+func TestGuests(t *testing.T) {
+	var open atomic.Bool
+	l := listen(t, Options{Guests: open.Load})
+	plain := listen(t, Options{})
+	own, guests := make(chan net.Conn, 4), make(chan net.Conn, 4)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			own <- c
+		}
+	}()
+	go func() {
+		for {
+			c, err := l.Guests().Accept()
+			if err != nil {
+				close(guests)
+				return
+			}
+			guests <- c
+		}
+	}()
+	for name, dial := range map[string]dialer{"http3": on(guestPath, target.dialH3), "https": on(guestPath, target.dialHTTPS), "both": DialGuest} {
+		for _, to := range []*Listener{plain, l} {
+			open.Store(false)
+			if c, err := dial(t.Context(), to.Addr().(*net.UDPAddr)); err == nil {
+				c.Close()
+				t.Errorf("%s: connected while nothing is shared", name)
+			}
+		}
+		open.Store(true)
+		c, err := dial(t.Context(), l.Addr().(*net.UDPAddr))
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		defer c.Close()
+		select {
+		case o := <-guests:
+			defer o.Close()
+		case <-own:
+			t.Fatalf("%s: a guest came in as a computer of the owner", name)
+		case <-time.After(5 * time.Second):
+			t.Fatal(name, "did not arrive")
+		}
+	}
+	c, err := Dial(t.Context(), l.Addr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	select {
+	case o := <-own:
+		defer o.Close()
+	case <-guests:
+		t.Fatal("a computer of the owner came in as a guest")
+	case <-time.After(5 * time.Second):
+		t.Fatal("did not arrive")
+	}
+	l.Close()
+	select {
+	case _, more := <-guests:
+		if more {
+			t.Error("somebody else came in")
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("still accepting guests")
+	}
+}
+
+// The addresses are checked for guests too.
+func TestGuestsFromElsewhere(t *testing.T) {
+	l := listen(t, Options{Guests: func() bool { return true }, Admit: func(from, to netip.Addr) error { return errors.New("not from here") }})
+	var refused *Refused
+	if _, err := DialGuest(t.Context(), l.Addr().(*net.UDPAddr)); !errors.As(err, &refused) || refused.Reason != ReasonAddress {
+		t.Error(err)
+	}
+}
+
+// Anyone in the network can open connections that never ask for anything.
+func TestCrowd(t *testing.T) {
+	l := listen(t, Options{})
+	at := net.JoinHostPort("127.0.0.1", strconv.Itoa(l.Addr().(*net.UDPAddr).Port))
+	var idle []net.Conn
+	ended := func(c net.Conn) bool {
+		_ = c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+		_, err := c.Read(make([]byte, 1))
+		return err != nil && !errors.Is(err, os.ErrDeadlineExceeded)
+	}
+	for range maxNewOf {
+		c, err := net.Dial("tcp", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		idle = append(idle, c)
+	}
+	one, err := net.Dial("tcp", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer one.Close()
+	if !ended(one) {
+		t.Error("one more was let in")
+	}
+	if ended(idle[0]) {
+		t.Error("the first one has ended")
+	}
+	for _, c := range idle {
+		c.Close()
+	}
+	// There is room again, and those that were accepted do not count, whichever way they came.
+	for i := range maxNewOf + 5 {
+		way := "http3"
+		if i%2 == 0 {
+			way = "https"
+		}
+		pair(t, l, func(ctx context.Context, to *net.UDPAddr) (c net.Conn, err error) {
+			for range 50 { // the host has to notice first that the others have ended
+				if c, err = ways[way](ctx, to); err == nil {
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			return c, err
+		})
 	}
 }

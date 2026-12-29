@@ -11,6 +11,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
+	import SharedIcon from '@lucide/svelte/icons/share-2';
 	import PeopleIcon from '@lucide/svelte/icons/users';
 	import { AutoScroller, Cursor, DragDropManager, PreventSelection } from '@dnd-kit/dom';
 	import { DragDropProvider } from '@dnd-kit/svelte';
@@ -21,12 +22,15 @@
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import ProjectMenu from '#lib/components/projects/project-menu.svelte';
 	import type { ProjectActions } from '#lib/state/shell.svelte.ts';
+	import TeamComputer from '#lib/components/organization/team-computer.svelte';
 	import SidebarResizer from '#lib/components/shell/sidebar-resizer.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { drop, hit, step, type Place } from '#lib/domain/order.ts';
 	import { inProject, nameOf } from '#lib/domain/people.ts';
+	import { wayLabel } from '#lib/domain/sharing.ts';
+	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { presence } from '#lib/state/presence.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { Connection } from '#lib/infra/backend.ts';
@@ -172,6 +176,11 @@
 											<BellOffIcon class="size-3.5!" /><span class="sr-only">Notifications muted</span>
 										</span>
 									{/if}
+									{#if organizations.shared.includes(p.id)}
+										<span class="text-muted-foreground shrink-0" title="Shared with others">
+											<SharedIcon class="size-3.5!" /><span class="sr-only">Shared with others</span>
+										</span>
+									{/if}
 									{#if using}
 										<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Browser in use by {using}">
 											<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Browser in use by {using}</span>
@@ -272,6 +281,7 @@
 							<TrashIcon />
 						</Button>
 					</div>
+					{#if online && c.relayed}<p class="text-muted-foreground px-2 pt-0.5 pl-7 text-xs">{wayLabel(c)}</p>{/if}
 					{#if !online && c.message}
 						<div class="grid gap-1.5 px-2 pt-1 pb-2 text-xs">
 							<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={c.message}>{c.message}</p>
@@ -285,6 +295,7 @@
 					</Sidebar.Menu>
 				</Sidebar.Group>
 			{/each}
+			{#each projects.team as c (c.id)}<TeamComputer computer={c} {settingsOpen} onshow={show} onselect={select} onnew={actions.newTerminal} />{/each}
 		</Sidebar.Content>
 		<p class="sr-only" aria-live="polite">{announcement}</p>
 		<Sidebar.Footer>

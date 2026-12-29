@@ -1,6 +1,6 @@
 # Remote access
 
-Use the terminals of one of your computers from another one. In this guide, the **host** is the computer that runs the terminals, and the **client** is the one you sit at. Both need FoxTerm.
+Use the terminals of one of your computers from another one. To let other people watch a project or your screen, see [Share projects with your organization](organizations.md), which is not ready yet. In this guide, the **host** is the computer that runs the terminals, and the **client** is the one you sit at. Both need FoxTerm.
 
 The two apps connect over HTTP/3, without ssh. While remote access is on, the host listens on one port, for UDP and TCP, and only answers computers in your local network or VPN. The client opens no port to the network, only [ports on its own `localhost` that you turn on](#open-a-port-of-the-host). The terminals keep running on the host when the client disconnects.
 
@@ -327,6 +327,8 @@ While a device watches, the host does not lock itself because nobody uses it.
 ## Over the internet
 
 Use a VPN, and connect to the address that the host has in the VPN. FoxTerm refuses every other address: it only accepts connections from local networks and VPNs, which means `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`. There is no setting to change that.
+
+If both computers are signed in to a server of an organization that has a relay, they can [connect through that](organizations.md#your-own-computers) instead. This is not ready yet.
 
 Do not work around this. A port that your router forwards, or a public tunnel, puts FoxTerm on your computer on the internet. FoxTerm cannot notice all of these, because the connection can then seem to come from your own network.
 

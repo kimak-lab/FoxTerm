@@ -35,16 +35,18 @@ func apiPerson(p session.Person) api.Person {
 }
 
 // Controls returns who has control, as the app window of this computer is told.
-func (s *Server) Controls() []api.Control { return s.controlsFor(api.HostWindow, session.Person{}) }
+func (s *Server) Controls() []api.Control {
+	return s.controlsFor(everyProject, session.Person{})
+}
 
 // controlsFor returns what a device, or the app window here, is told about control: the terminals that
 // another person has control of, and the ones of its own person that someone asks for. So the owner
 // alone on several computers is told nothing.
-func (s *Server) controlsFor(receiver string, me session.Person) []api.Control {
+func (s *Server) controlsFor(sees func(project string) bool, me session.Person) []api.Control {
 	out := []api.Control{}
 	for _, c := range s.cfg.Manager.Controls() {
 		yours := c.Holder.Person.ID == me.ID
-		if yours && c.Request == "" || !s.sees(receiver, c.ProjectID) {
+		if yours && c.Request == "" || !sees(c.ProjectID) {
 			continue
 		}
 		one := api.Control{Terminal: c.Terminal, Holder: apiPerson(c.Holder.Person), Yours: yours, MayTake: !yours && me.Owner()}
@@ -67,6 +69,9 @@ func (s *Server) Controlled(e session.ControlEvent) {
 	s.mu.Lock()
 	for _, c := range s.conns {
 		wake(c.controls)
+	}
+	for _, g := range s.guests {
+		wake(g.controls)
 	}
 	s.mu.Unlock()
 	s.cfg.OnControl()
@@ -94,18 +99,33 @@ func (s *Server) logControl(e session.ControlEvent) {
 			out.Address = c.address
 		}
 	}
+	guests := slices.Clone(s.guests)
 	s.mu.Unlock()
+	// The log of the organization has who can type now, or wants to: who was given control, not who gave it.
+	about := e.By
+	if e.Kind == session.ControlGive && e.Other != nil {
+		about = *e.Other
+	}
+	for _, g := range guests {
+		who := g.event("", "")
+		if g.link == about.Connection {
+			out.Guest, out.GuestDevice = who.Guest, who.GuestDevice
+		}
+		if g.link == e.By.Connection {
+			out.Address, out.Person, out.DeviceID = g.address, who.Person, who.DeviceID
+		}
+	}
 	if e.Other != nil {
 		out.Other = name(*e.Other)
 	}
 	for _, p := range s.cfg.Manager.Projects() {
 		for _, t := range p.Terminals {
 			if t.ID == e.Terminal {
-				out.Project, out.Terminal = p.Name, t.Name
+				out.Project, out.ProjectID, out.Terminal = p.Name, p.ID, t.Name
 			}
 		}
 	}
-	s.cfg.Access.Log.Add(out)
+	s.log(out)
 }
 
 // sendNews tells the person that an event is about, on every device of theirs. That is never the owner in
@@ -130,6 +150,11 @@ func (s *Server) sendNews(e session.ControlEvent) {
 		return
 	}
 	news.Terminal = e.Terminal
+	for _, g := range s.allGuests() {
+		if !g.screenOnly && g.person().ID == to.Person.ID && g.may("input")(e.ProjectID) {
+			g.tellNews(news)
+		}
+	}
 	message := api.Message{Event: api.ControlNews, Data: marshal(news)}
 	s.mu.Lock()
 	conns := slices.Clone(s.conns)
@@ -171,7 +196,7 @@ func (c *conn) writeControls(w *wire.Writer) error {
 	if c.server.cfg.Access.Can(c.device, "projects") != nil {
 		return nil
 	}
-	list := c.server.controlsFor(c.device, c.server.identify(c.device))
+	list := c.server.controlsFor(c.maySee, c.server.identify(c.device))
 	data := marshal(api.Controls{Terminals: list})
 	// Nothing is sent to who has never been told anything.
 	if c.sentControls == nil && len(list) == 0 || bytes.Equal(data, c.sentControls) || len(data) > wire.MaxToClient/2 {

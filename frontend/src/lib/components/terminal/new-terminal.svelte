@@ -22,10 +22,14 @@
 	// The dialog is only open for one project, so later changes to it are ignored.
 	// svelte-ignore state_referenced_locally
 	const computer = projects.computerOf(project.id);
+	/** The settings of another member are theirs. A terminal there starts with the defaults of its CLI. */
+	// svelte-ignore state_referenced_locally
+	const theirs = !!projects.teamOf(project.id);
 
+	const PLAIN = { model: '', permissionMode: 'default' };
 	type Presets = Pick<typeof settings.current, 'kind' | 'claude' | 'codex'>;
 	/** What the settings of the computer say a new terminal starts with. Unknown at first for another one. */
-	let presets = $state.raw<Presets | undefined>(computer ? undefined : settings.current);
+	let presets = $state.raw<Presets | undefined>(computer ? (theirs ? { kind: Kind.Claude, claude: PLAIN, codex: PLAIN } : undefined) : settings.current);
 	const defaults = (kind: string) => (kind === Kind.Codex ? presets?.codex : presets?.claude) ?? { model: '', permissionMode: 'default' };
 
 	const first = settings.current.kind;
@@ -33,8 +37,8 @@
 	let name = $state('');
 	let model = $state(defaults(first).model);
 	let permissionMode = $state(defaults(first).permissionMode);
-	const models = modelsOn(computer?.id);
-	const modes = $derived(permissionModes[kind]);
+	const models = modelsOn(theirs ? undefined : computer?.id);
+	const modes = $derived(theirs ? undefined : permissionModes[kind]);
 	let error = $state('');
 	let busy = $state(false);
 
@@ -63,7 +67,7 @@
 		({ model, permissionMode } = defaults(v));
 	}
 
-	if (computer) {
+	if (computer && !theirs) {
 		void RemoteComputersService.Defaults(computer.id).then(
 			(found) => {
 				presets = found;

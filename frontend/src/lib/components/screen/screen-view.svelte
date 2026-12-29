@@ -173,7 +173,7 @@
 					? screen.controlling
 						? `Every key goes to ${name} while the screen has the keyboard. ${LEAVE_KEYS} brings it back here.`
 						: `Use the mouse and keyboard of ${name}`
-					: `${name} does not take input. Set up the screen there again, and allow remote interaction in the dialog.`}
+					: `You can only watch this screen. If it is your computer, set up the screen there again, and allow remote interaction in the dialog.`}
 				onclick={() => take(!screen.controlling)}
 			>
 				<PointerIcon />

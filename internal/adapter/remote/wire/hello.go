@@ -20,6 +20,8 @@ type Hello struct {
 	App      string   `json:"app"`
 	OS       string   `json:"os"`
 	Features []string `json:"features"`
+	// Name is what a guest calls their computer. Nothing confirms it, so it is only to show.
+	Name string `json:"name,omitempty"`
 }
 
 // VersionError means that the apps have no version of the protocol in common.

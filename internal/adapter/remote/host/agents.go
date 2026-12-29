@@ -220,7 +220,7 @@ func (c *conn) agentSubmit(a api.AgentArgs) (any, error) {
 	}
 	var i session.Info
 	asked, result := true, "ok"
-	if c.server.cfg.Access.SkipsConfirm(c.device) {
+	if c.server.cfg.Access.SkipsConfirm(c.device) && !c.server.cfg.Manager.MustConfirm(d.Info().ProjectID) {
 		i, asked, err = d.Send()
 	} else {
 		i, err = d.Ask()

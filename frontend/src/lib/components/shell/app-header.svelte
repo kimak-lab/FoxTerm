@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ProjectRole } from '#lib/domain/sharing.ts';
 	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
 	import CableIcon from '@lucide/svelte/icons/cable';
 	import EyeIcon from '@lucide/svelte/icons/eye';
@@ -27,6 +28,8 @@
 	const project = $derived(projects.project);
 	const computer = $derived(projects.computer);
 	const saved = $derived(savedTerminals(project));
+	const owner = $derived(projects.owner);
+	const youCan: Record<ProjectRole, string> = { viewer: 'You can only watch.', proposer: 'You can watch, and propose in shared drafts.', full: 'You have full access to its terminals.' };
 	const files = $derived(shell.files);
 	const followers = $derived(presence.followers());
 </script>
@@ -64,6 +67,10 @@
 		<Button variant="ghost" size="icon-sm" aria-label="Close settings" title="Close settings" onclick={() => (shell.settingsOpen = false)}><XIcon /></Button>
 	{:else if project}
 		<h2 class="truncate text-sm font-medium">{project.name}{#if computer}<span class="text-muted-foreground font-normal">{projects.on(project.id)}</span>{/if}</h2>
+		{#if owner}
+			<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs">Shared by {owner.person || 'a member'} in {owner.organization}. {youCan[projects.roleOf(project.id) ?? 'viewer']}</span>
+			<People computer={owner.id} bind:ref={shell.peopleButton} />
+		{:else}
 		<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path}</span>
 		{@render followedBy()}
 		<People computer={computer?.id} bind:ref={shell.peopleButton} />
@@ -112,5 +119,6 @@
 		<Button variant="ghost" size="icon-sm" aria-label="Remove project {project.name}" title="Remove project" onclick={() => shell.askRemove(project)}>
 			<TrashIcon />
 		</Button>
+		{/if}
 	{/if}
 </header>

@@ -78,7 +78,7 @@ func (a *App) openWindow() {
 			return
 		}
 		// The app quits with its last window.
-		a.screens.keep(nil)
+		a.screens.closeAll()
 	})
 }
 

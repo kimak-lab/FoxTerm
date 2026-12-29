@@ -3,6 +3,7 @@
 	import { RemoteAccessService, Extension, ScreenKind as Kind } from '#lib/infra/backend.ts';
 	import type { ScreenStatus as Status } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import ScreenMembers from '#lib/components/organization/screen-members.svelte';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
@@ -142,6 +143,7 @@
 					{asking === Kind.Monitor ? 'Waiting for the dialog…' : 'Share a screen…'}
 				</Button>
 			</div>
+			<ScreenMembers setUp={status.setUp} />
 			{#if sharing.now}
 				<div class="flex flex-wrap items-center gap-3 rounded-lg border border-blue-500/50 bg-blue-500/10 px-3 py-2 text-sm" role="status">
 					<p class="min-w-0 flex-1 basis-48 wrap-anywhere">{sharing.text}</p>

@@ -25,6 +25,8 @@
 	const uid = $props.id();
 	const id = $derived(t.id);
 	const computer = $derived(projects.computerOf(id));
+	/** Whoever may only propose has no Send. */
+	const maySend = $derived(projects.mayType(id));
 	let draft = $state.raw<Draft>();
 	let problem = $state('');
 	let question = $state.raw<Question>();
@@ -219,7 +221,9 @@
 		>
 			Ask to send
 		</Button>
-		<Button size="xs" aria-label="Send the shared draft of {t.name}" disabled={!status?.synced || status.empty || busy} onclick={send}>Send</Button>
+		{#if maySend}
+			<Button size="xs" aria-label="Send the shared draft of {t.name}" disabled={!status?.synced || status.empty || busy} onclick={send}>Send</Button>
+		{/if}
 	</div>
 </section>
 

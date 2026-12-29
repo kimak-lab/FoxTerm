@@ -32,6 +32,9 @@ func TestOnlyTheOwnerCanRead(t *testing.T) {
 	if _, err := Vault(folder).DeviceKey(); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := Vault(folder).NewAccountKey("a"); err != nil {
+		t.Fatal(err)
+	}
 	s.Log.Add(access.Event{Event: "x"})
 	log := s.Log.(*Log)
 	if err := log.pruneLocked(log.pruned.Add(maxLogAge * 2)); err != nil {
@@ -53,7 +56,7 @@ func TestOnlyTheOwnerCanRead(t *testing.T) {
 		}
 		return err
 	})
-	if err != nil || n != 5 {
+	if err != nil || n != 6 {
 		t.Error(n, err)
 	}
 }

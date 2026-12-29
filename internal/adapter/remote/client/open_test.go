@@ -75,17 +75,17 @@ func TestDialAny(t *testing.T) {
 	port := l.Addr().(*net.UDPAddr).Port
 	// Nothing listens on the first one.
 	to := []netip.Addr{netip.MustParseAddr("127.0.0.2"), netip.MustParseAddr("127.0.0.1")}
-	c, err := dialAny(t.Context(), to, port)
+	c, err := dialAny(t.Context(), to, port, h3.Dial)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Close()
 	refuse.Store(true)
 	var e *Error
-	if _, err := dialAny(t.Context(), to[1:], port); !errors.As(err, &e) || !e.Permanent {
+	if _, err := dialAny(t.Context(), to[1:], port, h3.Dial); !errors.As(err, &e) || !e.Permanent {
 		t.Error(err)
 	}
-	if _, err := dialAny(t.Context(), to[:1], port); !errors.Is(err, ErrNoAnswer) {
+	if _, err := dialAny(t.Context(), to[:1], port, h3.Dial); !errors.Is(err, ErrNoAnswer) {
 		t.Error(err)
 	}
 }

@@ -1,9 +1,7 @@
 package host
 
 import (
-	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"io"
 	"log"
@@ -16,6 +14,7 @@ import (
 	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/session"
+	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/sessions"
 )
 
@@ -39,11 +38,12 @@ const (
 	projectsEvery = 50 * time.Millisecond
 )
 
+var errStale = &api.Error{Code: api.Stale, Message: "This arrived too late on the other computer, so it was not done."}
+
 // conn is a connection with one device, approved or not.
 type conn struct {
+	pipe
 	server  *Server
-	raw     net.Conn
-	tls     *wire.Conn
 	device  string // see access.DeviceID
 	address string
 	since   time.Time
@@ -51,6 +51,10 @@ type conn struct {
 	portsOnly bool
 	// screenOnly is the same for api.FeatureScreenOnly.
 	screenOnly bool
+	// relay is the organization through whose relay the device has come, or nil. Then dug means that this connection does not
+	// go through it anymore, see owndirect.go.
+	relay *guests.Place
+	dug   bool
 	// editorOnly is the same for api.FeatureEditorOnly, and editor is the one that uses it, under mu.
 	editorOnly bool
 	editor     editor.ID
@@ -73,15 +77,9 @@ type conn struct {
 	drafts       *draftReader  // the shared drafts that the device has open, see shared.go
 	comments     commentsFeed  // see comments.go
 
-	ctx     context.Context // ends with the connection
-	cancel  context.CancelFunc
-	done    <-chan struct{}
 	running chan struct{}
 	agents  chan struct{} // like running, for agents
 	changed chan struct{}
-	// Answers and events are sent before output.
-	first chan func(*wire.Writer) error
-	later chan func(*wire.Writer) error
 
 	mu           sync.Mutex
 	watches      map[uint32]*watch
@@ -94,8 +92,6 @@ type conn struct {
 	refused      map[api.Code]bool // what is in the log already
 	read         map[string]bool   // sessions whose reading by an agent is in the log already
 	browsed      map[string]bool   // projects whose files the log says were looked at, see files.go
-	unread       int               // bytes of output without an ack
-	acked        *sync.Cond
 
 	// The ports that are on for this connection, and their streams, see ports.go. Only the goroutine
 	// that reads sets mux, which is nil until the first port is turned on. On a connection for the screen,
@@ -120,31 +116,26 @@ type watch struct {
 
 func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
 	c := &conn{
-		server: s, raw: raw, tls: tls, device: access.DeviceID(tls.Peer), address: address, since: time.Now(),
+		server: s, device: access.DeviceID(tls.Peer), address: address, since: time.Now(),
 		running: make(chan struct{}, maxRunning), agents: make(chan struct{}, maxAgentRunning), changed: make(chan struct{}, 1),
-		first: make(chan func(*wire.Writer) error, maxRunning), later: make(chan func(*wire.Writer) error),
 		watches: map[uint32]*watch{}, refused: map[api.Code]bool{}, read: map[string]bool{}, browsed: map[string]bool{},
 		ports: map[api.PortArgs]onPort{}, streams: map[uint32]portStream{}, dialing: make(chan struct{}, maxDialing), portsChanged: make(chan struct{}, 1),
 		people: make(chan struct{}, 1), controls: make(chan struct{}, 1), link: rand.Text(), screenWindow: wire.NewWindow(),
 	}
+	c.open(raw, tls)
 	c.drafts = newDraftReader(c.device)
 	c.comments.wake = make(chan struct{}, 1)
 	c.quiet = quiet{r: tls, changed: func() {
 		s.presenceChanged()
-		s.screens.silent(c)
+		s.screens.silent(ownScreen{c})
 	}}
-	c.ctx, c.cancel = context.WithCancel(context.Background())
-	c.done = c.ctx.Done()
-	c.acked = sync.NewCond(&c.mu)
 	return c
 }
 
-// close ends the connection at once. Closing tls instead could wait for the other side.
+// close ends the connection at once.
 func (c *conn) close() {
-	c.cancel()
-	c.raw.Close()
+	c.end()
 	c.mu.Lock()
-	c.acked.Broadcast()
 	mux := c.mux
 	c.mu.Unlock()
 	if mux != nil {
@@ -200,7 +191,7 @@ func (c *conn) run() {
 	defer func() {
 		c.close()
 		c.endPorts()
-		c.server.screens.leave(c)
+		c.server.screens.leave(ownScreen{c})
 	}()
 	go c.write()
 	go c.sendProjects()
@@ -239,61 +230,15 @@ func (c *conn) run() {
 
 func (c *conn) write() {
 	defer c.close()
-	w := wire.NewWriter(c.tls, wire.MaxToClient)
-	for {
-		var send func(*wire.Writer) error
-		select {
-		case send = <-c.first:
-		default:
-			select {
-			case send = <-c.first:
-			case send = <-c.later:
-			case <-c.done:
-				return
-			}
-		}
-		_ = c.raw.SetWriteDeadline(time.Now().Add(idleTimeout))
-		if send(w) != nil {
-			return
-		}
-	}
-}
-
-// send queues a message. It returns false if the connection has ended.
-func (c *conn) send(queue chan func(*wire.Writer) error, fn func(*wire.Writer) error) bool {
-	select {
-	case queue <- fn:
-		return true
-	case <-c.done:
-		return false
-	}
-}
-
-func (c *conn) answer(id uint64, result any, err error) { c.answerIn(c.first, id, result, err) }
-
-// answerIn is answer with a choice of the queue: in c.later, an answer takes turns with the output.
-func (c *conn) answerIn(queue chan func(*wire.Writer) error, id uint64, result any, err error) {
-	if id == 0 {
-		return
-	}
-	m := api.Message{ID: id}
-	if err == nil {
-		m.Result, err = json.Marshal(result)
-	}
-	if err == nil && len(m.Result) > wire.MaxToClient/2 {
-		err = errors.New("The answer is too large.")
-	}
-	if err != nil {
-		m.Result = nil
-		if !errors.As(err, &m.Error) {
-			m.Error = &api.Error{Code: api.Failed, Message: err.Error()}
-		}
-	}
-	c.send(queue, func(w *wire.Writer) error { return w.JSON(m) })
+	c.writeAll()
 }
 
 // handle runs a request. Requests that depend on the order run right away, and the others side by side.
 func (c *conn) handle(req api.Request) {
+	if req.Op == api.Direct { // about the connection itself, whatever it is for
+		c.start(func() { c.direct(req) })
+		return
+	}
 	// So that the log does not have "for ports" for a connection that does something else.
 	if c.portsOnly && !forPortsToo(req.Op) || c.screenOnly && req.Op != api.Ping && !forScreen(req.Op) ||
 		c.editorOnly && req.Op != api.Ping && !forEditor(req.Op) {
@@ -338,9 +283,9 @@ func (c *conn) handle(req api.Request) {
 	}
 	if age := time.Since(time.UnixMilli(req.At)); !o.late && (age > staleAfter || age < -staleAfter) {
 		if req.Op == api.ScreenInput || req.Op == api.ScreenControl {
-			c.server.screens.tooLate(c)
+			c.server.screens.tooLate(ownScreen{c})
 		}
-		c.answer(req.ID, nil, &api.Error{Code: api.Stale, Message: "This arrived too late on the other computer, so it was not done."})
+		c.answer(req.ID, nil, errStale)
 		return
 	}
 	run := func() {
@@ -478,57 +423,9 @@ func (c *conn) projects() []session.Project {
 	return list
 }
 
-func (c *conn) ack(n int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.unread = max(0, c.unread-max(0, n))
-	c.acked.Broadcast()
-}
-
 // follow sends what a terminal shows until the watch ends.
 func (c *conn) follow(number uint32, w *watch) {
-	event := func(name string, data any) bool {
-		m := api.Message{Event: name, Data: marshal(data)}
-		return c.send(c.later, func(w *wire.Writer) error { return w.JSON(m) })
-	}
-	defer event(api.End, api.OfWatch{Watch: number})
+	defer c.watchEvent(api.End, api.OfWatch{Watch: number})
 	defer c.unwatch(number, w)
-	for {
-		u, err := w.viewer.Next(c.ctx)
-		if err != nil {
-			return
-		}
-		ok := true
-		switch {
-		case u.Screen != nil:
-			ok = event(api.Screen, api.SizeArgs{Watch: number, Cols: u.Screen.Cols, Rows: u.Screen.Rows}) &&
-				c.output(number, []byte(u.Screen.Data))
-		case u.Size != nil:
-			ok = event(api.Size, api.SizeArgs{Watch: number, Cols: u.Size.Cols, Rows: u.Size.Rows, By: u.Size.By})
-		default:
-			ok = c.output(number, u.Output)
-		}
-		if !ok {
-			return
-		}
-	}
-}
-
-// output sends output, and waits while the client is behind. If that takes long, the viewer drops
-// output and goes on with the screen, so the program never waits.
-func (c *conn) output(number uint32, data []byte) bool {
-	for len(data) > 0 {
-		part := data[:min(len(data), maxOutput)]
-		data = data[len(part):]
-		c.mu.Lock()
-		for c.unread >= window && c.ctx.Err() == nil {
-			c.acked.Wait()
-		}
-		c.unread += len(part)
-		c.mu.Unlock()
-		if !c.send(c.later, func(w *wire.Writer) error { return w.Output(number, part) }) {
-			return false
-		}
-	}
-	return true
+	c.show(number, w.viewer, nil)
 }

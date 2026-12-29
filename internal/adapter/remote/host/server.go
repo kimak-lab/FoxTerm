@@ -24,6 +24,7 @@ import (
 	"foxterm/internal/domain/session"
 	"foxterm/internal/usecase/comments"
 	"foxterm/internal/usecase/devices"
+	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/sessions"
 )
 
@@ -77,6 +78,8 @@ type Config struct {
 	// Addrs returns the addresses of this computer. A connection from one of them is refused, and without
 	// this, all are.
 	Addrs func() ([]netip.Addr, error)
+	// Sharing lets in members of organizations. It can be nil.
+	Sharing *Sharing
 }
 
 type Server struct {
@@ -84,12 +87,21 @@ type Server struct {
 	drafts   *drafts
 	comments *commentKeeper
 	screens  *screens // nil if there is no Config.Screen
+	digs     []dig    // see mayDig
 
-	mu        sync.Mutex
-	conns     []*conn
-	waiting   []net.Conn // see wait
-	enrolment *enrolment
-	closed    bool
+	mu      sync.Mutex
+	conns   []*conn
+	waiting []net.Conn // see wait
+	guests  []*guestConn
+	// guestsWaiting is apart, so that guests cannot push out a computer of the owner.
+	guestsWaiting []net.Conn
+	// relayWaiting is for what comes through a relay. A computer of the owner can be among them.
+	relayWaiting []net.Conn
+	// asking are the devices that wait for the owner, and the others are when a member has asked or was refused, see approve.go.
+	asking                     []*asking
+	guestsAsked, guestsRefused map[access.Guest]time.Time
+	enrolment                  *enrolment
+	closed                     bool
 	// ports has the connection for ports of each device, and budgets how often it may do what is logged.
 	ports   map[string]*conn
 	budgets map[string]budget
@@ -129,8 +141,9 @@ func New(cfg Config) *Server {
 	if cfg.OnControl == nil {
 		cfg.OnControl = func() {}
 	}
+	var s *Server
 	if cfg.drafts == nil {
-		cfg.drafts = newDrafts(cfg.Manager, func(e access.Event) { cfg.Access.Log.Add(e) }, nil)
+		cfg.drafts = newDrafts(cfg.Manager, func(e access.Event) { s.log(e) }, nil)
 	}
 	if cfg.OnComments == nil {
 		cfg.OnComments = func() {}
@@ -138,7 +151,7 @@ func New(cfg Config) *Server {
 	if cfg.comments == nil {
 		cfg.comments = newComments(cfg.Manager, comments.Open(nil), func(e access.Event) { cfg.Access.Log.Add(e) })
 	}
-	s := &Server{cfg: cfg, drafts: cfg.drafts, comments: cfg.comments, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]budget{}, turnedOff: map[turnedOff]bool{}, editorsStopped: map[string]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}}
+	s = &Server{cfg: cfg, drafts: cfg.drafts, comments: cfg.comments, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]budget{}, turnedOff: map[turnedOff]bool{}, editorsStopped: map[string]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}, guestsAsked: map[access.Guest]time.Time{}, guestsRefused: map[access.Guest]time.Time{}}
 	s.screens = newScreens(s, cfg.Screen)
 	return s
 }
@@ -157,23 +170,27 @@ func (s *Server) Serve(l net.Listener) error {
 
 // wait counts a connection that has not proven anything yet. Anyone in the network can open many of them, so the
 // oldest one goes when there are too many: a computer that belongs here needs only a moment.
-func (s *Server) wait(raw net.Conn) {
+func (s *Server) wait(raw net.Conn) { s.waitIn(&s.waiting, raw) }
+
+func (s *Server) waitIn(list *[]net.Conn, raw net.Conn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		go raw.Close()
 	}
-	if len(s.waiting) >= maxWaiting {
-		go s.waiting[0].Close()
-		s.waiting = slices.Delete(s.waiting, 0, 1)
+	if len(*list) >= maxWaiting {
+		go (*list)[0].Close()
+		*list = slices.Delete(*list, 0, 1)
 	}
-	s.waiting = append(s.waiting, raw)
+	*list = append(*list, raw)
 }
 
-func (s *Server) waited(raw net.Conn) {
+func (s *Server) waited(raw net.Conn) { s.waitedIn(&s.waiting, raw) }
+
+func (s *Server) waitedIn(list *[]net.Conn, raw net.Conn) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.waiting = slices.DeleteFunc(s.waiting, func(o net.Conn) bool { return o == raw })
+	*list = slices.DeleteFunc(*list, func(o net.Conn) bool { return o == raw })
 }
 
 func (s *Server) handle(raw net.Conn) {
@@ -185,10 +202,17 @@ func (s *Server) handle(raw net.Conn) {
 	// Any device may start a connection, because otherwise it could not ask for approval. Until then
 	// it can do nothing else: every request is checked.
 	tls, err := wire.Server(context.Background(), raw, s.cfg.Access.Key(), func(ed25519.PublicKey) error { return nil })
-	if err != nil {
-		return
+	if err == nil {
+		s.serve(raw, tls, from, nil, false)
 	}
+}
+
+// serve goes on with a connection that has proven a key, until it ends. relay and dug are the ones of conn.
+func (s *Server) serve(raw net.Conn, tls *wire.Conn, from string, relay *guests.Place, dug bool) {
 	hello := api.Hello(s.cfg.App)
+	if relay != nil && !dug && s.ownMayDig(*relay) {
+		hello.Features = append(hello.Features, api.FeatureDirect)
+	}
 	if s.screens != nil {
 		hello.Features = append(hello.Features, api.FeatureScreen, api.FeatureScreenClipboard)
 	}
@@ -208,6 +232,7 @@ func (s *Server) handle(raw net.Conn) {
 	s.waited(raw)
 
 	c := newConn(s, raw, tls, from)
+	c.relay, c.dug = relay, dug
 	c.portsOnly = slices.Contains(client.Features, api.FeaturePortsOnly)
 	c.screenOnly = !c.portsOnly && slices.Contains(client.Features, api.FeatureScreenOnly)
 	c.clipKnown = c.screenOnly && slices.Contains(client.Features, api.FeatureScreenClipboard)
@@ -220,6 +245,9 @@ func (s *Server) handle(raw net.Conn) {
 		return
 	}
 	defer s.remove(c)
+	if relay != nil {
+		s.checkOwn() // it can have been turned off before this one was in the list
+	}
 	c.run()
 }
 
@@ -315,6 +343,9 @@ func (s *Server) Changed() {
 		c.markChanged()
 		wake(c.people) // a project or terminal that someone is at may be gone
 	}
+	for _, g := range s.guests {
+		wake(g.recheck) // not here: the manager waits for this function
+	}
 }
 
 // Remove takes all rights from a device and ends its connections.
@@ -350,13 +381,20 @@ func (s *Server) ReplaceKey() error {
 func (s *Server) Close() {
 	s.mu.Lock()
 	s.closed = true
-	for _, raw := range s.waiting {
+	for _, raw := range slices.Concat(s.waiting, s.guestsWaiting, s.relayWaiting) {
 		go raw.Close()
 	}
+	for _, a := range s.asking {
+		a.answer <- errGuestTime
+	}
+	s.asking = nil
 	s.mu.Unlock()
 	s.CloseEnrolment()
 	s.screens.close()
 	s.drop(func(*conn) bool { return true })
+	for _, g := range s.allGuests() {
+		g.end()
+	}
 	// Nothing can be asked again: the connections have ended, and agentMay checks that with this lock.
 	s.agents.Lock()
 	s.cfg.Manager.Withdraw(func(session.Info) bool { return true })
@@ -375,6 +413,9 @@ type Connection struct {
 	DeviceID string    `json:"deviceId"`
 	Address  string    `json:"address"`
 	Since    time.Time `json:"since"`
+	// Relayed means that it came over the internet, and Direct that the relay does not carry it anymore.
+	Relayed bool `json:"relayed"`
+	Direct  bool `json:"direct"`
 }
 
 // State is what the app window shows.
@@ -382,6 +423,10 @@ type State struct {
 	// Connections does not have the connections for ports or the screen of a device that is connected
 	// already.
 	Connections []Connection `json:"connections"`
+	// Guests are members of organizations.
+	Guests []GuestConnection `json:"guests"`
+	// Requests are members who wait until the owner lets them in.
+	Requests []GuestRequest `json:"requests"`
 	// Ports are the ports of this computer that are on, see TurnOffPort.
 	Ports []ActivePort `json:"ports"`
 	// Editors are the ones on devices that have a project of this computer open, see StopEditors.
@@ -394,10 +439,16 @@ type State struct {
 
 func (s *Server) State() State {
 	s.mu.Lock()
-	out := State{Connections: []Connection{}, Ports: []ActivePort{}, Editors: []ActiveEditor{}, Enrolment: s.enrolment.state()}
+	out := State{Connections: []Connection{}, Guests: []GuestConnection{}, Requests: []GuestRequest{}, Ports: []ActivePort{}, Editors: []ActiveEditor{}, Enrolment: s.enrolment.state()}
 	// Not under s.mu, because asking a connection about its ports takes its lock.
 	conns := slices.Clone(s.conns)
 	s.mu.Unlock()
+	for _, g := range s.allGuests() {
+		if !g.isReplaced() && !g.screenOnly {
+			out.Guests = append(out.Guests, g.state())
+		}
+	}
+	out.Requests = s.requests()
 	out.Screen = s.screens.sharing()
 	conns = slices.DeleteFunc(conns, func(c *conn) bool {
 		_, ok := s.cfg.Access.Device(c.device)
@@ -421,7 +472,7 @@ func (s *Server) State() State {
 			}
 			connected[c.device] = true
 		}
-		out.Connections = append(out.Connections, Connection{DeviceID: c.device, Address: c.address, Since: c.since})
+		out.Connections = append(out.Connections, Connection{DeviceID: c.device, Address: c.address, Since: c.since, Relayed: c.relay != nil, Direct: c.dug})
 	}
 	out.Ports = sortPorts(out.Ports)
 	sortEditors(out.Editors)

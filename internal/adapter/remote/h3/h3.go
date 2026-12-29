@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -21,6 +22,8 @@ import (
 
 const (
 	path = "/v1/connect"
+	// guestPath is the same for members of organizations.
+	guestPath = "/v1/guest"
 	// upgrade is the protocol that HTTP/1.1 changes to.
 	upgrade = "foxterm"
 	// reason is the header that says why a connection was refused.
@@ -76,7 +79,8 @@ type conn struct {
 	writing sync.Mutex
 	once    sync.Once
 	closed  chan struct{}
-	after   func() // runs once it is closed, or nil
+	timing  sync.Mutex // for the deadline of writes, which stays once it is closed
+	after   func()     // runs once it is closed, or nil
 }
 
 func newConn(s stream, local, remote net.Addr, after func()) *conn {
@@ -98,11 +102,28 @@ func (c *conn) Write(b []byte) (int, error) {
 	return c.stream.Write(b)
 }
 
+func (c *conn) SetWriteDeadline(t time.Time) error {
+	c.timing.Lock()
+	defer c.timing.Unlock()
+	select {
+	case <-c.closed:
+		return net.ErrClosed
+	default:
+		return c.stream.SetWriteDeadline(t)
+	}
+}
+
+func (c *conn) SetDeadline(t time.Time) error {
+	return errors.Join(c.SetReadDeadline(t), c.SetWriteDeadline(t))
+}
+
 // Close ends both directions. What was written before still arrives.
 func (c *conn) Close() error {
 	c.once.Do(func() {
+		c.timing.Lock()
 		close(c.closed)
 		_ = c.stream.SetWriteDeadline(time.Now()) // a blocked write returns, as with a socket
+		c.timing.Unlock()
 		c.stream.CancelRead(quic.StreamErrorCode(0x100))
 		c.writing.Lock()
 		_ = c.stream.Close()

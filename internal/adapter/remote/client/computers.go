@@ -71,6 +71,8 @@ type ComputersConfig struct {
 	// shows. Without it, or without ClipFiles for files, that does not work.
 	Clipboard LocalClipboard
 	ClipFiles shared.ClipFileSystem
+	// Internet reaches computers over the internet too. It can be nil.
+	Internet *Internet
 }
 
 func NewComputers(cfg ComputersConfig) *Computers {
@@ -255,7 +257,7 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 		return err
 	}
 	one := Start(Config{
-		Host: h, Key: key, desk: c.desk, App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
+		Host: h, Key: key, desk: c.desk, own: c.way(), App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
 		OnPresence: c.cfg.OnPresence, OnControl: c.cfg.OnControl, OnControlNews: c.cfg.OnControlNews,
 		OnDraft:    c.cfg.OnDraft,
 		OnComments: c.cfg.OnComments,
@@ -269,6 +271,13 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 	one.SetPresence(c.place.on(h.ID))
 	c.mu.Unlock()
 	return nil
+}
+
+func (c *Computers) way() *ownWay {
+	if c.cfg.Internet == nil {
+		return nil
+	}
+	return &ownWay{internet: c.cfg.Internet}
 }
 
 func (c *Computers) onProjects(computer string, projects []session.Project) {

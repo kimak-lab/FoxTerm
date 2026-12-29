@@ -78,6 +78,20 @@ tasks:
       - go vet . ./internal/...
       # Go has no race detector for Windows on ARM.
       - go test {{if ne (printf "%s/%s" OS ARCH) "windows/arm64"}}-race {{end}}./internal/...
+      - task: test:protocol
+
+  test:protocol:
+    dir: protocol
+    cmds:
+      - go vet ./...
+      - go test {{if ne (printf "%s/%s" OS ARCH) "windows/arm64"}}-race {{end}}./...
+
+  test:server:
+    desc: Test the server, which needs Docker or FOXTERM_TEST_DATABASE. It is not a part of test
+    dir: server
+    cmds:
+      - go vet ./...
+      - go test -race ./...
 
   test:frontend:
     deps: [frontend:deps, bindings]

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"os"
@@ -149,6 +150,8 @@ type device struct {
 	gate sync.Mutex
 	// began is when the device connected, and first when there was text in the output.
 	began, first time.Time
+	// tap gets all that the device receives. It can be nil.
+	tap io.Writer
 }
 
 func (a *app) connect(key ed25519.PrivateKey) *device {
@@ -163,10 +166,15 @@ func (a *app) connectAs(key ed25519.PrivateKey, hello wire.Hello) *device {
 	if err != nil {
 		a.t.Fatal(err)
 	}
+	return a.greet(raw, tls, hello, nil)
+}
+
+func (a *app) greet(raw net.Conn, tls *wire.Conn, hello wire.Hello, tap io.Writer) *device {
+	a.t.Helper()
 	if _, _, err := wire.Greet(tls, hello); err != nil {
 		a.t.Fatal(err)
 	}
-	d := &device{t: a.t, raw: raw, tls: tls, w: wire.NewWriter(tls, wire.MaxToHost), answers: map[uint64]chan api.Message{},
+	d := &device{tap: tap, t: a.t, raw: raw, tls: tls, w: wire.NewWriter(tls, wire.MaxToHost), answers: map[uint64]chan api.Message{},
 		output: map[uint32]string{}, ended: make(chan struct{}), began: time.Now()}
 	if slices.Contains(hello.Features, api.FeatureScreenOnly) {
 		d.screen = &screenDevice{}
@@ -177,7 +185,11 @@ func (a *app) connectAs(key ed25519.PrivateKey, hello wire.Hello) *device {
 
 func (d *device) read() {
 	defer close(d.ended)
-	r := wire.NewReader(d.tls, wire.MaxToClient)
+	var from io.Reader = d.tls
+	if d.tap != nil {
+		from = io.TeeReader(d.tls, d.tap)
+	}
+	r := wire.NewReader(from, wire.MaxToClient)
 	r.AllowStreams() // so that a test fails if a connection without ports gets such a frame
 	if d.screen != nil {
 		r.AllowScreens()

@@ -23,6 +23,8 @@ import (
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
+	"foxterm/internal/usecase/guests"
+	"foxterm/internal/usecase/orgs"
 	"foxterm/internal/usecase/sessions"
 	"foxterm/internal/usecase/worktrees"
 )
@@ -58,6 +60,14 @@ type Parts struct {
 	Languages AppLanguages
 	Editors   Editors
 	Gate      *editorgate.Gate
+	// Organizations is only shown if OrganizationsOn. Guests are who projects are shared with, or nil where that is refused,
+	// and OrgComputers has what others share with the user.
+	Organizations *orgs.Service
+	Guests        *guests.Store
+	// Relays are the ways in over the internet.
+	Relays          *host.Relays
+	OrgComputers    *client.OrgComputers
+	OrganizationsOn bool
 	// FindFiles returns the files of a folder, and Watcher watches the ones that the user sees.
 	FindFiles func(ctx context.Context, dir string) (files.Found, error)
 	Watcher   files.Watcher
@@ -104,6 +114,8 @@ type App struct {
 	controlChanged                           chan struct{} // who has control of a terminal
 	commentsChanged                          chan struct{}
 	editorsChanged                           chan struct{} // the ones at the gate
+	organizationsChanged                     chan struct{} // the servers that the user is signed in to
+	orgComputersChanged                      chan struct{} // the ones of other members
 	chosen                                   chan struct{} // what the user wants to be told about may have changed
 
 	// These are there once Open was called.
@@ -121,7 +133,7 @@ func New(cfg Config) *App {
 	return &App{
 		cfg: cfg, prefs: loadSettings(cfg.Settings), visible: &notify.Visible{},
 		changed: soon(), remoteChanged: soon(), computersChanged: soon(), looked: soon(), peopleChanged: soon(),
-		controlChanged: soon(), commentsChanged: soon(), editorsChanged: soon(), chosen: soon(),
+		controlChanged: soon(), commentsChanged: soon(), editorsChanged: soon(), organizationsChanged: soon(), orgComputersChanged: soon(), chosen: soon(),
 	}
 }
 
@@ -182,9 +194,9 @@ func (a *App) LanguageChanged(projectID string, diagnostics bool) {
 // Open makes the app and its window, which show nothing before Run.
 func (a *App) Open(parts Parts) error {
 	a.parts = parts
-	a.people = &presence{host: parts.Host, computers: parts.Computers}
+	a.people = &presence{host: parts.Host, computers: parts.Computers, others: parts.OrgComputers}
 	a.notices = newNotifier(wailsDesktop{notifications.New()}, func() settings.Notifications { return a.prefs.get().Notifications })
-	a.screens = &screenWindows{computers: parts.Computers, dark: func() bool { return a.prefs.Get().Dark }}
+	a.screens = &screenWindows{computers: parts.Computers, others: parts.OrgComputers, dark: func() bool { return a.prefs.Get().Dark }}
 	updates := &UpdateService{version: a.cfg.Version, updatable: a.cfg.Updatable, enabled: func() bool { return a.prefs.get().CheckUpdates }}
 	a.app = application.New(application.Options{
 		Name:        title,
@@ -200,6 +212,9 @@ func (a *App) Open(parts Parts) error {
 			application.NewService(updates),
 			application.NewService(&RemoteAccessService{host: parts.Host}),
 			application.NewService(&RemoteComputersService{computers: parts.Computers, screens: a.screens, gate: parts.Gate}),
+			application.NewService(&OrganizationsService{
+				orgs: parts.Organizations, enabled: parts.OrganizationsOn, guests: parts.Guests, computers: parts.OrgComputers, host: parts.Host, relays: parts.Relays, screens: a.screens, projects: parts.Manager.Projects, modes: parts.Manager.Modes,
+			}),
 			application.NewService(&NotificationService{notifier: a.notices}),
 			application.NewService(&BrowserService{
 				browsers:    parts.Browsers,

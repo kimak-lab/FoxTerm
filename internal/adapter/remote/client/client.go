@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -64,6 +65,10 @@ type Config struct {
 
 	// desk is the clipboard of this computer, or nil if FoxTerm cannot use it.
 	desk *clipDesk
+	// guest is set for a computer of somebody else, see orgcomputers.go.
+	guest *asGuest
+	// own is how a computer of the user is reached over the internet, or nil, see ownrelay.go.
+	own *ownWay
 }
 
 // Status is the state of the connection.
@@ -94,6 +99,9 @@ type State struct {
 	// Fresh means that the host has sent Projects over the current connection. Otherwise they are from an
 	// earlier one, also for a moment while Status is Online.
 	Fresh bool `json:"-"`
+	// Relayed means that the connection goes over the internet, and Direct that the relay does not carry it anymore.
+	Relayed bool `json:"relayed"`
+	Direct  bool `json:"direct"`
 	// Ports are the ports that are on, and those that were turned off for a reason, see Forward.
 	Ports []Forward `json:"ports"`
 }
@@ -136,6 +144,19 @@ type Client struct {
 	comments []api.CommentCount
 	// screen is the window that shows the screen of the host, or nil, see screen.go.
 	screen *screenViewer
+	// relayed and direct say how the connection goes, see State.
+	relayed, direct bool
+	// The rest is only for a computer of somebody else, see orgrelay.go. confirm is the code that the user has confirmed, and
+	// said is closed, and replaced, when they do.
+	noDirect time.Time              // until then, it is not tried again
+	roles    map[string]access.Role // of this user in the projects of somebody else
+	checking *Checking
+	confirm  string
+	said     chan struct{}
+	// screenOffer is what the user may do with the screen there, and offerHeard means that the host has said so on this
+	// connection.
+	screenOffer api.ScreenOffer
+	offerHeard  bool
 }
 
 // watch is a terminal that the app window shows. It stays the same when the connection is made again.
@@ -154,7 +175,7 @@ func Start(cfg Config) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
 		cfg: cfg, prefix: cfg.Host.ID + ":", ctx: ctx, cancel: cancel, ended: make(chan struct{}), retry: make(chan struct{}, 1),
-		host: cfg.Host, status: Connecting, started: map[string]bool{},
+		host: cfg.Host, status: Connecting, started: map[string]bool{}, said: make(chan struct{}),
 	}
 	c.forward = newForwarder(c)
 	go c.run(ctx)
@@ -198,6 +219,9 @@ func (c *Client) run(ctx context.Context) {
 		}
 		c.set(func() {
 			c.status, c.message = Waiting, err.Error()
+			if e != nil && e.over {
+				c.screenOffer = api.ScreenOffer{}
+			}
 			if permanent {
 				c.status = Stopped
 			}
@@ -229,6 +253,10 @@ func (c *Client) set(fn func()) {
 
 // dial connects, and proves both computers to each other.
 func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn, hello wire.Hello, err error) {
+	if cfg.own != nil {
+		conn, hello, _, err = dialOwn(ctx, cfg, accept)
+		return conn, hello, err
+	}
 	raw, err := cfg.Open(ctx, cfg.Host.Address)
 	if err != nil {
 		return nil, hello, err
@@ -238,22 +266,28 @@ func dial(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn,
 		raw.Close()
 		return nil, hello, err
 	}
+	hello, err = greet(ctx, conn, cfg.App)
+	return conn, hello, err
+}
+
+// greet closes the connection if the two apps cannot talk.
+func greet(ctx context.Context, conn *wire.Conn, app string) (hello wire.Hello, err error) {
 	_ = conn.SetDeadline(time.Now().Add(OpenTimeout))
-	mine := api.Hello(cfg.App)
+	mine := api.Hello(app)
 	if own, ok := ctx.Value(purpose{}).(wire.Hello); ok {
 		mine = own
 	}
 	_, hello, err = wire.Greet(conn, mine)
 	if err != nil {
-		raw.Close()
+		conn.NetConn().Close()
 		var version *wire.VersionError
 		if errors.As(err, &version) {
 			err = &Error{Permanent: true, Message: err.Error()}
 		}
-		return nil, hello, err
+		return hello, err
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return conn, hello, nil
+	return hello, nil
 }
 
 // session connects once, and returns when the connection has ended. online tells whether it was made.
@@ -262,41 +296,136 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	c.mu.Lock()
 	cfg.Host = c.host
 	c.mu.Unlock()
-	otherKey := false
-	conn, hello, err := dial(ctx, cfg, func(key ed25519.PublicKey) error {
-		err := wire.Pin(cfg.Host.Key)(key)
-		otherKey = err != nil
-		return err
-	})
-	if otherKey {
+	var otherKey atomic.Bool
+	var how way // for a computer of the user
+	var conn *wire.Conn
+	var hello wire.Hello
+	var other opened // if it is one of somebody else
+	compared, compares := true, false
+	started := time.Now()
+	if cfg.guest != nil {
+		if other, err = cfg.guest.connect(ctx); err == nil {
+			conn = other.conn
+			mine := api.Hello(cfg.App)
+			mine.Name = cfg.guest.of.cfg.Name
+			hello, err = greet(withHello(ctx, mine), conn, cfg.App)
+		}
+		if err == nil {
+			before := cfg.guest.of.compared(cfg.guest.host.pin())
+			defer c.showChecking(nil)
+			c.mu.Lock()
+			c.relayed, c.direct = other.relayed, false // the user is told why there is a code
+			c.mu.Unlock()
+			var waited bool
+			if waited, err = cfg.guest.approval(ctx, conn, before, c.showChecking); err != nil {
+				conn.NetConn().Close()
+			}
+			// In the same network, the codes are only compared if the owner has to do that anyway.
+			compares = other.relayed || waited
+			compared = before || !compares
+		}
+	} else {
+		accept := func(key ed25519.PublicKey) error {
+			err := wire.Pin(cfg.Host.Key)(key)
+			otherKey.Store(err != nil)
+			return err
+		}
+		if cfg.own != nil {
+			conn, hello, how, err = dialOwn(ctx, cfg, accept)
+		} else {
+			conn, hello, err = dial(ctx, cfg, accept)
+		}
+	}
+	if err != nil && otherKey.Load() {
 		return false, &Error{Permanent: true, Message: "The other computer has a different key than before. " +
 			"If you have replaced its key, remove the computer here and add it again. Otherwise, this may be another computer."}
 	} else if err != nil {
 		return false, err
 	}
-	l := newLink(conn, c.event, c.output)
-	l.features = hello.Features
+	var trusted atomic.Bool // until then, it could be an impostor, and nothing that it says is shown
+	trusted.Store(compared)
+	// open also reads until the connection has ended, and closes read after that.
+	open := func(conn *wire.Conn, hello wire.Hello) (_ *link, read chan struct{}, stop func() bool) {
+		var l *link
+		l = newLink(conn, func(name string, data []byte) {
+			if name == api.Refused && cfg.guest != nil {
+				l.refuse(data)
+				return
+			}
+			if trusted.Load() {
+				c.event(name, data)
+			}
+		}, c.output)
+		l.features = hello.Features
+		read = make(chan struct{})
+		go func() { l.run(); close(read) }()
+		return l, read, context.AfterFunc(ctx, func() { l.close(ctx.Err()) })
+	}
+	l, read, stop := open(conn, hello)
 	defer func() {
 		l.close(errLost)
 		<-l.done
 	}()
-	stop := context.AfterFunc(ctx, func() { l.close(ctx.Err()) })
 	defer stop()
 	c.mu.Lock()
-	c.fresh = false
+	c.fresh, c.offerHeard = false, false
 	c.mu.Unlock()
 	// Deferred before the next one, so that it runs after it: nothing puts the list of a lost connection
 	// back.
 	defer c.setPeople(nil)
 	defer c.setControls(nil)
 	defer c.setComments(nil)
-	read := make(chan struct{})
-	go func() { l.run(); close(read) }()
 	// Nothing of this connection may arrive after the next one has started.
 	defer func() { l.close(errLost); <-read }()
 
 	if err := l.ping(ctx); err != nil {
-		return false, err
+		return false, l.reason(err)
+	}
+	if !compared {
+		go l.keepAlive()
+		c.mu.Lock()
+		confirmed := c.confirm == conn.Code
+		c.mu.Unlock()
+		if !confirmed {
+			c.showChecking(&Checking{Code: conn.Code, Confirm: true})
+			if err := c.confirmed(ctx, l, conn.Code); err != nil {
+				return false, err
+			}
+		}
+	}
+	trusted.Store(true)
+	c.showChecking(nil)
+	direct, relayed := how.direct, how.relayed || other.relayed
+	if compared && other.relayed && slices.Contains(l.features, api.FeatureDirect) {
+		if o, err := c.withoutRelay(ctx, cfg, l, api.Hello(cfg.App)); err == nil {
+			// The one through the relay stays, and both end together. Nothing else was asked on it, so it has no events.
+			relay, before := l, read
+			defer func() {
+				if !l.running() && ctx.Err() == nil {
+					select {
+					case <-relay.done:
+					case <-time.After(time.Second):
+						c.stayOnRelay() // only the direct one has ended, so the network may not be good for it
+					}
+				}
+				relay.close(errLost)
+				<-before
+			}()
+			go relay.keepAlive()
+			next, done, stopNext := open(o.conn, o.hello)
+			defer stopNext()
+			go func() {
+				select {
+				case <-relay.done:
+					next.close(errLost)
+				case <-next.done:
+				}
+			}()
+			l, read, hello, other.who, direct = next, done, o.hello, o.who, true
+			if err := l.ping(ctx); err != nil {
+				return false, l.reason(err)
+			}
+		}
 	}
 	list, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
@@ -305,15 +434,26 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 		if errors.As(err, &e) && e.Code == api.UnknownDevice {
 			err = &Error{Permanent: true, Message: "This computer is not approved on the other one anymore. Remove the other computer here and add it again."}
 		}
-		return false, err
+		return false, l.reason(err)
 	}
-	go l.keepAlive()
+	if cfg.guest != nil {
+		// From now on, a computer of this member with this name must have this key.
+		p := cfg.guest.host.pin()
+		p.Compared = compares // now or before
+		if err := cfg.guest.of.keepPin(p); err != nil {
+			return false, err
+		}
+		go cfg.guest.keep(l, other.who, direct)
+	}
+	if compared {
+		go l.keepAlive()
+	}
 	if slices.Contains(l.features, api.FeatureComments) {
 		l.tell(api.CommentCounts, nil) // the counts come as events from now on
 	}
 	c.mu.Lock()
 	c.os = hello.OS
-	c.link, c.status, c.message = l, Online, ""
+	c.link, c.status, c.message, c.relayed, c.direct = l, Online, "", relayed, direct
 	watches := slices.Clone(c.watches)
 	c.mu.Unlock()
 	c.cfg.OnChange()
@@ -340,7 +480,20 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 		w.viewer, w.number = "", 0
 	}
 	c.mu.Unlock()
-	return true, errLost
+	if how.direct && time.Since(started) < shortDirect && ctx.Err() == nil {
+		cfg.own.stayOnRelay()
+	}
+	return true, l.reason(errLost)
+}
+
+// reason returns why the host has ended the connection, if it has said so, or err.
+func (l *link) reason(err error) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.refused != nil {
+		return l.refused
+	}
+	return err
 }
 
 func (l *link) running() bool {
@@ -360,7 +513,7 @@ func (c *Client) State() State {
 	return State{
 		ID: c.host.ID, Name: c.host.Name, Address: c.host.Address, OS: c.os,
 		Status: c.status, Message: c.message, Projects: c.projectsLocked(), Editors: c.host.Editors, Fresh: c.status == Online && c.fresh,
-		Ports: ports,
+		Ports: ports, Relayed: c.relayed && (c.status == Online || c.checking != nil), Direct: c.direct && c.status == Online,
 	}
 }
 
@@ -403,13 +556,32 @@ func (c *Client) event(name string, data []byte) {
 	switch name {
 	case api.Projects:
 		var list []session.Project
-		if json.Unmarshal(data, &list) == nil {
+		ok := false
+		if c.cfg.guest != nil {
+			var roles map[string]access.Role
+			if list, roles, ok = c.cfg.guest.shared(data); ok {
+				c.mu.Lock()
+				c.roles = roles
+				if !c.offerHeard {
+					c.screenOffer = api.ScreenOffer{} // it comes first if there is one
+				}
+				c.mu.Unlock()
+			}
+		} else {
+			ok = json.Unmarshal(data, &list) == nil
+		}
+		if ok {
 			list = distinct(list)
 			if c.cfg.OnProjects != nil {
 				c.cfg.OnProjects(list)
 			}
 			c.set(func() { c.projects, c.fresh = list, true })
 			c.forward.keep(list) // after the projects are set, see forwarder.turnOn
+		}
+	case api.ScreenOffered:
+		var o api.ScreenOffer
+		if c.cfg.guest != nil && json.Unmarshal(data, &o) == nil {
+			c.set(func() { c.screenOffer, c.offerHeard = o, true })
 		}
 	case api.Screen, api.Size:
 		var size api.SizeArgs

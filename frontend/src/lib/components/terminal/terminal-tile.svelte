@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createDraggable } from '@dnd-kit/svelte';
 	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
+	import EyeIcon from '@lucide/svelte/icons/eye';
 	import CommentIcon from '@lucide/svelte/icons/message-square';
 	import GripIcon from '@lucide/svelte/icons/grip-vertical';
 	import FitIcon from '@lucide/svelte/icons/scaling';
@@ -25,12 +26,14 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import type { Side } from '#lib/domain/layout.ts';
+	import { watchingText } from '#lib/domain/sharing.ts';
 	import { atTerminal, nameOf, typingText } from '#lib/domain/people.ts';
+	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { presence } from '#lib/state/presence.svelte.ts';
 	import { agentLabel, needsYou, statusColor, statusLabel } from '#lib/state/labels.ts';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
-	import { answerControl, askControl, focusTerminal, pasteInto, setControlled, setQuestion, showTerminal, takeControl } from '#lib/state/terminal.ts';
+	import { answerControl, askControl, focusTerminal, pasteInto, setControlled, setQuestion, setViewOnly, showTerminal, takeControl } from '#lib/state/terminal.ts';
 	import { cn } from '#lib/utils.js';
 	import SendQuestion from '#lib/components/terminal/send-question.svelte';
 
@@ -63,7 +66,11 @@
 	// Read separately, so that a status change does not remount the terminal.
 	const id = $derived(t.id);
 	const kind = $derived(t.kind);
-	$effect(() => setControlled(id, t.controller !== ''));
+	/** Set if the terminal is one of somebody else. If they do not let the user type, it keeps the size that it has there. */
+	const owner = $derived(projects.teamOf(id));
+	const viewOnly = $derived(!projects.mayType(id));
+	$effect(() => setViewOnly(id, viewOnly));
+	$effect(() => setControlled(id, viewOnly || t.controller !== ''));
 	// The text of an agent on another computer is not in the terminal, so Enter there does not send it.
 	$effect(() => setQuestion(id, t.question ? '' : t.confirmId));
 	$effect(() =>
@@ -78,7 +85,7 @@
 	const maximized = $derived(projects.maximized?.name === t.name);
 	const openLabel = $derived(t.resumable ? 'Continue conversation' : 'Reopen');
 	/** Set while control of the typing concerns the user: another person has it, or asks for the user's. */
-	const control = $derived(offline ? undefined : controls.of(t.id));
+	const control = $derived(offline || viewOnly ? undefined : controls.of(t.id));
 	const choice = $derived(control && controlChoice(control));
 	const news = $derived(controls.news(t.id));
 	/** A request about control is on its way. */
@@ -88,13 +95,15 @@
 	const typing = $derived(typingText(presence.of(t.id), t.id));
 	const drafting = $derived(openDrafts.has(t.id));
 	/** The shared draft is for working with others, on sessions of an AI CLI. */
-	const draftable = $derived(t.kind !== Kind.Shell && (drafting || presence.hadCompany(t.id)));
+	const draftable = $derived(projects.roleOf(id) !== 'viewer' && t.kind !== Kind.Shell && (drafting || !!owner || presence.hadCompany(t.id)));
 	const commenting = $derived(comments.open.has(t.id));
 	const unresolved = $derived(comments.of(t.id)?.open ?? 0);
 	/** A user who works alone, without comments, sees no button for them. */
-	const commentable = $derived(commenting || (comments.supported(t.id) && (!!comments.of(t.id) || presence.hadCompany(t.id))));
+	const commentable = $derived(!owner && (commenting || (comments.supported(t.id) && (!!comments.of(t.id) || presence.hadCompany(t.id)))));
+	/** Which guests watch it, which they cannot hide. */
+	const watched = $derived(watchingText(organizations.watching(t.id)));
 	/** On another computer, whoever is not there can read the comment later, so it can always be written. */
-	const quotable = $derived(!commenting && comments.selected(t.id) && comments.supported(t.id) && (commentable || t.id.includes(':')));
+	const quotable = $derived(!owner && !commenting && comments.selected(t.id) && comments.supported(t.id) && (commentable || t.id.includes(':')));
 	/** How many badges a tile has room for. The rest is counted. */
 	const BADGES = 2;
 	const dropArea: Record<Side, string> = {
@@ -207,6 +216,9 @@
 			{const origin = $derived(`opened by an agent on ${t.origin?.name}`)}
 			<span class="text-muted-foreground min-w-0 shrink-[999] truncate" title={origin}>· {origin}</span>
 		{/if}
+		{#if watched}
+			<span class="shrink-0 text-blue-600 dark:text-blue-400" title={watched}><EyeIcon class="size-3.5" /><span class="sr-only">{watched}</span></span>
+		{/if}
 		{#if browserUses.of(t.id)}
 			<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Using the browser">
 				<BrowserInUseIcon class="size-3.5" /><span class="sr-only">Using the browser</span>
@@ -258,7 +270,7 @@
 				</Button>
 			{/if}
 			<!-- While another person has control, the size is theirs too: only Take control below changes that. -->
-			{#if t.controller && !offline && !(control && !control.yours)}
+			{#if t.controller && !viewOnly && !offline && !(control && !control.yours)}
 				<Button
 					variant="ghost"
 					size="icon-xs"
@@ -278,7 +290,9 @@
 			>
 				{#if maximized}<MinimizeIcon />{:else}<MaximizeIcon />{/if}
 			</Button>
-			<Button variant="ghost" size="icon-xs" aria-label="Close {t.name}" title="Close terminal" onclick={onclose}><XIcon /></Button>
+			{#if !viewOnly}
+				<Button variant="ghost" size="icon-xs" aria-label="Close {t.name}" title="Close terminal" onclick={onclose}><XIcon /></Button>
+			{/if}
 		</div>
 	</header>
 
@@ -293,7 +307,13 @@
 			</Button>
 		</div>
 	{/if}
-	{#if t.question}
+	{#if owner && viewOnly}
+		{#if needsYou(t)}
+			<p class="border-b bg-amber-500/10 px-3 py-1.5 text-xs wrap-anywhere" role="status">{agentLabel(t)} is waiting for {owner.person || 'its owner'}</p>
+		{:else if t.status === Status.Ended}
+			<p class="bg-muted/50 border-b px-3 py-1.5 text-xs" role="status">{t.kind === Kind.Shell ? 'Shell ended.' : 'Session ended.'}</p>
+		{/if}
+	{:else if t.question}
 		<SendQuestion question={t.question} confirmId={t.confirmId} busy={confirming} onanswer={answer} />
 	{:else if t.status === Status.Confirm}
 		<div class="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-3 py-1.5 text-xs" role="status">
@@ -318,7 +338,9 @@
 			<Empty.Root class="min-h-0 gap-3 p-3">
 				<Empty.Header>
 					<Empty.Description>
-						{#if t.kind === Kind.Shell}
+						{#if viewOnly}
+							This terminal is not open there at the moment.
+						{:else if t.kind === Kind.Shell}
 							The shell starts fresh in the same folder.
 						{:else if t.resumable}
 							The last conversation can be continued.
@@ -327,7 +349,7 @@
 						{/if}
 					</Empty.Description>
 				</Empty.Header>
-				<Button size="sm" disabled={opening} onclick={open}>{openLabel}</Button>
+				{#if !viewOnly}<Button size="sm" disabled={opening} onclick={open}>{openLabel}</Button>{/if}
 			</Empty.Root>
 		{:else}
 			{#key id}
@@ -335,13 +357,13 @@
 				classes. What the app does with the files is in dropped.go. -->
 				<div
 					class="after:bg-primary/20 after:border-primary relative min-h-0 flex-1 overflow-hidden py-1 pl-2 after:pointer-events-none after:absolute after:inset-0 after:z-10 after:hidden after:rounded-b-lg after:border-2 [&.file-drop-target-active]:after:block"
-					data-file-drop-target
+					data-file-drop-target={owner ? undefined : ''}
 					data-terminal={id}
 					{@attach (node) => showTerminal(node, id, kind)}
 				></div>
 			{/key}
 		{/if}
-		{#if drafting && t.kind !== Kind.Shell}
+		{#if drafting && t.kind !== Kind.Shell && projects.roleOf(id) !== 'viewer'}
 			{#key id}<SharedDraft terminal={t} {offline} />{/key}
 		{/if}
 		{#if quotable}

@@ -372,6 +372,6 @@ Please report security problems privately, as described in [SECURITY.md](SECURIT
 
 ## License
 
-FoxTerm is licensed under the [Apache License 2.0](LICENSE). It includes third-party software under other licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+FoxTerm is licensed under the [Apache License 2.0](LICENSE). It includes third-party software under other licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The folder [`server`](server) is not part of the app, and is licensed under the [GNU AGPL 3.0](server/LICENSE).
 
 FoxTerm is an independent project. It is not affiliated with or endorsed by Anthropic or OpenAI. Claude and Codex belong to their respective owners.

@@ -159,7 +159,7 @@ func TestSetAgents(t *testing.T) {
 	a.allow(info, access.AgentsChosen, p)
 	a.allow(info, access.AgentsAll)
 	a.allow(info, access.AgentsOff)
-	log := strings.Join(a.log(), "\n")
+	log := strings.Join(slices.DeleteFunc(a.log(), func(l string) bool { return !strings.HasPrefix(l, "agents-allowed") }), "\n")
 	if !strings.HasSuffix(log, "agents-allowed=chosen: 1 Laptop\nagents-allowed=all Laptop\nagents-allowed=off Laptop") {
 		t.Error(log)
 	}
