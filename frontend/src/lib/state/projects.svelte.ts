@@ -2,10 +2,12 @@ import { on } from '#lib/infra/events.ts';
 import { SvelteMap } from 'svelte/reactivity';
 import { OrganizationsService, RemoteComputersService, SessionService, Connection, Kind, Status } from '#lib/infra/backend.ts';
 import type { Computer, Info, Project, StartOptions, TeamComputer } from '#lib/domain/types.ts';
+import { keyOf, shownIn } from '#lib/domain/focus.ts';
 import { carry, fit, keep, rename, type Kept, type Row } from '#lib/domain/layout.ts';
 import { place, type Place } from '#lib/domain/order.ts';
 import { turnedOn } from '#lib/domain/ports.ts';
 import type { ProjectRole } from '#lib/domain/sharing.ts';
+import { organizations } from '#lib/state/organizations.svelte.ts';
 
 const SAVE_DELAY = 300;
 
@@ -47,11 +49,15 @@ class Projects {
 	#layouts = new SvelteMap<string, Row[]>();
 	#saves = new Map<string, ReturnType<typeof setTimeout>>();
 	#moving = false;
+	/** The project that the user has left in each organization, to find it again there. */
+	#left = new Map<string, string>();
 	/** Set while the window follows someone: what it shows then is not what the user has chosen to see. */
 	visiting = $state(false);
 
 	/** The project on display. */
-	project = $derived(this.list.find((p) => p.id === this.#projectId) ?? this.list[0]);
+	project = $derived(
+		this.list.find((p) => p.id === this.#projectId && (this.visiting || this.shown(p.id))) ?? this.list.find((p) => this.shown(p.id))
+	);
 	terminals = $derived(this.project?.terminals ?? []);
 	/** The terminal that receives typing. */
 	current = $derived(this.terminals.find((t) => t.name === this.#name) ?? this.terminals[0]);
@@ -109,6 +115,36 @@ class Projects {
 	/** The projects of the same computer. */
 	siblings(id: string) {
 		return this.computerOf(id)?.projects ?? (id.includes(':') ? [] : this.local);
+	}
+
+	/** The organization that a project or terminal belongs to. The user's own other computers know of none. */
+	organizationOf(id: string) {
+		return this.teamOf(id) ?? organizations.homeOf(id);
+	}
+
+	/** Whether a project is in the list now. Others belong to an organization that the user does not look at. */
+	shown(projectId: string) {
+		return shownIn(organizations.focus, this.organizationOf(projectId));
+	}
+
+	/** The projects of the same computer that are in the list now, to arrange them. The others keep their order. */
+	shownSiblings(id: string) {
+		return this.siblings(id).filter((p) => this.shown(p.id));
+	}
+
+	/** Shows only what belongs to one organization, by its key, or everything. All terminals keep running. */
+	focusOn(key: string) {
+		const left = this.project?.id;
+		if (left) this.#left.set(keyOf(organizations.focus), left);
+		organizations.choose(key);
+		if (left && this.shown(left)) return;
+		const back = this.list.find((p) => p.id === this.#left.get(key));
+		if (back && this.shown(back.id)) this.show(back.id);
+	}
+
+	/** Looks at the organization of a project that is not in the list now. */
+	reveal(projectId: string) {
+		if (!this.shown(projectId)) this.focusOn(keyOf(this.organizationOf(projectId)));
 	}
 
 	/** Follows changes from the app. Returns a function that stops it. */

@@ -78,7 +78,12 @@ func (t *Terminals) On(computer string) (Backend, error) {
 
 // Waiting counts the terminals that wait for the user: the ones on this computer, and the ones that
 // agents have opened on others.
-func (t *Terminals) Waiting() int { return waiting(t.local.List(), t.computers.List()) }
+func (t *Terminals) Waiting() int {
+	if t.local.Locked() != nil {
+		return 0 // the user cannot answer
+	}
+	return waiting(t.local.List(), t.computers.List())
+}
 
 func waiting(local []session.Info, others []State) int {
 	n := 0

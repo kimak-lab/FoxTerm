@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,6 +62,7 @@ type harness struct {
 	manager *sessions.Manager
 	client  *control.Client
 	mcp     *mcp.ClientSession
+	locked  *atomic.Bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -86,7 +88,14 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
+	var locked atomic.Bool
 	m, err := sessions.NewManager(sessions.Config{
+		Locked: func() error {
+			if locked.Load() {
+				return errors.New("FoxTerm is locked")
+			}
+			return nil
+		},
 		Ports:        local.Ports(agentcli.Config{Hook: []string{exe, "hook"}, Socket: address, Env: append(os.Environ(), "CLAUDECODE=1", "SHELL=/bin/bash", fakecli.FastExit)}),
 		Options:      session.Options{Claude: exe, Codex: exe},
 		Store:        storage.At(store),
@@ -98,7 +107,43 @@ func openHarness(t *testing.T, store string) *harness {
 	go control.Serve(l, m, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	c := control.NewClient(address)
-	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false)}
+	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false), locked: &locked}
+}
+
+// TestLocked has a FoxTerm without an organization. An agent can end what it has started, and nothing else.
+func TestLocked(t *testing.T) {
+	h := newHarness(t)
+	h.want("", "start", args{"cwd": t.TempDir(), "name": "secret-name"})
+	name := h.manager.List()[0].Address()
+	h.locked.Store(true)
+	tools, err := h.mcp.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	more := map[string]args{
+		"start": {"cwd": t.TempDir(), "name": "b"}, "input_prompt": {"name": name, "text": "x"}, "send": {"name": name}, "key": {"name": name, "keys": []string{"Enter"}},
+		"wait": {"name": name}, "screen": {"name": name}, "resume": {"name": name}, "rename": {"name": name, "new_name": "b"},
+		"create_project": {"path": t.TempDir()}, "update_project": {"name": "x", "new_name": "b"}, "delete_project": {"name": "x"}, "list": {}, "list_projects": {},
+	}
+	n := 0
+	for _, tool := range tools.Tools {
+		if tool.Name == "stop" {
+			continue
+		}
+		in, known := more[tool.Name]
+		if !known {
+			t.Errorf("%s: what does it do while FoxTerm is locked?", tool.Name)
+			continue
+		}
+		n++
+		if text, isErr := h.call(tool.Name, in); !isErr || !strings.Contains(text, "FoxTerm is locked") || strings.Contains(text, "secret-name") {
+			t.Errorf("%s: %v %s", tool.Name, isErr, text)
+		}
+	}
+	if n != len(more) {
+		t.Error("some tools are not there anymore", n, len(more))
+	}
+	h.want("", "stop", args{"name": name})
 }
 
 func connect(t *testing.T, c *control.Client, child bool) *mcp.ClientSession {

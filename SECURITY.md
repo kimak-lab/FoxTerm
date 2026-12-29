@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-This is also for FoxTerm Server, which is not ready to use yet.
+This is also for FoxTerm Server, whose security was not reviewed by anybody else yet.
 
 Security fixes are only made for the [latest release](https://github.com/kimak-lab/FoxTerm/releases/latest). Update before you report a problem, if you can.
 
@@ -37,6 +37,7 @@ Examples of problems we want to hear about:
 - a relay that reads or changes what it carries, or a computer that connects over the internet, with or without the relay, without the approval of the owner
 - a computer that gets in as [one of the owner](docs/organizations.md#your-own-computers) over the internet without being in their list, or that can be added that way
 - on a [FoxTerm Server](server/README.md): somebody who sees or changes an organization that they are not in, signs in as somebody else, or gets the key of an organization
+- an agent, another computer, or a guest that sees or uses a terminal while FoxTerm [is locked](docs/organizations.md#foxterm-needs-an-organization), or that unlocks it. That the user of the computer can get around the lock is known: they have the files, the clock, and the code
 - a [company directory](server/docs/directory.md) that makes an Admin or Owner, removes an Owner, or reaches another organization, or somebody whom it has turned off and who still has access after the computer has heard of it
 - an agent that signs in to a server, shares a project, or uses one that others share
 - an MCP tool that answers a permission dialog, or gets around the input guards

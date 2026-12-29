@@ -53,6 +53,9 @@ func (m *Manager) projectForLocked(cwd string) (*project, error) {
 // PrepareStart checks what can be checked before the folder of a new terminal exists, and fills in its
 // type and name. It returns the folder of the project.
 func (m *Manager) PrepareStart(o session.StartOptions) (session.StartOptions, string, error) {
+	if err := m.Locked(); err != nil {
+		return o, "", err
+	}
 	o.Kind = cmp.Or(o.Kind, session.Claude)
 	if o.Name != "" {
 		if err := session.CheckName(o.Name); err != nil {
@@ -104,6 +107,9 @@ func (s *record) runsLocked() bool { return s.pty != nil && !s.dead }
 // HoldFolder is for removing a folder. It fails while a terminal runs in it, and keeps terminals from
 // being opened there until release is called.
 func (m *Manager) HoldFolder(folder string) (release func(), err error) {
+	if err := m.Locked(); err != nil {
+		return nil, err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var running []string

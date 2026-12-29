@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { focusOf, homeOf, keyOf, labelOf, shownIn, waitingBy } from '../src/lib/domain/focus.ts';
+import { drop, place, step } from '../src/lib/domain/order.ts';
+
+const acme = { account: 'a', org: '1', name: 'Acme', address: 'https://one.example.com' };
+const globex = { account: 'a', org: '2', name: 'Globex', address: 'https://one.example.com' };
+const twin = { account: 'b', org: '1', name: 'Acme', address: 'https://two.example.com' };
+const homes = [
+	{ account: 'a', org: '1', project: 'shop' },
+	{ account: 'a', org: '2', project: 'docs' },
+	{ account: 'a', org: '9', project: 'left' }
+];
+
+test('one organization is in focus only if there are several', () => {
+	assert.equal(focusOf([acme, globex], keyOf(globex)), globex);
+	assert.equal(focusOf([acme, globex], ''), undefined);
+	assert.equal(focusOf([acme], keyOf(acme)), undefined);
+	// The user was removed from it.
+	assert.equal(focusOf([acme, twin], keyOf(globex)), undefined);
+	assert.equal(focusOf([], keyOf(acme)), undefined);
+});
+
+test('no project is lost', () => {
+	const all = [acme, globex];
+	const shown = (focus) => ['shop', 'docs', 'left', 'new'].filter((id) => shownIn(focus, homeOf(id, homes, all)));
+	assert.deepEqual(shown(undefined), ['shop', 'docs', 'left', 'new']);
+	assert.deepEqual(shown(acme), ['shop', 'left', 'new']);
+	assert.deepEqual(shown(globex), ['docs', 'left', 'new']);
+	// The same organization ID on another server is another organization.
+	assert.equal(shownIn(twin, homeOf('shop', homes, [acme, twin])), false);
+});
+
+test('the server is only named to tell two apart', () => {
+	assert.equal(labelOf(acme, [acme, globex]), 'Acme');
+	assert.equal(labelOf(acme, [acme, twin]), 'Acme · one.example.com');
+	assert.equal(labelOf(twin, [acme, twin]), 'Acme · two.example.com');
+});
+
+test('what waits is counted by organization', () => {
+	const projects = [{ id: 'shop', n: 2 }, { id: 'docs', n: 0 }, { id: 'new', n: 4 }];
+	const counts = waitingBy(projects, (id) => homeOf(id, homes, [acme, globex]), (p) => p.n);
+	assert.deepEqual([...counts], [[keyOf(acme), 2]]);
+});
+
+test('arranging what is shown keeps the order of what is not', () => {
+	const all = ['a', 'x', 'b', 'y', 'c', 'z'].map((id) => ({ id, pinned: false }));
+	const hidden = (list) => list.map((p) => p.id).filter((id) => 'xyz'.includes(id)).join('');
+	const visible = (list) => list.filter((p) => 'abc'.includes(p.id));
+	const names = (list) => visible(list).map((p) => p.id).join('');
+	const down = place(all, 'a', step(visible(all), 'a', 1));
+	assert.equal(names(down), 'bac');
+	const last = place(all, 'a', drop(visible(all), 'a', 'c', true));
+	assert.equal(names(last), 'bca');
+	const up = place(all, 'c', step(visible(all), 'c', -1));
+	assert.equal(names(up), 'acb');
+	for (const list of [down, last, up]) assert.equal(hidden(list), 'xyz');
+});

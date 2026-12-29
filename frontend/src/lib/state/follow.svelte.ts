@@ -95,6 +95,8 @@ class Follow {
 		if (!target || !before) return;
 		this.#target = undefined;
 		this.#before = undefined;
+		// Where the other one was can belong to an organization that this window does not show.
+		if (projects.project && !projects.shown(projects.project.id)) projects.show(before.projectId);
 		projects.visiting = false;
 		if (projects.project?.id === before.projectId) projects.maximize(before.maximized);
 		for (const files of before.files) files.maximized = true;

@@ -13,7 +13,9 @@
 	import PolicyRules from '#lib/components/organization/organization-policy.svelte';
 	import type { Question } from '#lib/domain/question.ts';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { lockWarning } from '#lib/domain/lock.ts';
 	import { invites, isLastOwner, labelOf, mayChangeRole, mayRemove, newDevice, roleLabel, roleText } from '#lib/domain/organizations.ts';
+	import { organizations } from '#lib/state/organizations.svelte.ts';
 
 	interface Props {
 		account: string;
@@ -34,6 +36,7 @@
 	let devices = $state.raw<{ member: string; list: AccountDevice[] }>();
 
 	const mine = $derived(details?.role);
+	const warning = $derived(lockWarning(organizations.accounts, organizations.memberships, { account, org: id }));
 	const members = $derived(details?.list ?? []);
 	const pending = $derived(details?.invitations ?? []);
 	const roles = $derived(invites(mine).map((value) => ({ value, label: roleLabel[value] })));
@@ -81,7 +84,7 @@
 		const self = m.id === details?.member;
 		question = {
 			title: self ? `Leave ${details?.name}?` : `Remove ${m.name}?`,
-			description: self ? 'You can only come back with a new invitation.' : `${m.email} can only come back with a new invitation. What they have already seen or copied cannot be taken back.`,
+			description: self ? `You can only come back with a new invitation.${warning}` : `${m.email} can only come back with a new invitation. What they have already seen or copied cannot be taken back.`,
 			action: self ? 'Leave' : 'Remove member',
 			run: async () => {
 				await OrganizationsService.RemoveMember(account, id, m.id);
@@ -107,7 +110,7 @@
 	function askDelete() {
 		question = {
 			title: `Delete ${details?.name}?`,
-			description: 'Everybody loses their membership at once. This cannot be undone.',
+			description: `Everybody loses their membership at once. This cannot be undone.${warning}`,
 			action: 'Delete organization',
 			run: async () => {
 				await OrganizationsService.DeleteOrganization(account, id);

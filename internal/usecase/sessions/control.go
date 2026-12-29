@@ -244,6 +244,9 @@ func (m *Manager) Limit(connection string, projects map[string]bool) {
 
 // AskControl asks who has control of a terminal to give it to a viewer. They answer with AnswerControl.
 func (m *Manager) AskControl(id, viewer string) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	s, err := m.running(id)
 	if err != nil {
 		return err
@@ -274,6 +277,9 @@ func (m *Manager) AskControl(id, viewer string) error {
 // AnswerControl gives control to who has asked for it, or keeps it. request is the one that the user
 // saw, so that the answer cannot go to someone who has asked since.
 func (m *Manager) AnswerControl(id string, by session.Seat, request string, give bool) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	s, err := m.running(id)
 	if err != nil {
 		return err

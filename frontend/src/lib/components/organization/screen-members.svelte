@@ -46,7 +46,7 @@
 	}
 </script>
 
-{#if organizations.enabled && (organizations.memberships.length || shares.length)}
+{#if organizations.memberships.length || shares.length}
 	<div class="grid gap-3">
 		<div class="flex flex-wrap items-center gap-3">
 			<div class="min-w-0 flex-1 basis-64 text-sm">

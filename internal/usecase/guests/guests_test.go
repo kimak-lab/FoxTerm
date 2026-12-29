@@ -41,7 +41,7 @@ func TestMain(m *testing.M) {
 
 func files(folder string, now func() time.Time) Config {
 	v := hostkeys.Vault(folder)
-	return Config{Grants: v.File("grants.json"), Known: v.File("known.json"), Met: v.File("met.json"), Internet: v.File("internet.json"), Screens: v.File("screens.json"), Now: now}
+	return Config{Grants: v.File("grants.json"), Known: v.File("known.json"), Met: v.File("met.json"), Internet: v.File("internet.json"), Screens: v.File("screens.json"), Homes: v.File("homes.json"), Now: now}
 }
 
 func must[T any](v T, err error) T {
@@ -224,7 +224,9 @@ func TestForget(t *testing.T) {
 	s := open(t, t.TempDir())
 	for _, o := range []team{a, b} {
 		check(t, s.Learn("work", o.id, o.root.Raw, nil, o.list(1, 1, nil)))
-		check(t, s.Give(shop("work", o.id, "rani")))
+		g := shop("work", o.id, "rani")
+		g.Project = "project of " + o.id // each belongs to one organization
+		check(t, s.Give(g))
 	}
 	check(t, s.Forget("other"))
 	check(t, s.Forget("work", "b"))

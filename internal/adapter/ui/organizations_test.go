@@ -13,6 +13,7 @@ import (
 	"foxterm/internal/domain/session"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/usecase/guests"
+	"foxterm/internal/usecase/orgs"
 	"foxterm/protocol/cert"
 	"foxterm/protocol/revocation"
 )
@@ -104,6 +105,48 @@ func TestShare(t *testing.T) {
 	}
 	if s.Share(good) == nil || s.Unshare("a", "acme", "budi", "", "shop") == nil {
 		t.Error("shared without a store")
+	}
+}
+
+func TestMoveProject(t *testing.T) {
+	v := hostkeys.Vault(t.TempDir())
+	store, err := guests.Open(guests.Config{Grants: v.File("grants.json"), Known: v.File("known.json"), Met: v.File("met.json"), Homes: v.File("homes.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &OrganizationsService{guests: store, projects: func() []session.Project { return []session.Project{{ID: "shop", Name: "Shop", Path: "/src/shop"}} }}
+	if err := s.MoveProject("shop", "a", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	if h := s.ProjectHomes(); len(h) != 1 || h[0].Project != "shop" || h[0].Org != "acme" {
+		t.Error(h)
+	}
+	if s.MoveProject("laptop:shop", "a", "acme") == nil || s.MoveProject("shop", "a", "") == nil {
+		t.Error("moved a project of another computer, or to no organization of a server")
+	}
+
+	// Its name only helps somebody who is in several.
+	list := []orgs.Membership{{Account: "a", Org: "acme", Name: "Acme"}}
+	name := func(project string) string {
+		return organizationOf(store, func() ([]orgs.Membership, error) { return list, nil }, project)
+	}
+	if got := name("shop"); got != "" {
+		t.Errorf("in one organization: %q", got)
+	}
+	list = append(list, orgs.Membership{Account: "b", Org: "acme", Name: "Another"})
+	if got := name("shop"); got != "Acme" {
+		t.Errorf("%q", got)
+	}
+	if name("docs") != "" || organizationOf(nil, nil, "shop") != "" {
+		t.Error("a name for a project that belongs to none")
+	}
+
+	if err := s.MoveProject("shop", "", ""); err != nil || len(s.ProjectHomes()) != 0 {
+		t.Error(err, s.ProjectHomes())
+	}
+	s.guests = nil
+	if s.MoveProject("shop", "a", "acme") == nil || len(s.ProjectHomes()) != 0 {
+		t.Error("moved without a store")
 	}
 }
 

@@ -206,6 +206,26 @@ func sentBody(t *testing.T, x notify.Notification) string {
 	return messages[0].body
 }
 
+func TestNotificationNamesTheOrganization(t *testing.T) {
+	d := &fakeDesktop{}
+	s := startNotifications(t, d)
+	s.notifier.organization = func(projectID string) string {
+		return map[string]string{"shop": "Acme\n" + strings.Repeat("x", 100)}[projectID]
+	}
+	s.notifier.Send(notify.Notification{ID: "a", Count: 1, Kind: notify.NeedsPermission, Session: session.Info{Kind: session.Claude, ProjectID: "shop"}})
+	s.notifier.Send(notify.Notification{ID: "b", Count: 1, Kind: notify.NeedsPermission, Session: session.Info{Kind: session.Claude, ProjectID: "docs"}})
+	s.notifier.Send(notify.Notification{ID: "c", Count: 4})
+	s.notifier.close()
+	_, sent, _ := d.recorded()
+	if len(sent) != 3 || sent[1].body != "Claude Code" || sent[2].body != "" {
+		t.Fatalf("%+v", sent)
+	}
+	// A server has chosen the name.
+	if got := sent[0].body; !strings.HasPrefix(got, "Claude Code · Acme xxx") || len([]rune(got)) > 60 {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestNotificationDetails(t *testing.T) {
 	claude := func(kind notify.Kind, i session.Info) notify.Notification {
 		i.Kind = session.Claude

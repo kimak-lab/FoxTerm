@@ -14,6 +14,9 @@ import (
 // StartDelegated is StartAgent for an agent on another computer. The settings of this computer choose
 // the model, but modes that only the user may choose are not taken from them.
 func (m *Manager) StartDelegated(from session.Origin, o session.StartOptions) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	if err := session.CheckAgentStart(o); err != nil {
 		return session.Info{}, err
 	}
@@ -56,6 +59,9 @@ func (m *Manager) Delegated(device string) []session.Info {
 // DelegatedAt finds a session of a device by its full name. For any other session, and for one that
 // agents lost, the error is the same as for one that does not exist.
 func (m *Manager) DelegatedAt(device, address string) (*Delegated, error) {
+	if err := m.Locked(); err != nil {
+		return nil, err
+	}
 	project, name, _ := strings.Cut(address, "/")
 	if s := m.find(func(s *record) bool {
 		return s.isFrom(device) && !s.movedLocked() && s.project.name == project && s.spec.Name == name

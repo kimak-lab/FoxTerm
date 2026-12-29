@@ -9,6 +9,7 @@ import (
 	"log"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -140,6 +141,8 @@ type notifier struct {
 	desktop desktop
 	// choices returns what the user wants a notification to have.
 	choices func() settings.Notifications
+	// organization returns the name of the one that a project belongs to, or "". It can be nil.
+	organization func(projectID string) string
 	// wake tells the goroutine that there is something to do, and done that it has ended.
 	wake, done chan struct{}
 	// clicked has the ID of a notification that was clicked, for the app to open.
@@ -194,6 +197,12 @@ func (n *notifier) Send(x notify.Notification) {
 	}
 	choices := n.choices()
 	m := &message{id: x.ID, title: notices.Plain(x.Title()), body: notices.Plain(x.Body()), sound: choices.Sound}
+	if x.Count == 1 && n.organization != nil {
+		// The window may show another one now.
+		if name := n.organization(x.Session.ProjectID); name != "" {
+			m.body = strings.TrimPrefix(m.body+" · "+notices.Plain(notices.Shorten(name, notices.NameLength)), " · ")
+		}
+	}
 	if choices.Details {
 		if d := notices.Detail(x); d != "" {
 			// Not a line of its own, because GNOME shows a new line as a space.

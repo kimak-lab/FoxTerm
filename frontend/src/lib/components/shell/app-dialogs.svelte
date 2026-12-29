@@ -28,10 +28,7 @@
 	<NewProject
 		computer={shell.creatingProject === 'here' ? undefined : shell.creatingProject}
 		onclose={() => (shell.creatingProject = undefined)}
-		oncreated={(p) => {
-			projects.show(p.id);
-			shell.creatingIn = p;
-		}}
+		oncreated={(p) => shell.created(p)}
 	/>
 {/if}
 {#if shell.addingComputer}

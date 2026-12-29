@@ -35,7 +35,9 @@ type Config struct {
 	Internet store.File
 	// Screens has who may see the screen, see screens.go. Without it, nobody can.
 	Screens store.File
-	Now     func() time.Time
+	// Homes has which organization each project belongs to, see homes.go. Losing it does no harm.
+	Homes store.File
+	Now   func() time.Time
 	// OnChange is called when somebody may have lost or got access. The caller holds no lock.
 	OnChange func()
 }
@@ -49,6 +51,7 @@ type Store struct {
 	met      []met
 	internet internet
 	screens  []access.ScreenGrant
+	homes    []Home
 	// Set when a change counts that could not be written, so that it is tried again.
 	grantsUnsaved, knownUnsaved, internetUnsaved, screensUnsaved bool
 }
@@ -137,6 +140,7 @@ func Open(cfg Config) (*Store, error) {
 	if read(cfg.Met, &s.met) != nil {
 		s.met = nil // the owner hears about everyone once more
 	}
+	s.loadHomes()
 	return s, nil
 }
 
@@ -395,7 +399,7 @@ func (s *Store) Forget(account string, keep ...string) error {
 	); err != nil {
 		return err
 	}
-	if err := s.forgetInternet(gone); err != nil {
+	if err := errors.Join(s.forgetInternet(gone), s.forgetHomes(gone)); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -427,6 +431,9 @@ func (s *Store) Only(accounts ...string) error {
 	for _, a := range s.internet.Approved {
 		gone = append(gone, a.Account)
 	}
+	for _, h := range s.homes {
+		gone = append(gone, h.Account)
+	}
 	s.mu.Unlock()
 	slices.Sort(gone)
 	var err error
@@ -445,7 +452,8 @@ func (s *Store) Grants() access.Grants {
 	return slices.Clone(s.grants)
 }
 
-// Give shares a project. It replaces the grant that the guest or group has for it. It does not give Full, see GiveFull.
+// Give shares a project, only with the organization that it belongs to. One that belongs to none does from then on. It
+// replaces the grant that the guest or group has for it. It does not give Full, see GiveFull.
 func (s *Store) Give(g access.Grant) error {
 	if g.Role == access.Full {
 		return errTypeName
@@ -484,11 +492,19 @@ func (s *Store) give(g access.Grant) error {
 		if !slices.ContainsFunc(s.known, func(o organization) bool { return o.is(g.Account, g.Org) }) {
 			return nil, errUnknownYet
 		}
+		home, place := s.homeLocked(g.Project), Place{g.Account, g.Org}
+		if home != (Place{}) && home != place {
+			return nil, errHome
+		}
 		left := g.Under(s.policyLocked(g.Account, g.Org))
 		if left.Role != g.Role {
 			return nil, errPolicy
 		}
 		g = left // it can end earlier
+		// Before the grant, which must not be there without it.
+		if err := s.setHomeLocked(g.Project, place); err != nil {
+			return nil, err
+		}
 		return append(slices.DeleteFunc(list, g.Same), g), nil
 	})
 }

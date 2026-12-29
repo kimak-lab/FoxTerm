@@ -106,6 +106,7 @@ func runApp(build Build) error {
 		},
 		// A policy of an organization where the project is shared can ask for it.
 		MustConfirm: func(projectID string) bool { return sharing.mustConfirm(projectID) },
+		Locked:      func() error { return sharing.refused() },
 		OnChange: func() {
 			window.SessionsChanged()
 			remote.Changed()
@@ -144,6 +145,7 @@ func runApp(build Build) error {
 		OnDraft: window.Draft, OnComments: window.CommentsChanged,
 		Clipboard: ui.Clipboard(), ClipFiles: copied, Internet: sharing.internet(),
 	})
+	sharing.computers = computers
 	gate, err := newGate(gateParts{
 		exe: exe, folder: filepath.Join(string(vault), "ssh"), window: window, manager: manager, computers: computers, log: vault.Log(),
 	})
@@ -152,16 +154,17 @@ func runApp(build Build) error {
 	}
 	err = window.Open(ui.Parts{
 		Manager: manager, Host: remote, Computers: computers, Browsers: browsers, Languages: languages,
-		Editors:         editor.System{Env: env},
-		Gate:            gate,
-		Organizations:   sharing.orgs,
-		Guests:          sharing.guests,
-		OrgComputers:    sharing.others,
-		Relays:          sharing.relays,
-		OrganizationsOn: organizationsOn(),
-		Terminals:       client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers, sharing.others),
-		Worktrees:       worktrees.Sessions{Store: trees, Manager: manager},
-		FindFiles:       files.Find, Watcher: &files.Watcher{},
+		Editors:       editor.System{Env: env},
+		Gate:          gate,
+		Organizations: sharing.orgs,
+		Door:          sharing.door,
+		Started:       sharing.guard,
+		Guests:        sharing.guests,
+		OrgComputers:  sharing.others,
+		Relays:        sharing.relays,
+		Terminals:     client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers, sharing.others),
+		Worktrees:     worktrees.Sessions{Store: trees, Manager: manager},
+		FindFiles:     files.Find, Watcher: &files.Watcher{},
 		Releases: func() (ui.Releases, error) {
 			return update.New(update.Config{Repository: repository, PublicKey: build.ReleaseKey})
 		},
@@ -170,8 +173,9 @@ func runApp(build Build) error {
 			browsers.Close()
 			languages.Close()
 			gate.Close()
-			computers.Close()
+			// Before the computers, or it could connect to them again.
 			sharing.close()
+			computers.Close()
 			remote.Close()
 			manager.Shutdown()
 		},
@@ -179,12 +183,7 @@ func runApp(build Build) error {
 	if err != nil {
 		return err
 	}
-	if on, port := window.RemoteAccess(); on {
-		// The app also works without it, and the settings page shows the error.
-		if err := remote.Set(true, port); err != nil {
-			log.Printf("cannot turn on remote access: %v", err)
-		}
-	}
+	sharing.letIn()
 	// After that, or it would first tell the others that nothing is shared here.
 	sharing.start()
 	go func() {

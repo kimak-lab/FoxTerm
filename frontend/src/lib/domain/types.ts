@@ -44,7 +44,7 @@ export type {
 	Report as WorktreeReport,
 	Repos
 } from '../../../bindings/foxterm/internal/domain/worktree';
-export type { ScreenShare, Share } from '../../../bindings/foxterm/internal/usecase/guests';
-export type { Account, InvitationState, Membership, View as AccountView } from '../../../bindings/foxterm/internal/usecase/orgs';
+export type { Home, ScreenShare, Share } from '../../../bindings/foxterm/internal/usecase/guests';
+export type { Account, InvitationState, Lock, Membership, View as AccountView } from '../../../bindings/foxterm/internal/usecase/orgs';
 export type { Mode as SessionMode } from '../../../bindings/foxterm/internal/usecase/sessions';
 export type { Device as AccountDevice, Directory, Group, Invitation, LogEntry, MemberInfo, Organization, OrganizationDetails, Policy, Server as ServerInfo } from '../../../bindings/foxterm/protocol/api';

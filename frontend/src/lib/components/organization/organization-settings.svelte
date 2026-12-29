@@ -10,6 +10,7 @@
 	import SignIn from '#lib/components/organization/sign-in.svelte';
 	import type { Question } from '#lib/domain/question.ts';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { lockWarning } from '#lib/domain/lock.ts';
 	import { hostOf } from '#lib/domain/organizations.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 
@@ -22,7 +23,7 @@
 	function askSignOut(a: Account) {
 		question = {
 			title: `Sign out of ${hostOf(a.address)}?`,
-			description: 'You stay a member of your organizations there. You can sign in again.',
+			description: `You stay a member of your organizations there. You can sign in again.${lockWarning(organizations.accounts, organizations.memberships, { account: a.id })}`,
 			action: 'Sign out',
 			run: async () => {
 				try {

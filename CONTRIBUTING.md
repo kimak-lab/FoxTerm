@@ -45,6 +45,8 @@ FOXTERM_SOCKET=foxterm-dev ./bin/foxterm
 
 In PowerShell, that is `$env:FOXTERM_SOCKET = 'foxterm-dev'; .\bin\foxterm.exe`.
 
+A development build works without an [organization](docs/organizations.md#foxterm-needs-an-organization). Set `FOXTERM_DEV_LOCK=1` too, to see how a release is locked without one.
+
 If you cannot run a change on one of the systems, at least check that the code compiles for it:
 
 ```bash
@@ -77,7 +79,7 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/domain/org` | The servers that the user is signed in to, and what their addresses and invitations look like |
 | `internal/usecase/sessions` | The running terminals: starting them, typing, control, and storing projects |
 | `internal/usecase/{comments,devices,worktrees,notices}` | Comments on sessions, approved devices, worktrees of sessions, and what notifications say |
-| `internal/usecase/orgs` | Signing in to servers, managing organizations there, and keeping up with them |
+| `internal/usecase/orgs` | Signing in to servers, managing organizations there, keeping up with them, and whether FoxTerm is locked |
 | `internal/usecase/guests` | What is shared with whom, and who is still a member. Its files are what decides about access |
 | `internal/adapter/ui` | The window, the tray, notifications, and the API for the page. The page can call every exported method of a service |
 | `internal/adapter/control` | The socket between the app, `mcp`, and `hook` |
@@ -151,7 +153,9 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 - A repository can name programs that Git runs: hooks, also from config, filters, `core.fsmonitor`, and transports. `internal/infra/worktree` runs Git only through `Store.git`, which turns them off, and its tests use a hostile repository. Run them with `FOXTERM_TEST_GIT` set to a newer Git too, if your Git is older than 2.54.
 - `internal/infra/worktree` deletes files. It only ever removes a folder that it made, right after showing the user what is in it, and never a branch without a question of its own. Agents and other computers must not reach it.
 - Agents must not reach remote access either: `internal/adapter/mcpserver` and `internal/adapter/control` must not use the packages for remote access or the settings of any layer. They only reach other computers through the interface in `internal/domain/delegate`, which must never get anything for approving devices, allowing agents, settings, or raw input to a terminal.
-- Organizations are only for the user, in the app window: nothing that agents or the devices of the user reach may use `internal/domain/org`, `usecase/orgs`, `usecase/guests`, or `infra/orgserver`. Without a sign-in, the app sends nothing to any server. Until its security was reviewed, the app only does any of this if it was started with `FOXTERM_ORGANIZATIONS=1`.
+- Organizations are only for the user, in the app window: nothing that agents or the devices of the user reach may use `internal/domain/org`, `usecase/orgs`, `usecase/guests`, or `infra/orgserver`. Without a sign-in, the app sends nothing to any server.
+- FoxTerm is locked without an organization. `orgs.Service.Lock` is the only place that decides it, and everybody else asks the `Door`. Every new method of `sessions.Manager` that shows or changes a terminal asks `Locked` first, or `TestLocked` fails, and so does every operation on the control socket that is not in `whileLocked`. Locking never ends a program or deletes anything, and an update must always work while FoxTerm is locked. No address of a server is built in.
+- Which organization a project belongs to (`internal/usecase/guests/homes.go`) stays out of `session.Project`, which agents and other computers get. Choosing an organization in the window only hides projects. Never use it to decide about access.
 - Members of an organization are guests, not devices. What they can ask is only the list `guestOps` in `internal/adapter/remote/host/guest.go`, and each operation checks the project each time, also before every update that it sends. Never send a guest a type that is made for the user: a field that is added later would leak. `api.SharedProject` and `api.SharedTerminal` have the few that they may see. Nothing from a server may add access: only the window calls `guests.Store.Give`.
 - Whoever comes over the internet gets nothing but `api.Approval` until the owner has let the device in, see `internal/adapter/remote/host/approve.go`. This computer calls the relay only while `guests.Store.OnInternet` says so, and never opens its own port to public addresses. The way without the relay (`h3/hole.go`, `host/direct.go`) uses a new port for one connection of a device that was let in, and ends with the connection through the relay, which hears first that somebody was removed.
 - The screen for guests is `access.ScreenGrant`, never part of a role: it shows everything. A connection for it is made with `FeatureScreenOnly` and has only `guestScreenOps`, and the others never have those. `screenUser` in `internal/adapter/remote/host/screenuser.go` tells a guest from a device of the owner. Guests get no clipboard, and nothing on a locked screen. Without `Control`, a guest only watches what the user has started to share (`byHost`), and the grant ends with that.

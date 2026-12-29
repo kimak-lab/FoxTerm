@@ -74,6 +74,9 @@ func (d *Delegated) writeLocked(text string, replace bool) (string, error) {
 // Without an error, the caller has to call deliver, which does the typing and returns why the text was not
 // sent after all, or "".
 func (m *Manager) SendShared(id string, by session.Seat, text string, empty bool, take func() error) (deliver func() session.Unsent, err error) {
+	if err := m.Locked(); err != nil {
+		return nil, err
+	}
 	s, err := m.running(id)
 	if err != nil {
 		return nil, err

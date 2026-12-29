@@ -169,11 +169,20 @@ func (t *terminal) watch(o WatchOptions) *Viewer {
 
 // Watch follows a terminal, also one whose program has ended. The caller must close the viewer.
 func (m *Manager) Watch(id string, o WatchOptions) (*Viewer, error) {
+	if err := m.Locked(); err != nil {
+		return nil, err
+	}
 	s, err := m.running(id)
 	if err != nil {
 		return nil, err
 	}
-	return s.term.watch(o), nil
+	v := s.term.watch(o)
+	// Afterwards, so that CloseViewers does not miss one that comes at the same moment.
+	if err := m.Locked(); err != nil {
+		v.Close()
+		return nil, err
+	}
+	return v, nil
 }
 
 // control returns the ID that a viewer decides on the size with, and who it is. The ID is "" for every viewer
@@ -205,6 +214,9 @@ func (t *terminal) setController(id string) bool {
 // gives the viewer control of the typing. While another person has that, only the owner of this computer
 // can take it.
 func (m *Manager) TakeControl(id, viewer string) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	s, err := m.running(id)
 	if err != nil {
 		return err
@@ -237,6 +249,9 @@ func (m *Manager) TakeControl(id, viewer string) error {
 // nothing, if another viewer has control, or if another person than the owner has and the viewer is not
 // theirs.
 func (m *Manager) Resize(id, viewer string, cols, rows int) (bool, error) {
+	if err := m.Locked(); err != nil {
+		return false, err
+	}
 	s, err := m.running(id)
 	if err != nil {
 		return false, err

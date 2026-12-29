@@ -4,7 +4,8 @@ import type { Question } from '#lib/domain/question.ts';
 import type { LoopbackLink } from '#lib/domain/links.ts';
 import { errorText } from '#lib/domain/errors.ts';
 import { openTarget, type Target } from '#lib/domain/open.ts';
-import type { Computer, Info, Project, TeamComputer, Update } from '#lib/domain/types.ts';
+import { labelOf, type Place as OrganizationPlace } from '#lib/domain/focus.ts';
+import type { Computer, Info, Membership, Project, TeamComputer, Update } from '#lib/domain/types.ts';
 import { Kind, OrganizationsService, SessionService, Status } from '#lib/infra/backend.ts';
 import { Clipboard } from '#lib/infra/desktop.ts';
 import { browserPanel } from '#lib/state/browser-panel.svelte.ts';
@@ -12,6 +13,7 @@ import { browserUses, type TerminalUse } from '#lib/state/browser-uses.svelte.ts
 import { filesPanel } from '#lib/state/files.svelte.ts';
 import { follow } from '#lib/state/follow.svelte.ts';
 import { agentLabel, agents, savedTerminals } from '#lib/state/labels.ts';
+import { organizations } from '#lib/state/organizations.svelte.ts';
 import { projects } from '#lib/state/projects.svelte.ts';
 import { settings } from '#lib/state/settings.svelte.ts';
 import { focusTerminal } from '#lib/state/terminal.ts';
@@ -32,6 +34,8 @@ export interface ProjectActions {
 	copyPath: (p: Project) => void;
 	/** Lets other members of an organization watch a project of this computer. */
 	share: (p: Project) => void;
+	/** Lets a project of this computer belong to another organization, or to none. */
+	moveTo: (p: Project, to: Membership | undefined) => void;
 	remove: (p: Project) => void;
 }
 
@@ -79,8 +83,14 @@ class Shell {
 		const t = openTarget<Info>(target, {
 			projects: projects.list,
 			closeSettings: () => (this.settingsOpen = false),
-			show: (id) => projects.show(id),
-			select: (t) => projects.select(t)
+			show: (id) => {
+				projects.reveal(id);
+				projects.show(id);
+			},
+			select: (t) => {
+				projects.reveal(t.projectId);
+				projects.select(t);
+			}
 		});
 		if (!t) return;
 		// As in the sidebar, or what is typed next would still go to the terminal that had the focus.
@@ -128,6 +138,29 @@ class Shell {
 	newProject(on?: Computer) {
 		this.settingsOpen = false;
 		this.creatingProject = on ?? 'here';
+	}
+
+	/** A new project of this computer belongs to the organization that the user looks at. */
+	async created(p: Project) {
+		projects.show(p.id);
+		this.creatingIn = p;
+		const to: OrganizationPlace | undefined = organizations.focus;
+		if (to && !projects.computerOf(p.id)) await this.attempt(() => organizations.moveProject(p.id, to));
+	}
+
+	/** Moving a project ends what is shared of it, so the user hears that first. */
+	async moveTo(p: Project, to: Membership | undefined) {
+		await this.attempt(async () => {
+			const losing = await organizations.losing(p.id, to);
+			if (!losing.length) return organizations.moveProject(p.id, to);
+			this.question = {
+				title: `Move ${p.name} to ${to ? labelOf(to, organizations.memberships) : 'no organization'}?`,
+				description: 'It stops being shared with these people and groups at once. What they have already seen or copied cannot be taken back.',
+				details: [{ label: 'Shared with', names: losing.slice(0, 5).map((s) => (s.group ? `${s.name} (group)` : s.name)), count: losing.length }],
+				action: 'Move and stop sharing',
+				run: () => organizations.moveProject(p.id, to)
+			};
+		});
 	}
 
 	newTerminal(p: Project) {
@@ -229,6 +262,7 @@ class Shell {
 		openFolder: (p) => this.attempt(() => SessionService.OpenProjectFolder(p.id)),
 		copyPath: (p) => this.attempt(() => Clipboard.SetText(p.path)),
 		share: (p) => (this.sharing = p.id),
+		moveTo: (p, to) => this.moveTo(p, to),
 		remove: (p) => this.askRemove(p)
 	};
 }

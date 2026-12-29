@@ -6,7 +6,9 @@
 	import { editors } from '#lib/state/editors.svelte.ts';
 	import { follow } from '#lib/state/follow.svelte.ts';
 	import { connectionLabel } from '#lib/state/labels.ts';
+	import { silentText, timeLeft } from '#lib/domain/lock.ts';
 	import { shortName } from '#lib/domain/sharing.ts';
+	import { lock } from '#lib/state/lock.svelte.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { screenSharing } from '#lib/state/screen-sharing.svelte.ts';
@@ -28,6 +30,11 @@
 <div class="pointer-events-none fixed right-4 bottom-4 z-50 max-w-sm" role="status">
 	{#if editors.message}<p class="bg-popover text-popover-foreground rounded-lg border px-3 py-2 text-xs shadow-md wrap-anywhere">{editors.message}</p>{/if}
 </div>
+{#if lock.now.until}
+	<p class="border-b bg-amber-500/10 px-3 py-1 text-xs" role="status">
+		{silentText(organizations.accounts)}. FoxTerm keeps working for {timeLeft(lock.now.until as string, lock.clock)}, and then locks until {organizations.accounts.length === 1 ? 'it answers' : 'one answers'}.
+	</p>
+{/if}
 {#if shell.error}
 	<div class="text-destructive bg-destructive/10 flex items-center gap-2 border-b py-1 pr-2 pl-3 text-xs" role="alert">
 		<p class="min-w-0 flex-1 wrap-anywhere">{shell.error}</p>

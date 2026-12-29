@@ -68,6 +68,9 @@ type Config struct {
 	// terminals or by the ID of a project. name is the name that the project had.
 	OnRenamed        func(projectID, from, to string)
 	OnProjectRemoved func(projectID, name string)
+	// Locked returns why nobody may use the terminals now, or nil, see lock.go. It is called at any time, so it must not wait
+	// for anything. It can be nil.
+	Locked func() error
 }
 
 // submission is the progress of a request over MCP to press Enter.
@@ -323,6 +326,9 @@ func (m *Manager) withPreset(o session.StartOptions) session.StartOptions {
 
 // StartAgent is Start for MCP.
 func (m *Manager) StartAgent(o session.StartOptions) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	if err := session.CheckAgentStart(o); err != nil {
 		return session.Info{}, err
 	}
@@ -334,6 +340,9 @@ func (m *Manager) StartAgent(o session.StartOptions) (session.Info, error) {
 func (m *Manager) Start(o session.StartOptions) (session.Info, error) { return m.start(o, nil) }
 
 func (m *Manager) start(o session.StartOptions, from *session.Origin) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	var browser *preparedBrowser
 	if from == nil {
 		browser = m.browserForStart(o)
@@ -412,6 +421,9 @@ func errTerminalExists(name string, p *project) error {
 // Rename changes the name of a session within its project, on behalf of MCP. It keeps running and
 // keeps its place on screen.
 func (m *Manager) Rename(address, name string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	if err := session.CheckName(name); err != nil {
 		return session.Info{}, err
 	}
@@ -445,6 +457,9 @@ func (m *Manager) Rename(address, name string) (session.Info, error) {
 // Open restarts a saved or ended terminal. An AI CLI continues its last conversation;
 // a shell starts fresh in the same folder.
 func (m *Manager) Open(id string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	old, err := m.byID(id)
 	if err != nil {
 		return session.Info{}, err
@@ -485,6 +500,9 @@ func (m *Manager) Open(id string) (session.Info, error) {
 
 // Resume is Open for MCP.
 func (m *Manager) Resume(name string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	s, err := m.byName(name)
 	if err != nil {
 		return session.Info{}, err
@@ -785,6 +803,9 @@ func (s *record) reactedLocked() {
 
 // Type types text without Enter on behalf of MCP.
 func (m *Manager) Type(name, text string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	s, err := m.byName(name)
 	if err != nil {
 		return session.Info{}, err
@@ -831,6 +852,9 @@ func (m *Manager) MustConfirm(projectID string) bool {
 // Submit asks the user to confirm on behalf of MCP, and Confirm then presses Enter. If the user takes
 // too long, the question stays open. With SkipConfirm it presses Enter right away.
 func (m *Manager) Submit(ctx context.Context, name string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	s, err := m.byName(name)
 	if err != nil {
 		return session.Info{}, err
@@ -876,6 +900,9 @@ func (m *Manager) Answer(id, confirmID string, a session.Answer) error {
 // AnswerFrom is Answer of someone somewhere. An answer that presses Enter is typing, so it is refused while
 // another person has control.
 func (m *Manager) AnswerFrom(id string, by session.Seat, confirmID string, a session.Answer) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	s, err := m.running(id)
 	if err != nil {
 		return err
@@ -937,6 +964,9 @@ func (m *Manager) submittedLocked(s *record) {
 
 // Key presses keys in order on behalf of MCP.
 func (m *Manager) Key(name string, names []string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	s, err := m.byName(name)
 	if err != nil {
 		return session.Info{}, err
@@ -969,6 +999,9 @@ func (m *Manager) Key(name string, names []string) (session.Info, error) {
 // Wait blocks until the session finishes working, asks a question, or needs permission. It also waits
 // for the user to answer Submit.
 func (m *Manager) Wait(ctx context.Context, name string, timeout time.Duration) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	s, err := m.byName(name)
 	if err != nil {
 		return session.Info{}, err
@@ -978,6 +1011,9 @@ func (m *Manager) Wait(ctx context.Context, name string, timeout time.Duration) 
 
 // WaitReady waits until the session is ready to accept a prompt after Start.
 func (m *Manager) WaitReady(ctx context.Context, name string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
 	s, err := m.byName(name)
 	if err != nil {
 		return session.Info{}, err
@@ -1008,6 +1044,9 @@ func (m *Manager) until(ctx context.Context, s *record, timeout time.Duration, d
 
 // Screen reads the screen as plain text.
 func (m *Manager) Screen(name string, history int) (string, error) {
+	if err := m.Locked(); err != nil {
+		return "", err
+	}
 	s, err := m.byName(name)
 	if err != nil {
 		return "", err
@@ -1040,6 +1079,9 @@ func (m *Manager) Input(id, data, confirmID string) error {
 // something else than the user meant, so nothing is typed. The question of Delegated.Ask is not
 // answered this way, because its text is not in the terminal.
 func (m *Manager) InputFrom(id string, by session.Seat, viewer, data, confirmID string) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	s, err := m.running(id)
 	if err != nil {
 		return err

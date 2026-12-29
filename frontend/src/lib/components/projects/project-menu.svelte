@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { keyOf, labelOf } from '#lib/domain/focus.ts';
 	import { step, togglePin } from '#lib/domain/order.ts';
 	import type { Project } from '#lib/domain/types.ts';
 	import type { ProjectActions } from '#lib/state/shell.svelte.ts';
 	import DownIcon from '@lucide/svelte/icons/arrow-down';
 	import UpIcon from '@lucide/svelte/icons/arrow-up';
 	import BellIcon from '@lucide/svelte/icons/bell';
+	import OrganizationIcon from '@lucide/svelte/icons/building-2';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
@@ -38,7 +40,8 @@
 
 	const saved = $derived(savedTerminals(project).length);
 	const muted = $derived(settings.muted(project.id));
-	const siblings = $derived(projects.siblings(project.id));
+	const siblings = $derived(projects.shownSiblings(project.id));
+	const home = $derived(organizations.homeOf(project.id));
 	const toggled = $derived(togglePin(siblings, project.id));
 	const up = $derived(step(siblings, project.id, -1));
 	const down = $derived(step(siblings, project.id, 1));
@@ -76,8 +79,22 @@
 		<ContextMenu.Item onSelect={() => actions.changeFolder(project)}><FolderInputIcon /> Change folder…</ContextMenu.Item>
 		<ContextMenu.Separator />
 		<OpenInMenu {project} place={wholeProject} />
-		{#if organizations.enabled && !projects.computerOf(project.id)}
+		{#if !projects.computerOf(project.id)}
 			<ContextMenu.Item onSelect={() => actions.share(project)}><ShareIcon /> Share…</ContextMenu.Item>
+			{#if organizations.memberships.length > 1}
+				<ContextMenu.Sub>
+					<ContextMenu.SubTrigger><OrganizationIcon /> Organization</ContextMenu.SubTrigger>
+					<ContextMenu.SubContent class="max-w-72">
+						<ContextMenu.RadioGroup value={keyOf(home)} onValueChange={(key) => actions.moveTo(project, organizations.memberships.find((m) => keyOf(m) === key))}>
+							{#each organizations.memberships as m (keyOf(m))}
+								{const label = $derived(labelOf(m, organizations.memberships))}
+								<ContextMenu.RadioItem value={keyOf(m)} closeOnSelect><span class="min-w-0 truncate" title={label}>{label}</span></ContextMenu.RadioItem>
+							{/each}
+							<ContextMenu.RadioItem value="" closeOnSelect>No organization</ContextMenu.RadioItem>
+						</ContextMenu.RadioGroup>
+					</ContextMenu.SubContent>
+				</ContextMenu.Sub>
+			{/if}
 		{/if}
 		{#if !projects.computerOf(project.id)}
 			<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> Open folder</ContextMenu.Item>

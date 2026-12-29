@@ -47,6 +47,10 @@ type response struct {
 	Error    string            `json:"error,omitempty"`
 }
 
+// whileLocked are the operations that also work while FoxTerm is locked. Agents get an error from all others, so that not even
+// the names of projects leave the app.
+var whileLocked = map[string]bool{"hook": true, "in-child": true, "show": true, "stop": true}
+
 // Serve handles requests until the listener is closed. remote reaches the other computers of the user,
 // or is nil. show is called when the app is opened again.
 func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, show func()) error {
@@ -56,6 +60,9 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, show 
 			var in request
 			var out response
 			err := json.NewDecoder(r.Body).Decode(&in)
+			if err == nil && !whileLocked[op] {
+				err = m.Locked()
+			}
 			if err == nil {
 				err = fn(r.Context(), in, &out)
 			}

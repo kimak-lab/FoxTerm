@@ -60,20 +60,21 @@ type Parts struct {
 	Languages AppLanguages
 	Editors   Editors
 	Gate      *editorgate.Gate
-	// Organizations is only shown if OrganizationsOn. Guests are who projects are shared with, or nil where that is refused,
-	// and OrgComputers has what others share with the user.
+	// Door says whether FoxTerm is locked. Guests are who projects are shared with, or nil where that is refused, and
+	// OrgComputers has what others share with the user.
 	Organizations *orgs.Service
+	Door          *orgs.Door
 	Guests        *guests.Store
 	// Relays are the ways in over the internet.
-	Relays          *host.Relays
-	OrgComputers    *client.OrgComputers
-	OrganizationsOn bool
+	Relays       *host.Relays
+	OrgComputers *client.OrgComputers
 	// FindFiles returns the files of a folder, and Watcher watches the ones that the user sees.
 	FindFiles func(ctx context.Context, dir string) (files.Found, error)
 	Watcher   files.Watcher
 	// Releases is only asked for if the app is updatable.
 	Releases func() (Releases, error)
-	// Shutdown ends all of this when the app quits.
+	// Started is called once the window can show something, and Shutdown ends all of this when the app quits.
+	Started  func()
 	Shutdown func()
 }
 
@@ -196,6 +197,9 @@ func (a *App) Open(parts Parts) error {
 	a.parts = parts
 	a.people = &presence{host: parts.Host, computers: parts.Computers, others: parts.OrgComputers}
 	a.notices = newNotifier(wailsDesktop{notifications.New()}, func() settings.Notifications { return a.prefs.get().Notifications })
+	a.notices.organization = func(projectID string) string {
+		return organizationOf(parts.Guests, parts.Organizations.Memberships, projectID)
+	}
 	a.screens = &screenWindows{computers: parts.Computers, others: parts.OrgComputers, dark: func() bool { return a.prefs.Get().Dark }}
 	updates := &UpdateService{version: a.cfg.Version, updatable: a.cfg.Updatable, enabled: func() bool { return a.prefs.get().CheckUpdates }}
 	a.app = application.New(application.Options{
@@ -213,7 +217,7 @@ func (a *App) Open(parts Parts) error {
 			application.NewService(&RemoteAccessService{host: parts.Host}),
 			application.NewService(&RemoteComputersService{computers: parts.Computers, screens: a.screens, gate: parts.Gate}),
 			application.NewService(&OrganizationsService{
-				orgs: parts.Organizations, enabled: parts.OrganizationsOn, guests: parts.Guests, computers: parts.OrgComputers, host: parts.Host, relays: parts.Relays, screens: a.screens, projects: parts.Manager.Projects, modes: parts.Manager.Modes,
+				orgs: parts.Organizations, door: parts.Door, guests: parts.Guests, computers: parts.OrgComputers, host: parts.Host, relays: parts.Relays, screens: a.screens, projects: parts.Manager.Projects, modes: parts.Manager.Modes,
 			}),
 			application.NewService(&NotificationService{notifier: a.notices}),
 			application.NewService(&BrowserService{

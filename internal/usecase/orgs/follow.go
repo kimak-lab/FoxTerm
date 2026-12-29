@@ -57,12 +57,15 @@ type membership struct {
 	// Got is when Certs came.
 	Got   time.Time  `json:"got"`
 	Hosts []api.Host `json:"hosts"`
+	// Seen is when the server has last said that the user is a member, see lock.go. Certs can stay old although it does.
+	Seen time.Time `json:"seen"`
 
 	problem string
 	newKey  *api.Certificates // it has another root, see AcceptKey
 	version string            // see api.Versions
 	told    []byte            // the last report
 	toldAt  time.Time
+	kept    time.Time // the Seen on the disk
 }
 
 func (m *membership) is(account, org string) bool { return m.Account == account && m.Org.ID == org }
@@ -115,6 +118,9 @@ func (s *Service) loadMembershipsLocked() {
 func (s *Service) keepMembershipsLocked() {
 	if body, err := json.Marshal(s.memberships); err == nil {
 		_ = s.cfg.Memberships.Write(body) // without it, only a restart needs the server
+		for _, m := range s.memberships {
+			m.kept = m.Seen
+		}
 	}
 }
 
@@ -262,6 +268,10 @@ func (s *Service) follow(ctx context.Context, account string) {
 	seen := map[string]string{}
 	for attempt := 0; ctx.Err() == nil; {
 		now, err := get[api.Versions](ctx, s, account, "POST", api.PathWatch, api.Versions{Organizations: seen})
+		if ctx.Err() != nil {
+			return
+		}
+		s.answered(account, now.Organizations, err)
 		if err == nil {
 			seen, err = s.took(ctx, account, seen, now.Organizations)
 		}
@@ -325,7 +335,7 @@ func (s *Service) belongs(account string, list []api.Organization) error {
 		if m.Org.Member != o.Member { // somebody who comes back is somebody new
 			m.Certs, m.Got, m.told = api.Certificates{}, time.Time{}, nil
 		}
-		m.Org = o
+		m.Org, m.Seen = o, s.cfg.Now()
 	}
 	s.keepMembershipsLocked()
 	s.cfg.OnChange()

@@ -21,7 +21,6 @@
 	import { agents, permissionModes } from '#lib/state/labels.ts';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { fonts, models } from '#lib/state/catalog.svelte.ts';
-	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { fontFamily } from '#lib/infra/themes.ts';
 	import { updates } from '#lib/state/update.svelte.ts';
@@ -36,7 +35,7 @@
 
 	let { onupdate }: { onupdate: () => void } = $props();
 
-	const groups = $derived([
+	const groups = [
 		{ value: 'general', label: 'General', icon: SettingsIcon },
 		{ value: 'terminal', label: 'Terminal', icon: TerminalIcon },
 		{ value: 'notifications', label: 'Notifications', icon: BellIcon },
@@ -44,8 +43,8 @@
 		{ value: 'mcp', label: 'MCP', icon: PlugIcon },
 		{ value: 'browser', label: 'Browser', icon: GlobeIcon },
 		{ value: 'remote', label: 'Remote access', icon: LaptopIcon },
-		...(organizations.enabled ? [{ value: 'organizations', label: 'Organizations', icon: UsersIcon }] : [])
-	]);
+		{ value: 'organizations', label: 'Organizations', icon: UsersIcon }
+	];
 	const themes = [
 		{ value: Theme.Dark, label: 'Dark', icon: MoonIcon },
 		{ value: Theme.Light, label: 'Light', icon: SunIcon },

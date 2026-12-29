@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { OrganizationsService, RemoteAccessService, ScreenKind as Kind } from '#lib/infra/backend.ts';
-	import type { MemberInfo, Membership, Policy } from '#lib/domain/types.ts';
+	import type { MemberInfo, Policy } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -8,6 +8,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { keyOf } from '#lib/domain/focus.ts';
 	import { hostOf } from '#lib/domain/organizations.ts';
 	import { candidates, expiryHours, sameName, SCREEN_HOURS, screenHoursLabel } from '#lib/domain/sharing.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
@@ -27,10 +28,9 @@
 	/** The name of the person, typed by the user to give control. */
 	let typed = $state('');
 
-	const keyOf = (m: Membership) => `${m.account} ${m.org}`;
 	const orgs = $derived(organizations.memberships.map((m) => ({ value: keyOf(m), label: `${m.name} · ${hostOf(m.address)}` })));
 	let chosen = $state('');
-	const org = $derived(organizations.memberships.find((m) => keyOf(m) === chosen) ?? organizations.memberships[0]);
+	const org = $derived(organizations.memberships.find((m) => keyOf(m) === chosen) ?? organizations.focus ?? organizations.memberships[0]);
 	const orgKey = $derived(org && keyOf(org));
 	const people = $derived((members ?? []).map((m) => ({ value: m.id, label: m.email ? `${m.name} (${m.email})` : m.name })));
 	const member = $derived(members?.find((m) => m.id === person));

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { OrganizationsService, type ShareRole } from '#lib/infra/backend.ts';
-	import type { Group, MemberInfo, Membership, Policy, Project, SessionMode, Share } from '#lib/domain/types.ts';
+	import type { Group, MemberInfo, Policy, Project, SessionMode, Share } from '#lib/domain/types.ts';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -9,6 +9,7 @@
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { keyOf } from '#lib/domain/focus.ts';
 	import { hostOf } from '#lib/domain/organizations.ts';
 	import { candidates, DEFAULT_DURATION, defaultDuration, durationLabel, durationsUnder, expiry, hasLeft, looseModes, policyText, projectRoleLabel, projectRoleText, rolesUnder, sameGuest, sameName, shareState, type ProjectRole, watchedBy, wayLabel } from '#lib/domain/sharing.ts';
 	import { permissionModes } from '#lib/state/labels.ts';
@@ -37,10 +38,12 @@
 	let typed = $state('');
 	let days = $state(String(DEFAULT_DURATION));
 
-	const keyOf = (m: Membership) => `${m.account} ${m.org}`;
-	const orgs = $derived(organizations.memberships.map((m) => ({ value: keyOf(m), label: `${m.name} · ${hostOf(m.address)}` })));
+	/** A project is only shared with the organization that it belongs to. One without any belongs there after that. */
+	const home = $derived(organizations.homeOf(id));
+	const possible = $derived(home ? [home] : organizations.memberships);
+	const orgs = $derived(possible.map((m) => ({ value: keyOf(m), label: `${m.name} · ${hostOf(m.address)}` })));
 	let chosen = $state('');
-	const org = $derived(organizations.memberships.find((m) => keyOf(m) === chosen) ?? organizations.memberships[0]);
+	const org = $derived(possible.find((m) => keyOf(m) === chosen) ?? home ?? organizations.focus ?? possible[0]);
 	const orgKey = $derived(org && keyOf(org));
 	const people = $derived([
 		...(groups ?? []).map((g) => ({ value: `group ${g.id}`, label: `${g.name} (group of ${g.members?.length ?? 0})` })),
@@ -194,7 +197,12 @@
 								{#each orgs as o (o.value)}<Select.Item {...o} />{/each}
 							</Select.Content>
 						</Select.Root>
+						<Field.Description>{project.name} belongs to this organization after you share it.</Field.Description>
 					</Field.Field>
+				{:else if organizations.memberships.length > 1}
+					<p class="text-muted-foreground text-sm wrap-anywhere">
+						{project.name} belongs to {org.name}. To share it with another organization, move it there first, with <strong class="font-medium">Organization</strong> in its menu.
+					</p>
 				{/if}
 				<div class="grid gap-4 sm:grid-cols-[1fr_8rem]">
 					<Field.Field>

@@ -27,8 +27,8 @@ import (
 // OrganizationsService is the API for the servers of organizations. Only the UI has it: over MCP, an agent could use the
 // rights of the user there, or share a project. Nothing is sent to a server before the user signs in to it.
 type OrganizationsService struct {
-	orgs    *orgs.Service
-	enabled bool
+	orgs *orgs.Service
+	door *orgs.Door
 	// guests is nil where nothing can be shared.
 	guests    *guests.Store
 	computers *client.OrgComputers
@@ -40,8 +40,13 @@ type OrganizationsService struct {
 	modes    func(projectID string) []sessions.Mode
 }
 
-// Enabled reports whether the page shows any of this. It is not ready yet, see bootstrap.
-func (s *OrganizationsService) Enabled() bool { return s.enabled }
+// Lock says whether FoxTerm is locked, and why. The event "organizations" comes when that has changed.
+func (s *OrganizationsService) Lock() orgs.Lock { return s.door.Now() }
+
+// Found makes an organization with the user as its Owner. secret is the code of a server that nobody runs yet, or "".
+func (s *OrganizationsService) Found(ctx context.Context, account, secret, name string) (api.Accepted, error) {
+	return s.orgs.Found(ctx, account, secret, name)
+}
 
 // Accounts returns the servers that the user has signed in to, without asking them.
 func (s *OrganizationsService) Accounts() ([]orgs.Account, error) { return s.orgs.Accounts() }
@@ -363,6 +368,45 @@ func (s *OrganizationsService) SharedProjects() []string {
 		}
 	}
 	return out
+}
+
+// ProjectHomes returns the projects of this computer that belong to an organization.
+func (s *OrganizationsService) ProjectHomes() []guests.Home {
+	if s.guests == nil {
+		return []guests.Home{}
+	}
+	return s.guests.Homes()
+}
+
+// MoveProject lets a project belong to another organization, or to none if account and org are empty. Whoever it is shared
+// with elsewhere loses it at once.
+func (s *OrganizationsService) MoveProject(projectID, account, org string) error {
+	if s.guests == nil {
+		return errNotSharing
+	}
+	p, err := s.project(projectID)
+	if err != nil {
+		return err
+	}
+	return s.guests.SetHome(p.ID, guests.Place{Account: account, Org: org})
+}
+
+// organizationOf returns the name of the organization that a project belongs to, or "" if the user is only in one.
+func organizationOf(store *guests.Store, memberships func() ([]orgs.Membership, error), projectID string) string {
+	if store == nil {
+		return ""
+	}
+	home := store.Home(projectID)
+	list, err := memberships()
+	if home == (guests.Place{}) || err != nil || len(list) < 2 {
+		return ""
+	}
+	for _, m := range list {
+		if m.Account == home.Account && m.Org == home.Org {
+			return m.Name
+		}
+	}
+	return ""
 }
 
 // Modes tells how much the AI CLIs in a project may do without asking, for whoever is about to share it.

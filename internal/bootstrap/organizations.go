@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/netip"
@@ -17,7 +18,6 @@ import (
 	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/adapter/ui"
-	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/org"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/local"
@@ -29,8 +29,11 @@ import (
 	"foxterm/protocol/cert"
 )
 
-// organizationsOn shows what is not released yet.
-func organizationsOn() bool { return os.Getenv("FOXTERM_ORGANIZATIONS") == "1" }
+// needsOrganization reports whether FoxTerm is locked without an organization. A build that somebody has made to work on
+// FoxTerm is not, unless they want to see that too.
+func needsOrganization(version string) bool {
+	return version != DevVersion || os.Getenv("FOXTERM_DEV_LOCK") == "1"
+}
 
 // team is all that has to do with the members of organizations: who they are, what is shared with them, and what they share.
 type team struct {
@@ -40,10 +43,17 @@ type team struct {
 	relays *host.Relays // the ways in over the internet
 	ways   *tickets
 
-	manager *sessions.Manager
-	remote  *host.Switch // set after newTeam
-	window  *ui.App
-	changed chan struct{} // the organizations, or the computers in them
+	// door is locked while the user is in no organization, see apply.
+	door *orgs.Door
+
+	manager   *sessions.Manager
+	remote    *host.Switch      // set after newTeam
+	computers *client.Computers // this one too
+	window    *ui.App
+	changed   chan struct{} // the organizations, the computers in them, or the door
+	// locked is what apply has done last. Only apply uses it.
+	locked  *bool
+	ctx     context.Context
 	stop    context.CancelFunc
 	running sync.WaitGroup
 	started atomic.Bool
@@ -54,13 +64,13 @@ type team struct {
 // the user, or a server that the user does not know about.
 func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, version string, inSession bool) *team {
 	t := &team{manager: manager, window: window, changed: make(chan struct{}, 1)}
-	refused := refuseOrganizations(organizationsOn(), inSession)
+	refused := refuseOrganizations(inSession)
 	if refused == nil {
 		var err error
-		t.guests, err = guests.Open(guests.Config{Grants: vault.File("grants.json"), Known: vault.File("known.json"), Met: vault.File("met.json"), Internet: vault.File("internet.json"), Screens: vault.File("screens.json"), OnChange: t.sharingChanged})
+		t.guests, err = guests.Open(guests.Config{Grants: vault.File("grants.json"), Known: vault.File("known.json"), Met: vault.File("met.json"), Internet: vault.File("internet.json"), Screens: vault.File("screens.json"), Homes: vault.File("homes.json"), OnChange: t.sharingChanged})
 		if err != nil {
 			log.Printf("cannot share with others: %v", err)
-			t.guests, refused = nil, err
+			t.guests, refused = nil, unreadable(vault, err)
 		}
 	}
 	name, err := os.Hostname()
@@ -86,9 +96,15 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, ve
 	if t.guests != nil {
 		if err := t.orgs.Tidy(); err != nil {
 			log.Printf("cannot share with others: %v", err)
-			t.guests, refused = nil, err // no guests are let in, see gate
+			t.guests, refused = nil, unreadable(vault, err) // no guests are let in, see gate
 		}
 	}
+	t.door = orgs.NewDoor(func() orgs.Lock {
+		if !needsOrganization(version) {
+			return orgs.Lock{}
+		}
+		return t.orgs.Lock()
+	})
 	ways := &tickets{orgs: t.orgs, had: map[ticketKey]ticket{}, off: map[guests.Place]bool{}}
 	t.ways = ways
 	t.relays = host.NewRelays(host.RelaysConfig{Dial: ways.asHost, Serve: func(ctx context.Context, c net.Conn, p guests.Place) { t.remote.ServeRelayed(ctx, c, p) }, OnChange: window.OrganizationsChanged})
@@ -103,14 +119,57 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, ve
 	return t
 }
 
-func refuseOrganizations(on, inSession bool) error {
-	switch {
-	case inSession:
-		return errors.New("Organizations are not available in a FoxTerm that was started from an AI session.")
-	case !on:
-		return errors.New("Organizations are not ready yet.")
+func refuseOrganizations(inSession bool) error {
+	if inSession {
+		return errors.New("This FoxTerm was started from an AI session, which must not use your organizations. Quit it, and start FoxTerm yourself.")
 	}
 	return nil
+}
+
+// unreadable says where to look, because FoxTerm stays locked until this is solved.
+func unreadable(folder hostkeys.Vault, err error) error {
+	return fmt.Errorf("FoxTerm cannot read what it has saved about your organizations, in the folder %s: %w", folder, err)
+}
+
+// refused returns why nobody may use the terminals now. Before there is a team, nobody may.
+func (t *team) refused() error {
+	if t == nil || t.door == nil {
+		return orgs.ErrLocked
+	}
+	return t.door.Refused()
+}
+
+// apply closes all ways to the terminals of this computer, and from here to others, or opens them again. The programs do not
+// notice it.
+func (t *team) apply(l orgs.Lock) {
+	t.window.OrganizationsChanged()
+	if t.locked != nil && *t.locked == l.Locked {
+		return // only the reason or the time is different
+	}
+	t.locked = &l.Locked
+	t.wake() // the computers of others
+	t.window.SessionsChanged()
+	if l.Locked {
+		t.manager.CloseViewers()
+		var all sync.WaitGroup
+		all.Go(func() { _ = t.remote.Set(false, 0) })
+		all.Go(t.computers.Close)
+		all.Wait()
+		return
+	}
+	if err := t.computers.Start(); err != nil {
+		log.Printf("cannot connect to other computers: %v", err)
+	}
+	t.letIn()
+}
+
+// letIn turns on remote access if the user wants that. The app also works without it, and the settings page shows the error.
+func (t *team) letIn() {
+	if on, port := t.window.RemoteAccess(); on && t.refused() == nil {
+		if err := t.remote.Set(true, port); err != nil {
+			log.Printf("cannot turn on remote access: %v", err)
+		}
+	}
 }
 
 // gate is for the connections of guests, or nil if there are none.
@@ -125,6 +184,9 @@ func (t *team) gate() *host.Sharing {
 
 // listen opens the port. The way in for guests does not even answer as long as nothing is shared.
 func (t *team) listen(port int, admit func(from, to netip.Addr) error) (net.Listener, error) {
+	if err := t.refused(); err != nil {
+		return nil, err // whatever the settings say
+	}
 	if t.guests == nil {
 		return listenRemote(port, admit, nil)
 	}
@@ -134,6 +196,11 @@ func (t *team) listen(port int, admit func(from, to netip.Addr) error) (net.List
 func (t *team) orgsChanged() {
 	t.window.OrganizationsChanged()
 	t.setRelays()
+	t.door.Changed()
+	t.wake()
+}
+
+func (t *team) wake() {
 	select {
 	case t.changed <- struct{}{}:
 	default:
@@ -164,7 +231,7 @@ func (t *team) projectRemoved(id string) {
 	if t == nil || t.guests == nil {
 		return
 	}
-	if err := t.guests.Take(func(g access.Grant) bool { return g.Project == id }); err != nil {
+	if err := t.guests.ForgetProject(id); err != nil {
 		log.Printf("cannot forget who a project was shared with: %v", err)
 	}
 }
@@ -192,8 +259,8 @@ func (t *team) setRelays() {
 }
 
 func (t *team) start() {
-	ctx, stop := context.WithCancel(context.Background())
-	t.stop = stop
+	t.ctx, t.stop = context.WithCancel(context.Background())
+	ctx := t.ctx
 	if t.guests == nil {
 		return
 	}
@@ -202,7 +269,9 @@ func (t *team) start() {
 	t.running.Go(func() { t.orgs.Run(ctx) })
 	t.running.Go(func() {
 		for {
-			if list, err := t.orgs.Memberships(); err == nil {
+			if t.refused() != nil {
+				t.others.Set(nil)
+			} else if list, err := t.orgs.Memberships(); err == nil {
 				t.others.Set(orgHosts(list))
 			}
 			select {
@@ -213,6 +282,9 @@ func (t *team) start() {
 		}
 	})
 }
+
+// guard keeps to what the door says, from when the window can show it.
+func (t *team) guard() { t.running.Go(func() { t.door.Run(t.ctx, t.apply) }) }
 
 func orgHosts(list []orgs.Membership) []client.OrgHost {
 	var out []client.OrgHost

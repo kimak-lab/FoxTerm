@@ -113,7 +113,7 @@
 									<Empty.Root class="h-full">
 										<Empty.Header>
 											<Empty.Media variant="icon"><FolderPlusIcon /></Empty.Media>
-											<Empty.Title>{project ? 'No terminals yet' : 'No projects yet'}</Empty.Title>
+											<Empty.Title>{project ? 'No terminals yet' : organizations.focus ? `No projects in ${organizations.focus.name} yet` : 'No projects yet'}</Empty.Title>
 											<Empty.Description>
 												{projects.owner && !mayOpen ? 'What is opened in this project appears here.' : project ? 'Open Claude Code, Codex, or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
 											</Empty.Description>

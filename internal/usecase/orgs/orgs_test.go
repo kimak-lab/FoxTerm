@@ -373,6 +373,9 @@ func TestRefused(t *testing.T) {
 	n := 0
 	for i := range v.NumMethod() {
 		m := v.Type().Method(i)
+		if m.Name == "Lock" {
+			continue // it says why, see TestLock
+		}
 		var args []reflect.Value
 		strs := 0
 		for j := 1; j < m.Type.NumIn(); j++ {

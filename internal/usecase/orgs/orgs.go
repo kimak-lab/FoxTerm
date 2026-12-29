@@ -64,6 +64,8 @@ type Service struct {
 	memberships       []*membership
 	woken             chan struct{}    // closed when Run has to look again
 	happened          map[place]*queue // see happened.go
+	silent            map[string]bool  // the accounts whose server does not answer, see lock.go
+	founding          map[string]founded
 }
 
 func New(cfg Config) *Service {
@@ -520,6 +522,47 @@ func (s *Service) AllOrganizations(ctx context.Context, id string) ([]api.Organi
 
 func (s *Service) CreateOrganization(ctx context.Context, id string, o api.NewOrganization) (api.Invitation, error) {
 	return get[api.Invitation](ctx, s, id, "POST", api.PathOperatorOrgs, o)
+}
+
+// founded is an organization that the user has made for themselves, and has not joined yet.
+type founded struct{ name, link string }
+
+// Found makes an organization with the user as its Owner. They have to run the server, or become the one who does with the code
+// from its log. If only the last step has failed, trying again does not make another organization.
+func (s *Service) Found(ctx context.Context, id, secret, name string) (api.Accepted, error) {
+	if strings.TrimSpace(secret) != "" {
+		if err := s.Claim(ctx, id, secret); err != nil {
+			return api.Accepted{}, err
+		}
+	}
+	name = strings.TrimSpace(name)
+	s.mu.Lock()
+	made := s.founding[id]
+	s.mu.Unlock()
+	if made.link == "" || made.name != name {
+		me, err := get[api.Me](ctx, s, id, "GET", api.PathMe, nil)
+		if err != nil {
+			return api.Accepted{}, err
+		}
+		invitation, err := s.CreateOrganization(ctx, id, api.NewOrganization{Name: name, Owner: me.Person.Email})
+		if err != nil {
+			return api.Accepted{}, err
+		}
+		made = founded{name, invitation.Link}
+		s.mu.Lock()
+		if s.founding == nil {
+			s.founding = map[string]founded{}
+		}
+		s.founding[id] = made
+		s.mu.Unlock()
+	}
+	out, err := s.Accept(ctx, id, made.link)
+	if err == nil {
+		s.mu.Lock()
+		delete(s.founding, id)
+		s.mu.Unlock()
+	}
+	return out, err
 }
 
 // KnowOwners says that the user, who runs the server, knows the Owners of an organization after a restore.

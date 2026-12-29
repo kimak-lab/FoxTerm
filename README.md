@@ -16,6 +16,9 @@
 
 FoxTerm is a desktop app for Linux and Windows for running interactive Claude Code and Codex sessions and shells. It is also an MCP server that lets other agents control its AI sessions, while you watch and answer their permission dialogs yourself.
 
+> [!IMPORTANT]
+> **From version 0.15, FoxTerm needs an organization.** It stays locked until you are a member of one, on a [FoxTerm Server](server/docs/install.md) that you or your company runs. You can run a server on your own computer, only for yourself. [What this means, also before you update](docs/organizations.md#foxterm-needs-an-organization)
+
 - **Projects**: one folder is one project, with as many terminals as you need, side by side in a grid that you can rearrange.
 - **Sessions that continue**: projects and terminals are saved, and Claude Code and Codex pick up their last conversation.
 - **Status at a glance**: the window title tells you how many sessions are waiting for you.
@@ -47,6 +50,8 @@ On Windows, in PowerShell:
 ```powershell
 irm https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.ps1 | iex
 ```
+
+When you open FoxTerm for the first time, it asks for the address of your server. If there is none yet, [install one](server/docs/install.md): on [this computer](server/docs/install.md#only-for-this-computer), or on another one that everybody can reach.
 
 The scripts, [`install.sh`](install.sh) and [`install.ps1`](install.ps1), install the latest release for the current user, after checking its signature. Nothing is installed if the check fails. Run the same command again to update.
 
@@ -140,6 +145,7 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
   The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
 - **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way. This is not for agents on your other computers, which have a setting of their own under **Remote access**.
 - **Remote access**: whether your other computers may connect, which ones, which projects their agents may use, whether you confirm the prompts of these agents, and a log. See below. This is off by default.
+- **Organizations**: the servers that you are signed in to, your organizations with their members, and your devices. See [the guide](docs/organizations.md).
 - **Browser**: the browser for [pages of your projects](#browser), and its profiles.
 
 Program paths apply to terminals opened from then on. They take precedence over `CLAUDE_BIN`, `CODEX_BIN`, and `SHELL`. Windows does not use `SHELL`: the default there is PowerShell 7, or else Windows PowerShell.

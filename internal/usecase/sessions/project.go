@@ -61,6 +61,9 @@ func (m *Manager) Modes(projectID string) []Mode {
 
 // CreateProject registers a folder as a project. An empty name is derived from the folder name.
 func (m *Manager) CreateProject(name, path string) (session.Project, error) {
+	if err := m.Locked(); err != nil {
+		return session.Project{}, err
+	}
 	if err := m.cfg.Folders.Check(path); err != nil {
 		return session.Project{}, err
 	}
@@ -100,6 +103,9 @@ func (m *Manager) takenLocked(self *project, name, path string) error {
 // UpdateProject changes the name, the folder, or both; an empty value is left as it is. Terminals
 // keep running, in the working folder they already have.
 func (m *Manager) UpdateProject(name, newName, path string) (session.Project, error) {
+	if err := m.Locked(); err != nil {
+		return session.Project{}, err
+	}
 	if newName == "" && path == "" {
 		return session.Project{}, errors.New("Give a new name, a new folder, or both.")
 	}
@@ -141,6 +147,9 @@ func (m *Manager) UpdateProject(name, newName, path string) (session.Project, er
 
 // RenameProject is UpdateProject for the UI, which refers to projects by ID.
 func (m *Manager) RenameProject(id, name string) (session.Project, error) {
+	if err := m.Locked(); err != nil {
+		return session.Project{}, err
+	}
 	if err := session.CheckName(name); err != nil {
 		return session.Project{}, err
 	}
@@ -164,6 +173,9 @@ func (m *Manager) RenameProject(id, name string) (session.Project, error) {
 // old folder while it exists. If it is gone, they could never be reopened there, so they are reopened
 // in the new one. Running programs are not affected.
 func (m *Manager) ChangeProjectFolder(id, path string) (session.Project, error) {
+	if err := m.Locked(); err != nil {
+		return session.Project{}, err
+	}
 	if err := m.cfg.Folders.Check(path); err != nil {
 		return session.Project{}, err
 	}
@@ -219,6 +231,9 @@ func (m *Manager) movedFolder(path, from, to string) string {
 // MoveProject pins or unpins a project and puts it before another one of that group. If before is
 // empty, or not in that group anymore, the project goes to the end of the group.
 func (m *Manager) MoveProject(id, before string, pinned bool) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	p, err := m.projectByIDLocked(id)
 	if err != nil {
@@ -242,6 +257,9 @@ func (m *Manager) MoveProject(id, before string, pinned bool) error {
 
 // ProjectFolder returns the folder of a project, if it still exists.
 func (m *Manager) ProjectFolder(id string) (string, error) {
+	if err := m.Locked(); err != nil {
+		return "", err
+	}
 	m.mu.Lock()
 	p, err := m.projectByIDLocked(id)
 	if err != nil {
@@ -259,6 +277,9 @@ func (m *Manager) ProjectFolder(id string) (string, error) {
 // DeleteProject removes a project without terminals on behalf of MCP. Unlike RemoveProject, it
 // never closes a terminal, because that could be a shell the user is working in.
 func (m *Manager) DeleteProject(name string) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	i, err := m.projectIndexLocked(name)
 	if err == nil {
@@ -302,6 +323,9 @@ func (m *Manager) projectByIDLocked(id string) (*project, error) {
 
 // SetLayout saves the terminal layout arranged by the user.
 func (m *Manager) SetLayout(id string, rows []session.Row) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	m.mu.Lock()
 	i := slices.IndexFunc(m.projects, func(p *project) bool { return p.id == id })
 	if i < 0 {
@@ -316,6 +340,9 @@ func (m *Manager) SetLayout(id string, rows []session.Row) error {
 
 // RemoveProject closes all terminals of a project, then removes it from the list. Its folder is not touched.
 func (m *Manager) RemoveProject(id string) error {
+	if err := m.Locked(); err != nil {
+		return err
+	}
 	for {
 		m.mu.Lock()
 		i := slices.IndexFunc(m.projects, func(p *project) bool { return p.id == id })

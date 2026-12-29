@@ -1,6 +1,8 @@
 # Install FoxTerm Server
 
-> **Not ready to use.** Nobody from outside has reviewed its security yet. This guide is for trying it.
+> Nobody from outside has reviewed its security yet. If you can, keep it in your own network or VPN.
+
+To use FoxTerm alone on one computer, go to [Only for this computer](#only-for-this-computer). The rest is for a server that several computers use.
 
 You need a computer that runs Linux with [Docker](https://docs.docker.com/engine/install/) and its Compose plugin, a name for it such as `foxterm.example.com`, and a login provider that everybody has an account at. The server runs PostgreSQL next to it, with a small amount of data: people, computers, organizations with their groups, invitations, and a log.
 
@@ -37,7 +39,7 @@ docker compose run --rm api doctor
 
 `setup.sh` asks for the address and the provider, and writes `.env` with passwords that it makes. `doctor` checks the settings, the database, the provider, the clock, and whether the address leads to this server.
 
-For **GitHub**, enter anything as the provider, and then replace the three lines with `FOXTERM_OIDC_` in `.env` by `FOXTERM_GITHUB_CLIENT_ID` and `FOXTERM_GITHUB_CLIENT_SECRET`.
+For **GitHub**, enter `github` as the address of the provider.
 
 ### Become the operator
 
@@ -47,7 +49,32 @@ The server writes a code to its log, which works once:
 docker compose logs api | grep code=
 ```
 
-In FoxTerm, open **Settings > Organizations**, choose **Sign in to a server**, and enter the code. (While this is not ready, FoxTerm only shows Organizations if it was started with `FOXTERM_ORGANIZATIONS=1`.) As the operator, you make organizations and invite the first Owner of each. You do not see who is in them.
+In FoxTerm, choose **Sign in to a server**, and enter the address. Then enter the code and a name for your organization. You are its Owner, and FoxTerm opens.
+
+If you are in an organization already, these are in **Settings > Organizations**. As the operator, you can make more organizations there, and invite the first Owner of each. You do not see who is in them.
+
+## Only for this computer
+
+A server that only you use needs no name, no certificate, and no open port. It still needs Docker and a login provider, because it has no passwords of its own. **Other computers cannot use it**, so you cannot share anything with somebody else. To change that later, install a server with a name, and make a new organization there.
+
+1. At GitHub, make an [OAuth app](https://github.com/settings/developers) with the homepage `http://localhost:8080` and the callback `http://localhost:8080/callback`. Another provider works too, if it allows an address with `http://localhost`.
+2. Get the files and the image, and answer the questions with `http://localhost:8080`, `github`, and the two values of the OAuth app:
+
+   ```bash
+   git clone https://github.com/kimak-lab/FoxTerm
+   cd FoxTerm
+   docker build -f server/Dockerfile -t foxterm-server .
+   cd server/deploy
+   ./setup.sh
+   docker compose up -d
+   docker compose logs api | grep code=
+   ```
+
+3. In FoxTerm, choose **Sign in to a server**, and enter `http://localhost:8080`, with `http://`. Then enter the code from the log and a name for your organization.
+
+On Windows, run these commands in WSL with Docker Desktop. Nobody has tried that yet.
+
+`setup.sh` opens the port only for this computer (`FOXTERM_PORT=127.0.0.1:8080`). Keep it so: the server has no HTTPS then. Docker starts the server again with the computer. While it does not run, FoxTerm works for [7 days](../../docs/organizations.md#foxterm-needs-an-organization).
 
 ## The certificate
 

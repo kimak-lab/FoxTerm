@@ -1,0 +1,49 @@
+<script lang="ts">
+	import ChevronIcon from '@lucide/svelte/icons/chevrons-up-down';
+	import OrganizationIcon from '@lucide/svelte/icons/building-2';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import { keyOf, labelOf, waitingBy } from '#lib/domain/focus.ts';
+	import { needsYou } from '#lib/state/labels.ts';
+	import { organizations } from '#lib/state/organizations.svelte.ts';
+	import { projects } from '#lib/state/projects.svelte.ts';
+
+	const ALL = 'All organizations';
+
+	const list = $derived(organizations.memberships.map((m) => ({ key: keyOf(m), label: labelOf(m, organizations.memberships) })));
+	const chosen = $derived(keyOf(organizations.focus));
+	const label = $derived(list.find((o) => o.key === chosen)?.label ?? ALL);
+	const waiting = $derived(waitingBy(projects.local, (id) => organizations.homeOf(id), (p) => p.terminals?.filter(needsYou).length ?? 0));
+	/** What needs the user in projects that are not in the list now. */
+	const elsewhere = $derived(chosen ? [...waiting].reduce((sum, [key, count]) => (key === chosen ? sum : sum + count), 0) : 0);
+	const elsewhereLabel = $derived(`${elsewhere} ${elsewhere === 1 ? 'terminal needs' : 'terminals need'} you in other organizations`);
+</script>
+
+{#if list.length > 1}
+	<div class="border-b p-2">
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger>
+				{#snippet child({ props })}
+					<Sidebar.MenuButton {...props} title={elsewhere ? elsewhereLabel : label} aria-label="Organization: {label}{elsewhere ? `. ${elsewhereLabel}` : ''}">
+						<OrganizationIcon />
+						<span class="min-w-0 flex-1 truncate">{label}</span>
+						{#if elsewhere}<span class="shrink-0 text-xs text-amber-600 dark:text-amber-400">{elsewhere} elsewhere</span>{/if}
+						<ChevronIcon class="text-muted-foreground" />
+					</Sidebar.MenuButton>
+				{/snippet}
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="start" class="max-w-80 min-w-(--bits-dropdown-menu-anchor-width)">
+				<DropdownMenu.RadioGroup value={chosen} onValueChange={(key) => projects.focusOn(key)}>
+					<DropdownMenu.RadioItem value="" closeOnSelect>{ALL}</DropdownMenu.RadioItem>
+					{#each list as o (o.key)}
+						{const count = $derived(waiting.get(o.key))}
+						<DropdownMenu.RadioItem value={o.key} closeOnSelect>
+							<span class="min-w-0 flex-1 truncate" title={o.label}>{o.label}</span>
+							{#if count}<span class="shrink-0 text-xs text-amber-600 dark:text-amber-400">{count} waiting</span>{/if}
+						</DropdownMenu.RadioItem>
+					{/each}
+				</DropdownMenu.RadioGroup>
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
+	</div>
+{/if}

@@ -3,7 +3,6 @@ package ui
 import (
 	"bytes"
 	"encoding/json"
-	"log"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -37,9 +36,7 @@ func (a *App) follow() {
 				a.app.Event.Emit("browser-uses", a.parts.Browsers.Uses())
 			}
 		}()
-		if err := a.parts.Computers.Start(); err != nil {
-			log.Printf("cannot connect to other computers: %v", err)
-		}
+		a.parts.Started()
 	})
 }
 
@@ -50,6 +47,9 @@ func (a *App) followSessions() {
 	rules := notify.NewRules(a.notices)
 	// everything returns the terminals of this computer and of the others, for notifications.
 	everything := func() ([]session.Info, map[string]notify.Remote) {
+		if manager.Locked() != nil {
+			return nil, nil // the user could not open them
+		}
 		others, remote := otherSessions(computers.List(), a.prefs.get().Notifications.Computers)
 		return append(manager.List(), others...), remote
 	}
@@ -76,12 +76,12 @@ func (a *App) followSessions() {
 			sessions, _ := everything()
 			a.notices.open(id, sessions, a.Show, func(t target) { a.app.Event.Emit("open-terminal", t) })
 		}
+		due.Stop()
+		sessions, remote := everything()
 		if t := windowTitle(a.parts.Terminals.Waiting()); t != shown {
 			a.window.SetTitle(t)
 			shown = t
 		}
-		due.Stop()
-		sessions, remote := everything()
 		a.notices.follow(sessions)
 		choices := a.prefs.get().Notifications
 		state := notify.State{

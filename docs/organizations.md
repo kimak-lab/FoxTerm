@@ -3,7 +3,18 @@
 Let people of your organization watch the terminals of a project on your computer, write prompts with you, or work in them, while the project stays where it is. You choose each project, each person, and what they can do, on the computer that has the project.
 
 > [!WARNING]
-> **Not ready to use.** This is being written, and its security was not reviewed yet by anybody else. FoxTerm only shows it if it was started with `FOXTERM_ORGANIZATIONS=1`. It has run between containers on one Linux computer, not between two computers, and not on Windows or macOS.
+> **The security of sharing was not reviewed yet by anybody else.** It has run between containers on one Linux computer, not between two computers, and not on Windows or macOS. Nothing is shared until you choose it.
+
+## FoxTerm needs an organization
+
+From version 0.15, FoxTerm is locked until you are in an organization. One is enough, also if you are its only member. Before you update from an older version, [install a server](../server/docs/install.md), or ask for an invitation to one.
+
+- **While FoxTerm is locked,** the window only shows how to sign in or join. Agents get an error, your other computers and your colleagues cannot connect, and you do not get notifications of terminals. You can still update FoxTerm.
+- **Programs keep running.** If FoxTerm locks while you work, for example because you were removed, the programs in your terminals do not notice it. You see them again after you join an organization. Your projects are never deleted. To end the programs, select **Stop all terminals and quit**.
+- **If the server does not answer,** FoxTerm keeps working for 7 days after its last answer, also after a restart. After a few minutes, the window says how much time is left. When the server answers again, all is as before.
+- **Agents cannot unlock it.** They have no tool to sign in or to join.
+
+This is a rule for how FoxTerm is used. It does not protect the files on your computer, and does not stop somebody who changes the code of FoxTerm or the clock of their computer.
 
 ## What you need
 
@@ -13,12 +24,25 @@ Let people of your organization watch the terminals of a project on your compute
 
 ## Sign in and join
 
+These buttons are on the first page of FoxTerm, as long as you are in no organization.
+
 1. Open **Settings > Organizations**, and select **Join with an invitation**. An Admin of your organization sends you the link, which works once.
 2. Your browser opens to sign in. Check that the page has the name of your computer before you continue.
 
 You can be signed in to several servers, and be in several organizations.
 
 The page shows the key of each organization. Compare it once with an Owner, over a phone call or in person, if you want to be sure that nobody is between you and the server.
+
+## Work in one organization at a time
+
+If you are in several organizations, choose one at the top of the sidebar. The window then shows only its projects, and the computers of its members. **All organizations** shows everything again.
+
+- **Nothing stops.** Terminals and agents in the other projects keep running. You still get their notifications, with the name of the organization, and the top of the sidebar says how many terminals need you elsewhere. Selecting a notification goes there.
+- **Each project belongs to one organization, or to none.** A new project belongs to the one that you look at. To change it, open the menu of the project, and select **Organization**. Projects that belong to none are always shown, and so are your own other computers. Projects that agents create start without one.
+- **You can only share a project with the organization that it belongs to.** One that belongs to none belongs to the organization that you share it with. If you move a project, whoever it is shared with loses it at once. FoxTerm asks you first.
+- If you leave an organization, or sign out of its server, its projects stay on this computer, and belong to none.
+
+This only changes what you see. It does not keep the projects apart: agents can still see all of them. If the work of two customers must be separate, use another user account of the computer for each. The server does not learn which projects belong to an organization, only which ones you share.
 
 ## Share a project
 

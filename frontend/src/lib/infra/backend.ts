@@ -19,4 +19,5 @@ export { Install, Kind as BrowserKind } from '../../../bindings/foxterm/internal
 export { Extension, Kind as ScreenKind } from '../../../bindings/foxterm/internal/domain/screen';
 export { Kind, Status } from '../../../bindings/foxterm/internal/domain/session';
 export { OtherSessions, Theme } from '../../../bindings/foxterm/internal/domain/settings';
+export { Reason as LockReason } from '../../../bindings/foxterm/internal/usecase/orgs';
 export { Role } from '../../../bindings/foxterm/protocol/api';

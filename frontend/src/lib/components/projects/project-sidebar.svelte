@@ -22,11 +22,13 @@
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import ProjectMenu from '#lib/components/projects/project-menu.svelte';
 	import type { ProjectActions } from '#lib/state/shell.svelte.ts';
+	import OrganizationSwitcher from '#lib/components/organization/organization-switcher.svelte';
 	import TeamComputer from '#lib/components/organization/team-computer.svelte';
 	import SidebarResizer from '#lib/components/shell/sidebar-resizer.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import { shownIn } from '#lib/domain/focus.ts';
 	import { drop, hit, step, type Place } from '#lib/domain/order.ts';
 	import { inProject, nameOf } from '#lib/domain/people.ts';
 	import { wayLabel } from '#lib/domain/sharing.ts';
@@ -84,7 +86,7 @@
 	async function move(p: Project, to: Place) {
 		actions.move(p, to);
 		await tick();
-		const list = projects.siblings(p.id);
+		const list = projects.shownSiblings(p.id);
 		const now = list.find((q) => q.id === p.id);
 		const group = list.filter((q) => q.pinned === now?.pinned);
 		if (now) announcement = `${p.name}, ${now.pinned ? 'pinned, ' : ''}position ${group.indexOf(now) + 1} of ${group.length}`;
@@ -100,7 +102,7 @@
 		const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : undefined;
 		if (!by || !e.altKey || e.ctrlKey || e.shiftKey || e.metaKey || !onProject(e)) return;
 		e.preventDefault();
-		const to = step(projects.siblings(p.id), p.id, by);
+		const to = step(projects.shownSiblings(p.id), p.id, by);
 		if (to) void moveFocused(p, to);
 	}
 
@@ -123,7 +125,7 @@
 			return { id: row.dataset.project!, top, bottom };
 		});
 		const at = x >= box.left && x <= box.right ? hit(rows, y) : undefined;
-		const to = at && drop(projects.siblings(id), id, at.over, at.after);
+		const to = at && drop(projects.shownSiblings(id), id, at.over, at.after);
 		drag = to ? { id, to, ...at } : { id };
 	}
 
@@ -131,7 +133,7 @@
 		if (!canceled) aim(end);
 		const dropped = drag;
 		drag = undefined;
-		const p = dropped && projects.siblings(dropped.id).find((q) => q.id === dropped.id);
+		const p = dropped && projects.shownSiblings(dropped.id).find((q) => q.id === dropped.id);
 		if (p && dropped.to && !canceled) void moveFocused(p, dropped.to);
 	}
 
@@ -255,11 +257,12 @@
 			<img src={logo} alt="" class="size-5" />
 			<h1 class="text-sm font-medium">Projects</h1>
 		</Sidebar.Header>
+		<OrganizationSwitcher />
 		<!-- Scrolling moves the projects under a pointer that stays where it is. -->
 		<Sidebar.Content bind:ref={list} onscroll={() => drag && aim(manager.dragOperation)}>
 			<Sidebar.Group>
 				<Sidebar.Menu>
-					{@render rows(projects.local)}
+					{@render rows(projects.local.filter((p) => projects.shown(p.id)))}
 				</Sidebar.Menu>
 			</Sidebar.Group>
 			{#each projects.computers as c (c.id)}
@@ -295,7 +298,7 @@
 					</Sidebar.Menu>
 				</Sidebar.Group>
 			{/each}
-			{#each projects.team as c (c.id)}<TeamComputer computer={c} {settingsOpen} onshow={show} onselect={select} onnew={actions.newTerminal} />{/each}
+			{#each projects.team.filter((c) => shownIn(organizations.focus, c)) as c (c.id)}<TeamComputer computer={c} {settingsOpen} onshow={show} onselect={select} onnew={actions.newTerminal} />{/each}
 		</Sidebar.Content>
 		<p class="sr-only" aria-live="polite">{announcement}</p>
 		<Sidebar.Footer>
