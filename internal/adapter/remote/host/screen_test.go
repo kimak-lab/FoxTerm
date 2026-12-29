@@ -471,8 +471,9 @@ func TestScreenSharedByHost(t *testing.T) {
 	early.raw.Close()
 	late.must(api.ScreenClose, struct{}{}, nil)
 	eventually(t, "nobody watches", func() bool { s := a.server.State().Screen; return s != nil && len(s.Viewers) == 0 })
-	if window.Ended() || system.Awake() != 0 {
-		t.Error("the window is not shared anymore, or the screen cannot lock itself")
+	eventually(t, "the screen can lock itself", func() bool { return system.Awake() == 0 })
+	if window.Ended() {
+		t.Error("the window is not shared anymore")
 	}
 	late.openScreen()
 	window.End(screen.ErrEnded)

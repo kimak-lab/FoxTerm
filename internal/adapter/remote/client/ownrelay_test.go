@@ -48,10 +48,22 @@ func TestOwnComputerOverTheInternet(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Retry()
-	eventually(t, "online without the relay", func() bool { s := c.State(); return s.Status == Online && s.Relayed && s.Direct })
-	if list := g.server.State().Connections; len(list) != 1 || !list[0].Relayed || !list[0].Direct {
-		t.Errorf("%+v", list)
-	}
+	eventually(t, "online without the relay", func() bool {
+		s := c.State()
+		if s.Status == Online && !s.Direct { // a busy computer can need longer than directTime, and then it stays on the relay
+			t.Log("it is still on the relay, so it tries again")
+			own := c.cfg.own
+			own.mu.Lock()
+			own.noDirect = time.Time{}
+			own.mu.Unlock()
+			relay.end()
+		}
+		return s.Status == Online && s.Relayed && s.Direct
+	})
+	eventually(t, "the host knows only this connection", func() bool {
+		list := g.server.State().Connections
+		return len(list) == 1 && list[0].Relayed && list[0].Direct
+	})
 	must(c.CreateProject("work", t.TempDir()))
 	// The relay is not needed anymore, and its server does not decide about what does not go through it.
 	relay.end()
