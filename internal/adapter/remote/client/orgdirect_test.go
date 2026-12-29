@@ -284,7 +284,9 @@ func TestOnlyOneWay(t *testing.T) {
 func TestDirectOutlivesItsCertificate(t *testing.T) {
 	g, _, _ := withHoles(t)
 	g.mu.Lock()
-	g.life = -cert.Tolerance + 6*time.Second
+	// More than trustEvery, when the next one comes, and less than this test watches. Certificates only know whole seconds, so
+	// with 6 there was sometimes no time left on a busy computer.
+	g.life = -cert.Tolerance + 7500*time.Millisecond
 	g.mu.Unlock()
 	g.give(g.project("shop"))
 	g.approveBudi()
