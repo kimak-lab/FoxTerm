@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-This is also for FoxTerm Server, which has no release yet.
+This is also for FoxTerm Server, which is not ready to use yet.
 
 Security fixes are only made for the [latest release](https://github.com/kimak-lab/FoxTerm/releases/latest). Update before you report a problem, if you can.
 

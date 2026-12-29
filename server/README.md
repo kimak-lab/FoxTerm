@@ -1,6 +1,6 @@
 # FoxTerm Server
 
-> **Not ready to use.** This is being written. There is no release, its security was not reviewed yet, and anything can still change.
+> **Not ready to use.** This is being written. Its security was not reviewed yet, and anything can still change.
 
 The server that you run yourself, so that the people of an organization know each other's computers in [FoxTerm](../README.md). It says who somebody is and which computers are theirs. What they may do on a computer is only decided there, by its owner. It never sees what is in a terminal.
 

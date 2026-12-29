@@ -1,6 +1,6 @@
 # Install FoxTerm Server
 
-> **Not ready to use.** There is no release yet. This guide is for trying it.
+> **Not ready to use.** Nobody from outside has reviewed its security yet. This guide is for trying it.
 
 You need a computer that runs Linux with [Docker](https://docs.docker.com/engine/install/) and its Compose plugin, a name for it such as `foxterm.example.com`, and a login provider that everybody has an account at. The server runs PostgreSQL next to it, with a small amount of data: people, computers, organizations with their groups, invitations, and a log.
 
@@ -178,8 +178,6 @@ FOXTERM_IMAGE=ghcr.io/kimak-lab/foxterm-server:latest
 | `latest` | The newest release |
 | `1.2.3` | One release. Use this to decide yourself when to change the version |
 | `edge` | Made from `main` now and then, to try what is not released |
-
-Until there is a release, only `edge` can be there.
 
 GitHub signs each image as made by our workflow from the code in this repository. To check that with the [GitHub CLI](https://cli.github.com):
 
