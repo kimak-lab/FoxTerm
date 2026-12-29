@@ -1,14 +1,16 @@
 # Build this from the folder above: docker build -f server/Dockerfile -t foxterm-server .
-FROM golang:1.27-alpine AS build
+# Go builds for the other platform by itself, which is much faster than to emulate that one.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 COPY protocol ./protocol
 COPY server/go.mod server/go.sum ./server/
 WORKDIR /src/server
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY server ./
-ARG VERSION=dev
+ARG VERSION=dev TARGETOS TARGETARCH
+ENV GOOS=$TARGETOS GOARCH=$TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -ldflags="-w -s -X main.version=$VERSION" -o /out/foxterm-server ./cmd/foxterm-server \
- && go run ./internal/notices > /out/THIRD_PARTY_NOTICES \
+ && GOOS= GOARCH= go run ./internal/notices > /out/THIRD_PARTY_NOTICES \
  && cp LICENSE /out/LICENSE && mkdir -p /out/keys /out/tls /out/run
 
 # There is nothing else in it: no shell, and no other programs.

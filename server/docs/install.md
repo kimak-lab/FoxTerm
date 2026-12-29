@@ -165,9 +165,42 @@ After `leaked`, no computer lets anybody in, or connects to another one, until i
 
 Make a new backup of the keys afterwards.
 
+## Use the image from GitHub
+
+Instead of building the server, you can download it, for amd64 and arm64. Add one line to `.env`:
+
+```bash
+FOXTERM_IMAGE=ghcr.io/kimak-lab/foxterm-server:latest
+```
+
+| Tag | |
+|---|---|
+| `latest` | The newest release |
+| `1.2.3` | One release. Use this to decide yourself when to change the version |
+| `edge` | Made from `main` now and then, to try what is not released |
+
+Until there is a release, only `edge` can be there.
+
+GitHub signs each image as made by our workflow from the code in this repository. To check that with the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify oci://ghcr.io/kimak-lab/foxterm-server:latest --repo kimak-lab/FoxTerm
+```
+
 ## Update
 
-Make a backup, then build the new version and start it. The database is changed as needed:
+[Make a backup](#backups) first. The database is changed as needed, and an older version may not work with it afterwards.
+
+With the image from GitHub:
+
+```bash
+cd server/deploy
+git pull # compose.yaml can change too
+docker compose pull
+docker compose up -d
+```
+
+If you build it yourself:
 
 ```bash
 git pull

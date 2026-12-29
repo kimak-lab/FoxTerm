@@ -188,3 +188,5 @@ git push origin v1.2.3
 ```
 
 A tag such as `v1.2.3-rc.1` makes a prerelease. Releases are signed with the `RELEASE_KEY` secret of the `release` environment.
+
+The same tag also starts `server.yml`, which tests the server and then waits for an approval of its own. Approve it to publish the image `ghcr.io/kimak-lab/foxterm-server`, or reject it to release only the app. To publish the image `edge` from `main`, run `gh workflow run server.yml --ref main`. On another branch, this only tests. The image is signed by GitHub for this workflow, not with `RELEASE_KEY`.
