@@ -1,0 +1,155 @@
+package store
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"foxterm/server/internal/testdb"
+)
+
+func TestBackup(t *testing.T) {
+	_, old, _ := setup(t)
+	ctx := t.Context()
+	if _, err := old.Exec(ctx, `UPDATE persons SET name = E'Tab\t"quote" \\N é\n' WHERE id = 'rani'; UPDATE organizations SET number = 7, root = '\x00ff0a'; UPDATE claim SET claimed = now();
+		INSERT INTO directory_users (org, id, user_name, address, active, gone) VALUES ('a', 'u-out', 'out', 'out@example.com', true, true)`); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := Backup(ctx, old.Config().ConnString(), &b); err != nil {
+		t.Fatal(err)
+	}
+	owner, api := testdb.New(t)
+	at, err := Restore(ctx, owner, api, bytes.NewReader(b.Bytes()))
+	if err != nil || time.Since(at) > time.Minute {
+		t.Fatal(at, err)
+	}
+	next, err := pgx.Connect(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close(ctx)
+	dump := func(c *pgx.Conn, table, order string) (out string) {
+		t.Helper()
+		if err := c.QueryRow(ctx, "SELECT coalesce(json_agg(x ORDER BY "+order+"), '[]')::text FROM "+table+" x").Scan(&out); err != nil {
+			t.Fatal(table, err)
+		}
+		return out
+	}
+	for table, order := range map[string]string{"persons": "id", "devices": "id", "operators": "person", "claim": "one", "revoked": "id",
+		"(SELECT id, org, person, role, joined FROM members)": "id", "groups": "org, id", "group_members": "org, member", "policies": "org", "log": "org, id"} {
+		if a, b := dump(old, table, order), dump(next, table, order); a != b || a == "[]" {
+			t.Errorf("%s:\n%s\n%s", table, a, b)
+		}
+	}
+	var good bool
+	if err := next.QueryRow(ctx, `SELECT bool_and(review AND confirm = EXISTS (SELECT FROM members m WHERE m.org = organizations.id) AND epoch > 1700000000 AND number = 1 AND logged = 2 AND signed IS NULL AND root = '\x00ff0a') AND count(*) = 3 FROM organizations`).Scan(&good); err != nil || !good {
+		t.Error("organizations:", dump(next, "organizations", "id"), err)
+	}
+	// Certificates from after the backup have a higher generation than the one in it.
+	if err := next.QueryRow(ctx, "SELECT bool_and(generation > 1700000000) FROM members").Scan(&good); err != nil || !good {
+		t.Error("generations:", err)
+	}
+	// One that was cancelled after the backup must not come back.
+	if err := next.QueryRow(ctx, `SELECT count(*) = 0 FROM invitations i JOIN members m ON m.org = i.org`).Scan(&good); err != nil || !good || dump(old, "invitations", "id") == "[]" {
+		t.Error("invitations:", dump(next, "invitations", "id"), err)
+	}
+	// Nor who the directory of a company lets in, or its token. Who has joined stays connected, and who was removed stays out, until an Owner has looked.
+	if err := next.QueryRow(ctx, `SELECT (SELECT bool_and(token IS NULL AND maker IS NULL) AND count(*) = 2 FROM directories) AND (SELECT string_agg(id, ' ' ORDER BY id) FROM directory_users) = 'u-ali u-out'
+		AND (SELECT count(*) FROM directory_groups) = 2 AND (SELECT count(*) FROM directory_group_members) = 0`).Scan(&good); err != nil || !good {
+		t.Error("directories:", dump(next, "directories", "org"), dump(next, "directory_users", "id"), err)
+	}
+	// It works, with the rules.
+	s, err := Open(ctx, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got, err := s.texts(ctx, Scope{Person: "rani", Org: "a"}, "SELECT id FROM members"); err != nil || strings.Join(got, " ") != "a-ali a-rani a-sari" {
+		t.Error(got, err)
+	}
+	// It never replaces anything.
+	if _, err := Restore(ctx, owner, api, bytes.NewReader(b.Bytes())); err == nil || !strings.Contains(err.Error(), "not empty") {
+		t.Error(err)
+	}
+	// Half of a backup leaves nothing behind.
+	owner, api = testdb.New(t)
+	for name, x := range map[string][]byte{"half": b.Bytes()[:b.Len()/2], "without its end": b.Bytes()[:b.Len()-6], "something else": []byte("x"), "nothing": nil} {
+		if _, err := Restore(ctx, owner, api, bytes.NewReader(x)); err == nil {
+			t.Errorf("%s: restored", name)
+		}
+	}
+	if _, err := Restore(ctx, owner, api, bytes.NewReader(b.Bytes())); err != nil {
+		t.Error("after a backup that was broken:", err)
+	}
+}
+
+// A backup of a version that had fewer tables.
+func TestOlderBackup(t *testing.T) {
+	owner, _ := testdb.New(t)
+	ctx := t.Context()
+	c, err := connect(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	if err := pgx.BeginFunc(ctx, c, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE schema_version (version int PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())"); err != nil {
+			return err
+		}
+		if err := upTo(ctx, tx, 0, 3); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO persons (id, login, name, email, verified) VALUES ('rani', 'x', 'Rani', 'rani@example.com', true);
+			INSERT INTO organizations (id, name, root) VALUES ('a', 'A', 'x'); INSERT INTO members (id, org, person, role) VALUES ('a-rani', 'a', 'rani', 'owner')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := Backup(ctx, owner, &b); err != nil {
+		t.Fatal(err)
+	}
+	next, api := testdb.New(t)
+	if _, err := Restore(ctx, next, api, &b); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got, err := s.texts(ctx, Scope{Person: "rani"}, "SELECT id FROM members"); err != nil || strings.Join(got, " ") != "a-rani" {
+		t.Error(got, err)
+	}
+}
+
+// A migration that stops in the middle leaves the database as it was.
+func TestInterrupted(t *testing.T) {
+	owner, api := testdb.New(t)
+	ctx := t.Context()
+	c, err := connect(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	if err := migrate(ctx, c, api, func(tx pgx.Tx, from int) error {
+		if err := upTo(ctx, tx, from, latest()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, "SELECT 1/0")
+		return err
+	}); err == nil {
+		t.Fatal("no error")
+	}
+	var n int
+	if err := c.QueryRow(ctx, "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace").Scan(&n); err != nil || n != 0 {
+		t.Error(n, "tables are left", err)
+	}
+	if _, _, err := Migrate(ctx, owner, api); err != nil {
+		t.Error(err)
+	}
+}
