@@ -25,6 +25,10 @@ func TestReadAPI(t *testing.T) {
 	}{
 		"proxy":               {map[string]string{"FOXTERM_TLS_CERT": "", "FOXTERM_TLS_KEY": "", "FOXTERM_PROXIES": "172.16.0.0/12, 127.0.0.1"}, ""},
 		"this computer":       {map[string]string{"FOXTERM_URL": "http://127.0.0.1:8080"}, ""},
+		"this computer only":  {map[string]string{"FOXTERM_URL": "http://localhost:8080", "FOXTERM_TLS_CERT": "", "FOXTERM_TLS_KEY": ""}, ""},
+		"a name like it":      {map[string]string{"FOXTERM_URL": "http://localhost.example.com", "FOXTERM_TLS_CERT": "", "FOXTERM_TLS_KEY": ""}, "FOXTERM_URL"},
+		"another computer":    {map[string]string{"FOXTERM_URL": "http://192.168.1.2", "FOXTERM_TLS_CERT": "", "FOXTERM_TLS_KEY": ""}, "FOXTERM_URL"},
+		"this one with https": {map[string]string{"FOXTERM_URL": "https://localhost", "FOXTERM_TLS_CERT": "", "FOXTERM_TLS_KEY": ""}, "reverse proxy"},
 		"github":              {map[string]string{"FOXTERM_OIDC_ISSUER": "", "FOXTERM_GITHUB_CLIENT_ID": "x", "FOXTERM_GITHUB_CLIENT_SECRET": "x"}, ""},
 		"not secure":          {map[string]string{"FOXTERM_URL": "http://foxterm.example.com"}, "FOXTERM_URL"},
 		"path":                {map[string]string{"FOXTERM_URL": "https://example.com/foxterm"}, "without a path"},

@@ -20,12 +20,17 @@ func TestDoctor(t *testing.T) {
 	if err := Run(t.Context(), c, &b); err != nil {
 		t.Error(err, b.String())
 	}
-	for _, want := range []string{"ok       database", "ok       signer", "ok       login provider, which must send people back to " + s.URL + "/callback", "ok       clock", "ok       HTTPS", "look     HTTP/3"} {
+	for _, want := range []string{"ok       database", "ok       signer", "ok       login provider, which must send people back to " + s.URL + "/callback", "ok       clock", "ok       address " + s.URL + ", which answers"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("%q is not in:\n%s", want, b.String())
 		}
 	}
-	c.Database = s.Owner
+	c.URL = "https://127.0.0.1:1"
+	b.Reset()
+	if err := Run(t.Context(), c, &b); err != nil || !strings.Contains(b.String(), "look     HTTPS") || !strings.Contains(b.String(), "look     HTTP/3") {
+		t.Error(err, b.String())
+	}
+	c.URL, c.Database = "http://127.0.0.1:1", s.Owner
 	c.Signer += "x"
 	c.Login.Issuer = "http://127.0.0.1:1"
 	b.Reset()

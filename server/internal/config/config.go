@@ -34,6 +34,10 @@ type API struct {
 	LogDays int
 }
 
+// Local reports whether only the computer with the server can use it, so that it needs no certificate. The address says so,
+// see secure.
+func (c API) Local() bool { return strings.HasPrefix(c.URL, "http://") }
+
 // Relay is for connections over the internet. Without a URL, there are none.
 type Relay struct {
 	URL, Secret string
@@ -188,7 +192,7 @@ func (r *reader) web(name, what string) API {
 		r.fail("Set either FOXTERM_TLS=auto or FOXTERM_TLS_CERT and FOXTERM_TLS_KEY")
 	case (c.CertFile == "") != (c.KeyFile == ""):
 		r.fail("FOXTERM_TLS_CERT and FOXTERM_TLS_KEY belong together: set both")
-	case c.CertFile == "" && !c.Auto && len(c.Proxies) == 0:
+	case c.CertFile == "" && !c.Auto && len(c.Proxies) == 0 && !c.Local():
 		r.fail("Set FOXTERM_TLS=auto to get a certificate from Let's Encrypt, or FOXTERM_TLS_CERT and FOXTERM_TLS_KEY to the files of a certificate. Behind a reverse proxy, set FOXTERM_PROXIES to its address instead")
 	}
 	return c

@@ -77,6 +77,14 @@ func checks(c config.API) []check {
 		}},
 		{"clock", false, func(ctx context.Context) (string, error) { return clock(ctx, c) }},
 	}
+	if c.Local() {
+		return append(out, check{"address " + c.URL, true, func(ctx context.Context) (string, error) {
+			if _, err := reach(ctx, &http.Transport{}, c.URL); err != nil {
+				return ", which cannot be checked from inside of a container. Open it in a browser on this computer", nil
+			}
+			return ", which answers, and only works on this computer", nil
+		}})
+	}
 	// From inside of a container or a network, the address can be out of reach although others can use it.
 	h3 := &http3.Transport{}
 	return append(out,

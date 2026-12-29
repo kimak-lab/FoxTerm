@@ -232,6 +232,9 @@ func runAPI(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if c.Local() && len(c.Proxies) == 0 && c.CertFile == "" {
+		log.Warn("this server has no HTTPS, because its address is only for this computer. Do not open its port to others")
+	}
 	log.Info("the server is ready", "url", c.URL, "listen", w.Addr().String(), "version", version)
 	return w.Serve(ctx)
 }
