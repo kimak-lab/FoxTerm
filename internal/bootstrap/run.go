@@ -5,7 +5,6 @@ package bootstrap
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"runtime"
@@ -38,8 +37,6 @@ func Run(args []string, build Build) error {
 		return runApp(build)
 	case len(args) == 1 && args[0] == "mcp":
 		return runMCP(build.Version)
-	case len(args) == 1 && args[0] == "connect":
-		return runConnect()
 	case len(args) == 1 && args[0] == "hook":
 		return runHook(os.Getenv(procenv.HookSocketEnv), os.Getenv(procenv.HookIDEnv))
 	case len(args) == 3 && args[0] == "hook":
@@ -73,11 +70,4 @@ func runHook(socket, id string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	return control.NewClient(socket).Hook(ctx, id, e)
-}
-
-// runConnect answers a FoxTerm from before version 0.14, which runs this over ssh. It says nothing that such a version
-// knows, so that it tells the user to update both.
-func runConnect() error {
-	_, err := fmt.Println("FOXTERM-CONNECT 1 update")
-	return err
 }

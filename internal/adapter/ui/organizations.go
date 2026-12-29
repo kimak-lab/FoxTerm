@@ -17,6 +17,7 @@ import (
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/session"
+	"foxterm/internal/domain/shown"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/notices"
 	"foxterm/internal/usecase/orgs"
@@ -46,6 +47,33 @@ func (s *OrganizationsService) Lock() orgs.Lock { return s.door.Now() }
 // Found makes an organization with the user as its Owner. secret is the code of a server that nobody runs yet, or "".
 func (s *OrganizationsService) Found(ctx context.Context, account, secret, name string) (api.Accepted, error) {
 	return s.orgs.Found(ctx, account, secret, name)
+}
+
+// Choices returns the organizations, and which one the window shows.
+func (s *OrganizationsService) Choices() ([]orgs.Choice, error) { return s.orgs.Choices() }
+
+// Show keeps which organization the window shows.
+func (s *OrganizationsService) Show(account, org string) error { return s.orgs.Show(account, org) }
+
+// Organizations and ShowOrganization are for agents, see shown.Window. They can only change what the window shows:
+// OrganizationsService stays with the UI.
+func (a *App) Organizations() ([]shown.Organization, error) {
+	list, err := a.parts.Organizations.Choices()
+	out := make([]shown.Organization, len(list))
+	for i, c := range list {
+		out[i] = shown.Organization{Name: c.Name, Shown: c.Shown}
+	}
+	return out, err
+}
+
+// ShowOrganization also tells the page, which follows.
+func (a *App) ShowOrganization(name string) (shown.Organization, error) {
+	c, err := a.parts.Organizations.ShowNamed(name)
+	if err != nil {
+		return shown.Organization{}, err
+	}
+	a.app.Event.Emit("organization-shown", c)
+	return shown.Organization{Name: c.Name, Shown: true}, nil
 }
 
 // Accounts returns the servers that the user has signed in to, without asking them.

@@ -87,7 +87,7 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, ve
 		Open:   func(address string) error { return application.Get().Browser.OpenURL(address) },
 		Refuse: func() error { return refused },
 		Device: name, System: runtime.GOOS, OnChange: t.orgsChanged,
-		Memberships: vault.File("memberships.json"), Report: t.report,
+		Memberships: vault.File("memberships.json"), Report: t.report, Shown: vault.File("shown.json"),
 	}
 	if t.guests != nil {
 		cfg.Sharing = t.guests // otherwise an interface that is not nil

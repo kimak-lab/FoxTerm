@@ -72,7 +72,7 @@ func newNear(t *testing.T, hosts []Host, open Open) *near {
 		t.Fatal(ok, err)
 	}
 	t.Cleanup(func() { l.Close() })
-	go control.Serve(l, manager, n.agents, func() {})
+	go control.Serve(l, manager, n.agents, nil, func() {})
 	a, b := mcp.NewInMemoryTransports()
 	server := mcpserver.New("test", control.NewClient(filepath.Join(dir, "s")), func(context.Context) error { return nil }, false, true)
 	if _, err := server.Connect(t.Context(), a, nil); err != nil {

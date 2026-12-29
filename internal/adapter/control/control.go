@@ -14,6 +14,7 @@ import (
 
 	"foxterm/internal/domain/delegate"
 	"foxterm/internal/domain/session"
+	"foxterm/internal/domain/shown"
 	"foxterm/internal/usecase/sessions"
 )
 
@@ -22,6 +23,8 @@ var ErrNotRunning = errors.New("The FoxTerm app is not running.")
 
 // errOldApp means the running app does not know the requested operation.
 var errOldApp = errors.New("The running app is an older version without support for this. Ask the user to update or restart it.")
+
+var errNoOrganizations = errors.New("This FoxTerm has no organizations.")
 
 type request struct {
 	session.StartOptions
@@ -45,6 +48,8 @@ type response struct {
 	Child    bool              `json:"child,omitempty"`
 	Remote   remoteResponse    `json:"remote,omitzero"`
 	Error    string            `json:"error,omitempty"`
+
+	Organizations []shown.Organization `json:"organizations,omitempty"`
 }
 
 // whileLocked are the operations that also work while FoxTerm is locked. Agents get an error from all others, so that not even
@@ -52,8 +57,8 @@ type response struct {
 var whileLocked = map[string]bool{"hook": true, "in-child": true, "show": true, "stop": true}
 
 // Serve handles requests until the listener is closed. remote reaches the other computers of the user,
-// or is nil. show is called when the app is opened again.
-func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, show func()) error {
+// or is nil, and so can window, for the choice of an organization. show is called when the app is opened again.
+func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, window shown.Window, show func()) error {
 	mux := http.NewServeMux()
 	handle := func(op string, fn func(context.Context, request, *response) error) {
 		mux.HandleFunc("POST /"+op, func(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +92,21 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, show 
 	})
 	handle("delete-project", func(_ context.Context, in request, _ *response) error {
 		return m.DeleteProject(in.Name)
+	})
+	handle("list-organizations", func(_ context.Context, _ request, out *response) (err error) {
+		if window == nil {
+			return errNoOrganizations
+		}
+		out.Organizations, err = window.Organizations()
+		return err
+	})
+	handle("switch-organization", func(_ context.Context, in request, out *response) error {
+		if window == nil {
+			return errNoOrganizations
+		}
+		o, err := window.ShowOrganization(in.Name)
+		out.Organizations = []shown.Organization{o}
+		return err
 	})
 	handle("start", func(ctx context.Context, in request, out *response) (err error) {
 		i, err := m.StartAgent(in.StartOptions)
@@ -226,6 +246,20 @@ func (c *Client) UpdateProject(ctx context.Context, name, newName, path string) 
 func (c *Client) DeleteProject(ctx context.Context, name string) error {
 	_, err := c.call(ctx, "delete-project", named(name))
 	return err
+}
+
+func (c *Client) Organizations(ctx context.Context) ([]shown.Organization, error) {
+	r, err := c.call(ctx, "list-organizations", request{})
+	return r.Organizations, err
+}
+
+// ShowOrganization makes the window show the organization with this name.
+func (c *Client) ShowOrganization(ctx context.Context, name string) (shown.Organization, error) {
+	r, err := c.call(ctx, "switch-organization", named(name))
+	if err != nil || len(r.Organizations) != 1 {
+		return shown.Organization{}, err
+	}
+	return r.Organizations[0], nil
 }
 
 func (c *Client) Start(ctx context.Context, o session.StartOptions) (session.Info, error) {

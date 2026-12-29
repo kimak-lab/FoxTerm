@@ -83,7 +83,7 @@ func newRemoteHarness(t *testing.T, c delegate.Computers) *remoteHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, c, func() {})
+	go control.Serve(l, m, c, nil, func() {})
 	t.Cleanup(func() { l.Close() })
 	client := control.NewClient(address)
 	return &remoteHarness{harness{t: t, manager: m, client: client, mcp: connectTo(t, client, false, true)}, address}

@@ -45,6 +45,8 @@ type Config struct {
 	// The rest is for Run. Memberships keeps the certificates and the computers of others.
 	Memberships store.File
 	Sharing     Sharing
+	// Shown keeps which organization the window shows, see shown.go.
+	Shown store.File
 	// Report says where this computer is, and what it shares with the members of an organization.
 	Report func(account, org string) api.HostReport
 	Now    func() time.Time
@@ -58,6 +60,9 @@ type Service struct {
 	mu        sync.Mutex
 	loaded    bool
 	accounts  []org.Account
+
+	shown       shown
+	shownLoaded bool
 
 	// See follow.go. They have the same lock.
 	membershipsLoaded bool

@@ -35,7 +35,7 @@ The page shows the key of each organization. Compare it once with an Owner, over
 
 ## Work in one organization at a time
 
-If you are in several organizations, choose one at the top of the sidebar. The window then shows only its projects, and the computers of its members.
+If you are in several organizations, choose one at the top of the sidebar. The window then shows only its projects, and the computers of its members. An agent can choose it too, over MCP, if you ask it to.
 
 - **Nothing stops.** Terminals and agents in the other projects keep running. You still get their notifications, with the name of the organization, and the top of the sidebar says how many terminals need you elsewhere. Selecting a notification goes there.
 - **Each project belongs to one organization.** A new project belongs to the one that you look at. To change it, open the menu of the project, and select **Organization**. Projects that you made before you joined a second organization, and projects that agents create, belong to the first one that you joined on this computer. Your own other computers are always shown.

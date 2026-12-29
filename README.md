@@ -283,6 +283,7 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in the
 | `wait` | Waits until the session finishes or needs something, then returns the last answer |
 | `screen` | Reads the screen and scrollback |
 | `list`, `stop` | List and close sessions |
+| `list_organizations`, `switch_organization` | Lists your organizations, and changes the one whose projects the window shows. Nothing stops, and agents keep reaching all projects |
 
 Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none. Use `create_project` to choose the project name yourself, or to make a subfolder of a project its own project.
 

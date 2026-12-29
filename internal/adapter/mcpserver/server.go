@@ -41,6 +41,10 @@ type updateProjectArgs struct {
 	Path    string `json:"path,omitempty" jsonschema:"Absolute path to another existing folder, as given by the user. Unchanged if omitted"`
 }
 
+type organizationArgs struct {
+	Name string `json:"name" jsonschema:"Organization name, as returned by list_organizations"`
+}
+
 type startArgs struct {
 	Name           string `json:"name" jsonschema:"Terminal name within the project: lowercase letters, digits, and hyphens"`
 	Agent          string `json:"agent,omitempty" jsonschema:"AI CLI to run"`
@@ -135,15 +139,54 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			return fmt.Sprintf("project: %s\npath: %s", p.Name, p.Path), nil
 		})
 
-	add(server, &mcp.Tool{Name: "delete_project", Description: "Removes a project from the app. Its folder and files are not touched. " +
-		"Only for projects without terminals: close its sessions with stop first, and only if the user agrees.",
-		Annotations: &mcp.ToolAnnotations{DestructiveHint: jsonschema.Ptr(true)}},
+	add(server, &mcp.Tool{
+		Name: "delete_project",
+		Description: "Removes a project from the app. Its folder and files are not touched. " +
+			"Only for projects without terminals: close its sessions with stop first, and only if the user agrees.",
+		Annotations: &mcp.ToolAnnotations{
+			DestructiveHint: jsonschema.Ptr(true),
+		},
+	},
 		func(p map[string]*jsonschema.Schema) { p["name"].Pattern = session.NamePattern },
 		func(ctx context.Context, a projectArgs) (string, error) {
 			if err := c.DeleteProject(ctx, a.Name); err != nil {
 				return "", err
 			}
 			return "Project removed. Its folder was not touched.", nil
+		})
+
+	add(server, &mcp.Tool{Name: "list_organizations", Description: "Lists the organizations of the user, and which one the app window shows.",
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+		nil,
+		func(ctx context.Context, _ struct{}) (string, error) {
+			all, err := c.Organizations(ctx)
+			if err != nil {
+				return "", err
+			}
+			if len(all) == 0 {
+				return "No organizations.", nil
+			}
+			lines := make([]string, len(all))
+			for i, o := range all {
+				lines[i] = o.Name
+				if o.Shown {
+					lines[i] += "\tshown"
+				}
+			}
+			return strings.Join(lines, "\n"), nil
+		})
+
+	add(server, &mcp.Tool{Name: "switch_organization", Description: "Makes the app window show the projects of another organization. " +
+		"Only what the window shows changes: every session keeps running, and the other tools still reach all projects. " +
+		"Use it only if the user asks for it."},
+		// Not the name of a session, so it can be any text.
+		func(p map[string]*jsonschema.Schema) { p["name"].Pattern = "" },
+		func(ctx context.Context, a organizationArgs) (string, error) {
+			o, err := c.ShowOrganization(ctx, a.Name)
+			if err != nil {
+				return "", err
+			}
+			return "The window now shows: " + o.Name, nil
 		})
 
 	add(server, &mcp.Tool{Name: "start", Description: "Opens a new interactive Claude Code or Codex session in the app. Pass model and permission_mode only if the user asks for them: without them, the app settings apply."},

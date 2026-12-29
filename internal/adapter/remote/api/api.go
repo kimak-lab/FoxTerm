@@ -1,8 +1,8 @@
 // Package api has the messages between two computers with FoxTerm: the one that connects (the client)
 // and the one whose terminals it uses (the host).
 //
-// First, "foxterm connect" and the app on the host agree on whether there is a connection at all, with
-// one line of text each. Then the two apps talk through it with package wire.
+// The two apps talk through their connection with package wire. Each of them first sends a wire.Hello, see
+// wire.Greet and wire.Welcome.
 package api
 
 import (

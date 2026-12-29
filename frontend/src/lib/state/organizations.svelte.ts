@@ -4,9 +4,6 @@ import type { Account, GuestConnection, GuestRequest, Home, Membership } from '#
 import { errorText } from '#lib/domain/errors.ts';
 import { focusOf, homeOf, keyOf, type Place } from '#lib/domain/focus.ts';
 
-/** Only this window needs to know which organization the user looks at, and the app does not act on it. */
-const FOCUS_KEY = 'organization';
-
 /** The servers that the user is signed in to. Only what this computer knows: nothing here asks a server. */
 class Organizations {
 	accounts = $state.raw<Account[]>([]);
@@ -15,7 +12,8 @@ class Organizations {
 	shared = $state.raw<string[]>([]);
 	/** Which organization the projects of this computer belong to. */
 	homes = $state.raw<Home[]>([]);
-	#chosen = $state(localStorage.getItem(FOCUS_KEY) ?? '');
+	/** Kept by the app, which also lets an agent change it. Empty until it is known. */
+	#chosen = $state('');
 	/** The organization that the window shows now, or undefined if the user is in at most one. */
 	focus = $derived(focusOf(this.memberships, this.#chosen));
 	/** Who is connected to this computer because something is shared with them. */
@@ -51,10 +49,11 @@ class Organizations {
 		return homeOf(projectId, this.homes, this.memberships);
 	}
 
-	/** Use projects.focusOn, which also changes the project on display. */
-	choose(key: string) {
+	/** Use projects.focusOn, which also changes the project on display. keep is false if the app has chosen it. */
+	choose(key: string, keep: boolean) {
 		this.#chosen = key;
-		localStorage.setItem(FOCUS_KEY, key);
+		const m = this.memberships.find((m) => keyOf(m) === key);
+		if (keep && m) OrganizationsService.Show(m.account, m.org).catch((e) => (this.error = errorText(e)));
 	}
 
 	/** Lets a project of this computer belong to an organization, or to none. */
@@ -84,17 +83,21 @@ class Organizations {
 	async load() {
 		const turn = ++this.#latest;
 		try {
-			const [accounts, memberships, shared, homes] = await Promise.all([
+			const [accounts, memberships, shared, homes, choices] = await Promise.all([
 				OrganizationsService.Accounts(),
 				OrganizationsService.Memberships(),
 				OrganizationsService.SharedProjects(),
-				OrganizationsService.ProjectHomes()
+				OrganizationsService.ProjectHomes(),
+				OrganizationsService.Choices()
 			]);
 			if (turn !== this.#latest) return;
 			this.accounts = accounts ?? [];
 			this.memberships = memberships ?? [];
 			this.shared = shared ?? [];
 			this.homes = homes ?? [];
+			// Later changes come from this window, or with an event, so an older answer must not undo one.
+			const shown = choices?.find((c) => c.shown);
+			if (!this.#chosen && shown) this.#chosen = keyOf(shown);
 			this.error = '';
 		} catch (e) {
 			if (turn === this.#latest) this.error = errorText(e);

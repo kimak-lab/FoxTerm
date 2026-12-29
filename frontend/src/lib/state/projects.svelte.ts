@@ -132,11 +132,11 @@ class Projects {
 		return this.siblings(id).filter((p) => this.shown(p.id));
 	}
 
-	/** Shows only what belongs to one organization, by its key. All terminals keep running. */
-	focusOn(key: string) {
+	/** Shows only what belongs to one organization, by its key. All terminals keep running. See organizations.choose for keep. */
+	focusOn(key: string, keep = true) {
 		const left = this.project?.id;
 		if (left) this.#left.set(keyOf(organizations.focus), left);
-		organizations.choose(key);
+		organizations.choose(key, keep);
 		if (left && this.shown(left)) return;
 		const back = this.list.find((p) => p.id === this.#left.get(key));
 		if (back && this.shown(back.id)) this.show(back.id);
@@ -164,7 +164,8 @@ class Projects {
 			on('org-computers', (e) => {
 				freshTeam = true;
 				this.#setTeam(e.data ?? []);
-			})
+			}),
+			on('organization-shown', (e) => this.focusOn(keyOf(e.data), false))
 		];
 		void SessionService.Projects().then((list) => {
 			if (!fresh) this.local = list ?? [];

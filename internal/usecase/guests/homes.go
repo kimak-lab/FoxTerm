@@ -13,7 +13,8 @@ import (
 // the wrong one, and lets the window show only the projects of one. It is no boundary: agents see all projects.
 //
 // It is kept here and not in session.Project, which also goes to agents and to other computers of the user. Neither may
-// know about organizations. No server hears of it.
+// know which projects belong to which. Agents only know the names of the organizations, to choose the one that the window
+// shows. No server hears of it.
 
 // Home says which organization a project belongs to.
 type Home struct {

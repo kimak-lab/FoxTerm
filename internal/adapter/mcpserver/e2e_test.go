@@ -104,7 +104,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, nil, func() {})
+	go control.Serve(l, m, nil, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	c := control.NewClient(address)
 	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false), locked: &locked}
@@ -124,6 +124,7 @@ func TestLocked(t *testing.T) {
 		"start": {"cwd": t.TempDir(), "name": "b"}, "input_prompt": {"name": name, "text": "x"}, "send": {"name": name}, "key": {"name": name, "keys": []string{"Enter"}},
 		"wait": {"name": name}, "screen": {"name": name}, "resume": {"name": name}, "rename": {"name": name, "new_name": "b"},
 		"create_project": {"path": t.TempDir()}, "update_project": {"name": "x", "new_name": "b"}, "delete_project": {"name": "x"}, "list": {}, "list_projects": {},
+		"list_organizations": {}, "switch_organization": {"name": "Acme"},
 	}
 	n := 0
 	for _, tool := range tools.Tools {
