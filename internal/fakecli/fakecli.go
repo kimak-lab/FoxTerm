@@ -331,6 +331,7 @@ func fakeCodex() {
 			continue
 		}
 		if line == "interrupt" { // Codex runs no Stop hook for such a turn
+			fire("Interrupt", nil)
 			title("Ready")
 			continue
 		}

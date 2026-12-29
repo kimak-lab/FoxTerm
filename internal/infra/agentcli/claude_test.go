@@ -19,6 +19,30 @@ func launch(id string, l session.Launch, browser *session.MCPServer) session.Lau
 	return l
 }
 
+func TestClaudeHooks(t *testing.T) {
+	text, err := claudeSettings(Config{Hook: []string{"/app", "hook"}, Socket: "/s"}, "1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Hooks map[string][]struct {
+			Hooks []struct{ Async bool }
+		}
+	}
+	if err := json.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got.Hooks["WorktreeCreate"]; ok {
+		t.Error("WorktreeCreate would replace how Claude Code makes a worktree")
+	}
+	// Claude Code waits only for the hooks that the status comes from.
+	for event, async := range map[string]bool{"Stop": false, "PermissionRequest": false, "Interrupt": false, "MessageDisplay": true, "PreToolUse": true, "WorktreeRemove": true} {
+		if h := got.Hooks[event]; len(h) != 1 || h[0].Hooks[0].Async != async {
+			t.Errorf("%s: %+v", event, h)
+		}
+	}
+}
+
 func TestClaudeBrowser(t *testing.T) {
 	cfg := Config{Hook: []string{"/app", "hook"}, Socket: "/s"}
 	browser := &session.MCPServer{Name: "foxterm-browser", Command: "/node", Args: []string{"/tools.js", "--config=/c.json"}, Env: map[string]string{"TMPDIR": "/t"}, Tools: []string{"click", "take_snapshot"}, Folder: t.TempDir()}

@@ -255,7 +255,7 @@ Agents cannot use Edge, and sessions that agents on your other computers opened 
 
 ### Codex
 
-The first time you open Codex, it shows "Hooks need review" for the three hooks of this app. Check that the commands point to `foxterm`, then trust them. Codex remembers this, and asks again only if the app moves to another folder. Without the hooks the status still works, but the last answer is not available and the conversation cannot be continued later.
+The first time you open Codex, it shows "Hooks need review" for the hooks of this app, one for each hook event of Codex. Check that the commands point to `foxterm`, then trust them. Codex remembers this, and asks again only if the app moves to another folder, or a new version of it adds a hook. Without the hooks the status still works, but the last answer is not available and the conversation cannot be continued later.
 
 | Permission mode | Codex runs with |
 |---|---|
@@ -313,7 +313,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - Nothing that an agent types is submitted until you choose **Send** above the terminal, or press Enter in it yourself. If you choose **Don't send**, the text stays typed. You can turn this off in the settings. Agents then cannot open the list of slash commands by typing only `/`, because nobody would check which command they choose. The `key` tool can press Enter only in a multiple-choice question of Claude Code.
 - Claude Code tells only through its terminal title that a permission was granted. If the title is turned off, or a new version changes it, the status stays `permission` until the tool finishes running. Tested with Claude Code 2.1.358.
 - Codex questions are shown as `permission` too, so only the user can answer them.
-- For Codex, the notification that a turn has finished needs its `Stop` hook, so approve the hooks with `/hooks`. The terminal title does not tell a finished turn from one that you interrupted, so an interrupted turn may be reported as finished too.
+- For Codex, the notification that a turn has finished needs its `Stop` hook, so approve the hooks with `/hooks`. The terminal title does not tell a finished turn from one that you interrupted, so approve the `Interrupt` hook too, or an interrupted turn may be reported as finished.
 - Desktop notifications about another computer only come while it is connected, and with an earlier version of FoxTerm there, not for turns that have finished or failed. Windows cannot take one away, so old ones stay in its notification center. So far, only automatic tests on Linux have checked notifications: nobody has tried them on a real desktop, and nothing has been tested on Windows. [More in the guide](docs/notifications.md).
 - The Codex status depends on the format of its terminal title. If a new version changes it, sessions stay `starting` and MCP input is rejected. Tested with Codex 0.180.0.
 - The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be requested with `start`, and neither can `default`. A `start` without `permission_mode` does use them if you chose one in the settings. An agent can also switch a session to it with `Shift+Tab`, without asking you. An `auto` session can be used and resumed over MCP.

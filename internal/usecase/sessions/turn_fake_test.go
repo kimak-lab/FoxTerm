@@ -174,7 +174,7 @@ func TestTurnsOfCodex(t *testing.T) {
 	a.enter(i, "one")
 	a.turn(i, 1, session.TurnFinished)
 	a.enter(i, "interrupt")
-	a.turn(i, 2, "")
+	a.turn(i, 2, session.TurnInterrupted)
 
 	a.enter(i, "/exit")
 	if got := a.until(i, "exit", hasEnded).Turn; got.Number != 2 {

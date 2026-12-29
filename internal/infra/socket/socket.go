@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+
+	"foxterm/internal/infra/procenv"
 )
 
 // StorePath returns the location of the project list, separate for each instance.
@@ -15,14 +17,10 @@ func StorePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(base, instance(), "projects.json"), nil
+	return filepath.Join(base, procenv.Instance(), "projects.json"), nil
 }
 
 const socketName = "control.sock"
-
-func instance() string {
-	return cmp.Or(os.Getenv("FOXTERM_SOCKET"), "foxterm")
-}
 
 // Path returns the location of the socket, in a folder only its owner can open.
 func Path() (string, error) {
@@ -52,7 +50,7 @@ func socketFolder() (string, error) {
 		}
 		base = cache
 	}
-	return filepath.Join(base, instance()), nil
+	return filepath.Join(base, procenv.Instance()), nil
 }
 
 // Listen takes the single-instance lock and then opens the socket. ok is false if

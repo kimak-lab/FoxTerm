@@ -41,9 +41,13 @@ func claudeCommand(cfg Config, o session.Options, l session.Launch) (string, []s
 // still do.
 func claudeSettings(cfg Config, id string, browser *session.MCPServer) (string, error) {
 	args := append(slices.Clone(cfg.Hook[1:]), cfg.Socket, id)
-	hook := map[string]any{"type": "command", "command": cfg.Hook[0], "args": args, "timeout": 10}
 	hooks := map[string]any{}
 	for _, e := range session.HookEvents {
+		hook := map[string]any{"type": "command", "command": cfg.Hook[0], "args": args, "timeout": 10}
+		// Claude Code does not wait for a hook that FoxTerm does nothing with, and its failure stops nothing.
+		if !session.ChangesStatus(e) {
+			hook["async"] = true
+		}
 		hooks[e] = []any{map[string]any{"hooks": []any{hook}}}
 	}
 	settings := map[string]any{"hooks": hooks}

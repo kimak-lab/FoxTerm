@@ -1,4 +1,5 @@
-// Package procenv is the environment of the programs in the terminals, and what it tells about this process.
+// Package procenv is the environment of the programs in the terminals, what it tells about this process, and the names
+// of the variables of FoxTerm.
 package procenv
 
 import (
@@ -10,15 +11,6 @@ import (
 	"strings"
 
 	"foxterm/internal/domain/session"
-)
-
-// ChildMarker marks processes that run inside a session.
-const ChildMarker = "FOXTERM_CHILD"
-
-// These tell the Codex hook where to report. Its command must be the same for every session.
-const (
-	HookSocketEnv = "FOXTERM_HOOK_SOCKET"
-	HookIDEnv     = "FOXTERM_HOOK_ID"
 )
 
 // dropEnv lists the identity of the parent AI session and the launching terminal. If it

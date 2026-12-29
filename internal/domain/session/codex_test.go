@@ -81,6 +81,7 @@ func TestCodexTurnEnd(t *testing.T) {
 	submit := Event{Name: "UserPromptSubmit", SessionID: "a"}
 	stop := Event{Name: "Stop", SessionID: "a"}
 	sub := Event{Name: "Stop", SessionID: "a", Agent: "x"}
+	interrupt := Event{Name: "Interrupt", SessionID: "a"}
 	const ready, working, asking = "Ready", "⠋ Working", "[ ! ] Action Required"
 
 	for name, c := range map[string]struct {
@@ -88,6 +89,10 @@ func TestCodexTurnEnd(t *testing.T) {
 		number int
 		end    TurnEnd
 	}{
+		"hook of an interrupt":      {[]any{ready, submit, working, interrupt, ready}, 1, TurnInterrupted},
+		"title before interrupt":    {[]any{ready, submit, working, ready, interrupt}, 1, TurnInterrupted},
+		"interrupted after a stop":  {[]any{ready, submit, working, stop, interrupt, ready}, 1, TurnInterrupted},
+		"after an interrupted one":  {[]any{ready, submit, working, interrupt, ready, submit, working, stop, ready}, 2, TurnFinished},
 		"started":                   {[]any{ready, "⠋ Starting", ready}, 0, ""},
 		"running":                   {[]any{ready, submit, working, stop}, 0, ""},
 		"finished":                  {[]any{ready, submit, working, stop, ready}, 1, TurnFinished},

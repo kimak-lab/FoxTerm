@@ -775,7 +775,8 @@ func (m *Manager) Hook(id string, e session.Event) error {
 	if err != nil {
 		return err
 	}
-	if s.spec.Kind.IsAgent() {
+	// Some hooks come with every piece of text that the CLI shows, and must not update the pages each time.
+	if s.spec.Kind.IsAgent() && session.ChangesStatus(e.Name) {
 		m.update(s, func() {
 			if e.Name == "UserPromptSubmit" {
 				s.takenLocked()

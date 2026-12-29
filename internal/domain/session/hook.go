@@ -5,13 +5,27 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"slices"
 )
 
-// HookEvents are the Claude Code hooks installed in every session.
-var HookEvents = []string{
+// statusEvents are the hooks that the status of a session comes from, see State.Apply.
+var statusEvents = []string{
 	"SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure",
 	"PostToolBatch", "SubagentStop", "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd",
 }
+
+// HookEvents are the Claude Code hooks installed in every session: all that it has but WorktreeCreate. That one
+// does not only report: it takes the place of how Claude Code makes a worktree.
+var HookEvents = append(slices.Clone(statusEvents),
+	"Setup", "UserPromptExpansion", "PreSkillShellCommand", "PreToolUse", "PermissionDenied", "MessageDisplay",
+	"SubagentStart", "TaskCreated", "TaskCompleted", "TeammateIdle", "InstructionsLoaded", "ConfigChange",
+	"CwdChanged", "DirectoryAdded", "FileChanged", "WorktreeRemove", "PreCompact", "PostCompact",
+	"PreModelSwitch", "PostModelSwitch", "Elicitation", "ElicitationResult",
+)
+
+// ChangesStatus reports whether a hook with this name can say something about the status of a session. The
+// others are installed too, but the app does nothing with them.
+func ChangesStatus(event string) bool { return slices.Contains(statusEvents, event) }
 
 // ParseHook summarizes the JSON sent to the hook's stdin. Codex uses the same format as Claude Code.
 func ParseHook(r io.Reader) (Event, error) {

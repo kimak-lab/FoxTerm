@@ -98,6 +98,13 @@ func (s *State) applyCodex(e Event) {
 		// The title ends the turn, because another Stop hook can make Codex continue.
 		s.running.End = TurnFinished
 		s.lastMessage = e.Message
+	case "Interrupt":
+		// The title ends the turn too, and can be there first.
+		if s.running.Started.IsZero() {
+			s.turn.End = TurnInterrupted
+		} else {
+			s.running.End = TurnInterrupted
+		}
 	}
 }
 

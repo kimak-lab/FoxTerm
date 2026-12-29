@@ -10,8 +10,22 @@ import (
 	"foxterm/internal/infra/procenv"
 )
 
-// codexHookEvents are the Codex hooks installed in every session.
-var codexHookEvents = []string{"UserPromptSubmit", "PermissionRequest", "Stop"}
+// codexHookEvents are the Codex hooks installed in every session: all that it has. Most of them change nothing
+// yet, see State.applyCodex. A new one has to be approved by the user before Codex runs it.
+var codexHookEvents = []string{
+	"SessionStart", "SessionEnd", "SubagentStart", "SubagentStop", "UserPromptSubmit", "PreToolUse",
+	"PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "PreModelRequest", "PostModelRequest",
+	"Stop", "Interrupt",
+}
+
+// codexHookTimeout is in seconds. Codex allows no more than 3 for the hooks of closing and interrupting, and
+// warns about a longer one.
+func codexHookTimeout(event string) int {
+	if event == "SessionEnd" || event == "Interrupt" {
+		return 3
+	}
+	return 10
+}
 
 func codexCommand(cfg Config, o session.Options, l session.Launch) (string, []string, []string, error) {
 	var args []string
@@ -29,7 +43,7 @@ func codexCommand(cfg Config, o session.Options, l session.Launch) (string, []st
 		return "", nil, nil, err
 	}
 	for _, e := range codexHookEvents {
-		args = append(args, "-c", fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=10}]}]`, e, command))
+		args = append(args, "-c", fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=%d}]}]`, e, command, codexHookTimeout(e)))
 	}
 
 	// Also when resuming: Codex does not keep it with the conversation.

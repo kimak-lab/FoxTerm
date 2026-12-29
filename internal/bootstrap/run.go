@@ -38,7 +38,7 @@ func Run(args []string, build Build) error {
 	case len(args) == 1 && args[0] == "mcp":
 		return runMCP(build.Version)
 	case len(args) == 1 && args[0] == "hook":
-		return runHook(os.Getenv(procenv.HookSocketEnv), os.Getenv(procenv.HookIDEnv))
+		return runHook(procenv.HookTarget())
 	case len(args) == 3 && args[0] == "hook":
 		return runHook(args[1], args[2])
 	case len(args) > 0 && args[0] == browser.ProxyCommand:

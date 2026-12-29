@@ -158,7 +158,7 @@ If no notification appears:
 1. Choose **Send a test** under **Settings > Notifications**. If FoxTerm knows why notifications cannot be shown, the reason is at the top of the page.
 2. Check that **Show desktop notifications** and the kind that you expect are on, and that the project is not [muted](#mute-a-project).
 3. Check the rules [above](#what-you-are-told-about). For example, you are not told about a terminal that you are looking at, or about a short turn.
-4. For Codex, **has finished** needs the hooks of FoxTerm: approve them with `/hooks` in Codex. An interrupted turn may be reported as finished too.
+4. For Codex, **has finished** needs the hooks of FoxTerm: approve them with `/hooks` in Codex. Without its `Interrupt` hook, an interrupted turn may be reported as finished too.
 
 ### Linux
 

@@ -22,6 +22,7 @@ import (
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/local"
 	"foxterm/internal/infra/orgserver"
+	"foxterm/internal/infra/procenv"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/orgs"
 	"foxterm/internal/usecase/sessions"
@@ -32,7 +33,7 @@ import (
 // needsOrganization reports whether FoxTerm is locked without an organization. A build that somebody has made to work on
 // FoxTerm is not, unless they want to see that too.
 func needsOrganization(version string) bool {
-	return version != DevVersion || os.Getenv("FOXTERM_DEV_LOCK") == "1"
+	return version != DevVersion || procenv.DevLock()
 }
 
 // team is all that has to do with the members of organizations: who they are, what is shared with them, and what they share.

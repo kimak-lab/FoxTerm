@@ -43,8 +43,10 @@ func TestCodexCommand(t *testing.T) {
 		t.Errorf("arguments depend on the session: %q %q", a, b)
 	}
 	line, _ := json.Marshal(shellLine(runtime.GOOS, cfg.Hook))
-	if !slices.Contains(a, fmt.Sprintf(`hooks.Stop=[{hooks=[{type="command",command=%s,timeout=10}]}]`, line)) {
-		t.Errorf("hook: %q", a)
+	for event, timeout := range map[string]int{"Stop": 10, "PreModelRequest": 10, "Interrupt": 3, "SessionEnd": 3} {
+		if !slices.Contains(a, fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command=%s,timeout=%d}]}]`, event, line, timeout)) {
+			t.Errorf("hook %s: %q", event, a)
+		}
 	}
 	if got := args("1", session.Launch{Conversation: "c", Model: "m", Cwd: "/d"}); !slices.Equal(got[:4], []string{"resume", "c", "-C", "/d"}) || slices.Contains(got, "-m") {
 		t.Errorf("resume: %q", got)

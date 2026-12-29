@@ -12,6 +12,7 @@ import (
 	"foxterm/internal/domain/settings"
 	"foxterm/internal/infra/agentcli"
 	localbrowser "foxterm/internal/infra/browser"
+	"foxterm/internal/infra/procenv"
 )
 
 // System keeps the settings in the file with this path, and finds the programs of this computer.
@@ -35,8 +36,8 @@ func (System) Programs(browsers []browser.Browser) settings.Programs {
 	// Without a browser that can be used, there is none.
 	chosen, _ := localbrowser.Select("", browsers)
 	return settings.Programs{
-		Claude:  findProgram("CLAUDE_BIN", "claude"),
-		Codex:   findProgram("CODEX_BIN", "codex"),
+		Claude:  findProgram(procenv.ClaudeBinEnv, "claude"),
+		Codex:   findProgram(procenv.CodexBinEnv, "codex"),
 		Shell:   agentcli.DefaultShell(os.Environ()),
 		Browser: chosen.Path,
 	}
