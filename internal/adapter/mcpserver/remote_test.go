@@ -133,6 +133,8 @@ var aboutControl = regexp.MustCompile(`(?i)(take|give|keep|ask.?for).?control|co
 var aboutSharedDraft = regexp.MustCompile(`(?i)shared.?draft|draft.?(open|push|close|send|ask)`)
 
 // aboutOrganizations matches the names, descriptions, and arguments of tools for the servers of organizations.
+var organizationWord = regexp.MustCompile(`(?i)organi[sz]ations?`)
+
 var aboutOrganizations = regexp.MustCompile(`(?i)organi[sz]ation|invit(e|ation)|sign.?in([^a-z]|$)|(^|[^a-z])(log.?in|account|member)s?([^a-z]|$)`)
 
 // aboutComments matches the names, descriptions, and arguments of tools for the comments that people write
@@ -217,7 +219,7 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) || aboutPeople.Match(all) || aboutControl.Match(all) || aboutSharedDraft.Match(all) || aboutComments.Match(all) || aboutOrganizations.Match(all) {
+			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) || aboutPeople.Match(all) || aboutControl.Match(all) || aboutSharedDraft.Match(all) || aboutComments.Match(all) || aboutOrganizations.Match(organizationsMayBeChosen(tool.Name, all)) {
 				t.Errorf("%s: %s", tool.Name, all)
 			}
 			text := strings.ToLower(tool.Name + " " + tool.Description)
@@ -254,4 +256,13 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 	if local, remote := names(connectTo(t, h.client, true, true)); len(local)+len(remote) > 0 {
 		t.Errorf("a session has %q %q", local, remote)
 	}
+}
+
+// An agent may choose the organization that the window shows. The two tools for that may say the word, and nothing else
+// about organizations.
+func organizationsMayBeChosen(tool string, all []byte) []byte {
+	if tool == "list_organizations" || tool == "switch_organization" {
+		return organizationWord.ReplaceAll(all, nil)
+	}
+	return all
 }
