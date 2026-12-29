@@ -137,8 +137,11 @@ func TestMoveProject(t *testing.T) {
 	if got := name("shop"); got != "Acme" {
 		t.Errorf("%q", got)
 	}
-	if name("docs") != "" || organizationOf(nil, nil, "shop") != "" {
-		t.Error("a name for a project that belongs to none")
+	if got := name("docs"); got != "Acme" {
+		t.Errorf("a project without a home belongs to the first: %q", got)
+	}
+	if organizationOf(nil, nil, "shop") != "" {
+		t.Error("a name without a store")
 	}
 
 	if err := s.MoveProject("shop", "", ""); err != nil || len(s.ProjectHomes()) != 0 {

@@ -35,7 +35,7 @@ export interface ProjectActions {
 	/** Lets other members of an organization watch a project of this computer. */
 	share: (p: Project) => void;
 	/** Lets a project of this computer belong to another organization, or to none. */
-	moveTo: (p: Project, to: Membership | undefined) => void;
+	moveTo: (p: Project, to: Membership) => void;
 	remove: (p: Project) => void;
 }
 
@@ -149,12 +149,12 @@ class Shell {
 	}
 
 	/** Moving a project ends what is shared of it, so the user hears that first. */
-	async moveTo(p: Project, to: Membership | undefined) {
+	async moveTo(p: Project, to: Membership) {
 		await this.attempt(async () => {
 			const losing = await organizations.losing(p.id, to);
 			if (!losing.length) return organizations.moveProject(p.id, to);
 			this.question = {
-				title: `Move ${p.name} to ${to ? labelOf(to, organizations.memberships) : 'no organization'}?`,
+				title: `Move ${p.name} to ${labelOf(to, organizations.memberships)}?`,
 				description: 'It stops being shared with these people and groups at once. What they have already seen or copied cannot be taken back.',
 				details: [{ label: 'Shared with', names: losing.slice(0, 5).map((s) => (s.group ? `${s.name} (group)` : s.name)), count: losing.length }],
 				action: 'Move and stop sharing',

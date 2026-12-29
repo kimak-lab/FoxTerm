@@ -391,14 +391,15 @@ func (s *OrganizationsService) MoveProject(projectID, account, org string) error
 	return s.guests.SetHome(p.ID, guests.Place{Account: account, Org: org})
 }
 
-// organizationOf returns the name of the organization that a project belongs to, or "" if the user is only in one.
+// organizationOf returns the name of the organization that a project belongs to, or "" if the user is only in one. As in
+// the window, a project without any belongs to the first.
 func organizationOf(store *guests.Store, memberships func() ([]orgs.Membership, error), projectID string) string {
 	if store == nil {
 		return ""
 	}
 	home := store.Home(projectID)
 	list, err := memberships()
-	if home == (guests.Place{}) || err != nil || len(list) < 2 {
+	if err != nil || len(list) < 2 {
 		return ""
 	}
 	for _, m := range list {
@@ -406,7 +407,7 @@ func organizationOf(store *guests.Store, memberships func() ([]orgs.Membership, 
 			return m.Name
 		}
 	}
-	return ""
+	return list[0].Name
 }
 
 // Modes tells how much the AI CLIs in a project may do without asking, for whoever is about to share it.

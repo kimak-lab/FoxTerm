@@ -15,18 +15,21 @@ export function labelOf(m: Named, all: readonly Named[]) {
 	return all.some((o) => o.name === m.name && keyOf(o) !== keyOf(m)) ? `${m.name} · ${hostOf(m.address)}` : m.name;
 }
 
-/** The organization that the user has chosen. Undefined for all of them, and if there is nothing to choose anymore. */
+/** The organization that the window shows: the chosen one, or else the first. Undefined if there is nothing to choose. */
 export function focusOf<M extends Place>(memberships: readonly M[], chosen: string): M | undefined {
-	return memberships.length > 1 ? memberships.find((m) => keyOf(m) === chosen) : undefined;
+	return memberships.length > 1 ? (memberships.find((m) => keyOf(m) === chosen) ?? memberships[0]) : undefined;
 }
 
-/** The organization of a project of this computer. One that the user has left counts as none, or the project could not be found. */
+/**
+ * The organization of a project of this computer. One without any belongs to the first, and so does one of an organization
+ * that the user has left, or the project could not be found.
+ */
 export function homeOf<M extends Place>(projectId: string, homes: readonly Home[], memberships: readonly M[]): M | undefined {
 	const home = homes.find((h) => h.project === projectId);
-	return home && memberships.find((m) => keyOf(m) === keyOf(home));
+	return (home && memberships.find((m) => keyOf(m) === keyOf(home))) ?? memberships[0];
 }
 
-/** Whether something of an organization is shown. What belongs to none always is. */
+/** Whether something of an organization is shown. What belongs to none, like the user's own other computers, always is. */
 export const shownIn = (focus: Place | undefined, home: Place | undefined) => !focus || !home || keyOf(focus) === keyOf(home);
 
 /** How many terminals need the user, by organization. */

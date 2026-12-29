@@ -16,7 +16,7 @@ class Organizations {
 	/** Which organization the projects of this computer belong to. */
 	homes = $state.raw<Home[]>([]);
 	#chosen = $state(localStorage.getItem(FOCUS_KEY) ?? '');
-	/** The only organization that the window shows now, or undefined for all. */
+	/** The organization that the window shows now, or undefined if the user is in at most one. */
 	focus = $derived(focusOf(this.memberships, this.#chosen));
 	/** Who is connected to this computer because something is shared with them. */
 	guests = $state.raw<GuestConnection[]>([]);
@@ -46,7 +46,7 @@ class Organizations {
 		return this.guests.filter((g) => g.terminals?.includes(terminalId));
 	}
 
-	/** The organization of a project of this computer, if it belongs to one. */
+	/** The organization that a project of this computer belongs to, if the user is in one. */
 	homeOf(projectId: string) {
 		return homeOf(projectId, this.homes, this.memberships);
 	}

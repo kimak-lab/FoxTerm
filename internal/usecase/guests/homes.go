@@ -27,8 +27,8 @@ var (
 )
 
 // loadHomes reads the homes. Before there was a file, a project could be shared with several organizations: one that is
-// shared with a single one belongs there. Without a home, a project is shown everywhere, so a file that makes no sense
-// counts as an empty one.
+// shared with a single one belongs there. A project without a home counts as one of the first organization, so none is
+// lost if the file makes no sense: it counts as an empty one.
 func (s *Store) loadHomes() {
 	if s.cfg.Homes == nil {
 		return

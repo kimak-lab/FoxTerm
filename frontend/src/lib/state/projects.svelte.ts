@@ -119,7 +119,7 @@ class Projects {
 
 	/** The organization that a project or terminal belongs to. The user's own other computers know of none. */
 	organizationOf(id: string) {
-		return this.teamOf(id) ?? organizations.homeOf(id);
+		return this.teamOf(id) ?? (id.includes(':') ? undefined : organizations.homeOf(id));
 	}
 
 	/** Whether a project is in the list now. Others belong to an organization that the user does not look at. */
@@ -132,7 +132,7 @@ class Projects {
 		return this.siblings(id).filter((p) => this.shown(p.id));
 	}
 
-	/** Shows only what belongs to one organization, by its key, or everything. All terminals keep running. */
+	/** Shows only what belongs to one organization, by its key. All terminals keep running. */
 	focusOn(key: string) {
 		const left = this.project?.id;
 		if (left) this.#left.set(keyOf(organizations.focus), left);

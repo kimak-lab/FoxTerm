@@ -8,14 +8,12 @@
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 
-	const ALL = 'All organizations';
-
 	const list = $derived(organizations.memberships.map((m) => ({ key: keyOf(m), label: labelOf(m, organizations.memberships) })));
 	const chosen = $derived(keyOf(organizations.focus));
-	const label = $derived(list.find((o) => o.key === chosen)?.label ?? ALL);
+	const label = $derived(list.find((o) => o.key === chosen)?.label ?? '');
 	const waiting = $derived(waitingBy(projects.local, (id) => organizations.homeOf(id), (p) => p.terminals?.filter(needsYou).length ?? 0));
 	/** What needs the user in projects that are not in the list now. */
-	const elsewhere = $derived(chosen ? [...waiting].reduce((sum, [key, count]) => (key === chosen ? sum : sum + count), 0) : 0);
+	const elsewhere = $derived([...waiting].reduce((sum, [key, count]) => (key === chosen ? sum : sum + count), 0));
 	const elsewhereLabel = $derived(`${elsewhere} ${elsewhere === 1 ? 'terminal needs' : 'terminals need'} you in other organizations`);
 </script>
 
@@ -34,8 +32,7 @@
 			</DropdownMenu.Trigger>
 			<DropdownMenu.Content align="start" class="max-w-80 min-w-(--bits-dropdown-menu-anchor-width)">
 				<DropdownMenu.RadioGroup value={chosen} onValueChange={(key) => projects.focusOn(key)}>
-					<DropdownMenu.RadioItem value="" closeOnSelect>{ALL}</DropdownMenu.RadioItem>
-					{#each list as o (o.key)}
+						{#each list as o (o.key)}
 						{const count = $derived(waiting.get(o.key))}
 						<DropdownMenu.RadioItem value={o.key} closeOnSelect>
 							<span class="min-w-0 flex-1 truncate" title={o.label}>{o.label}</span>

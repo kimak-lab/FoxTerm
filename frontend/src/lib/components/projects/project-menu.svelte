@@ -85,12 +85,11 @@
 				<ContextMenu.Sub>
 					<ContextMenu.SubTrigger><OrganizationIcon /> Organization</ContextMenu.SubTrigger>
 					<ContextMenu.SubContent class="max-w-72">
-						<ContextMenu.RadioGroup value={keyOf(home)} onValueChange={(key) => actions.moveTo(project, organizations.memberships.find((m) => keyOf(m) === key))}>
+						<ContextMenu.RadioGroup value={keyOf(home)} onValueChange={(key) => actions.moveTo(project, organizations.memberships.find((m) => keyOf(m) === key)!)}>
 							{#each organizations.memberships as m (keyOf(m))}
 								{const label = $derived(labelOf(m, organizations.memberships))}
 								<ContextMenu.RadioItem value={keyOf(m)} closeOnSelect><span class="min-w-0 truncate" title={label}>{label}</span></ContextMenu.RadioItem>
 							{/each}
-							<ContextMenu.RadioItem value="" closeOnSelect>No organization</ContextMenu.RadioItem>
 						</ContextMenu.RadioGroup>
 					</ContextMenu.SubContent>
 				</ContextMenu.Sub>

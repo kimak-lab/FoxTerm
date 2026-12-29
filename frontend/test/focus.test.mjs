@@ -12,21 +12,24 @@ const homes = [
 	{ account: 'a', org: '9', project: 'left' }
 ];
 
-test('one organization is in focus only if there are several', () => {
+test('one organization is in focus whenever there are several', () => {
 	assert.equal(focusOf([acme, globex], keyOf(globex)), globex);
-	assert.equal(focusOf([acme, globex], ''), undefined);
+	assert.equal(focusOf([acme, globex], ''), acme);
 	assert.equal(focusOf([acme], keyOf(acme)), undefined);
 	// The user was removed from it.
-	assert.equal(focusOf([acme, twin], keyOf(globex)), undefined);
+	assert.equal(focusOf([acme, twin], keyOf(globex)), acme);
 	assert.equal(focusOf([], keyOf(acme)), undefined);
 });
 
-test('no project is lost', () => {
+test('each project is in one organization, and none is lost', () => {
 	const all = [acme, globex];
 	const shown = (focus) => ['shop', 'docs', 'left', 'new'].filter((id) => shownIn(focus, homeOf(id, homes, all)));
-	assert.deepEqual(shown(undefined), ['shop', 'docs', 'left', 'new']);
+	// One without a home, or of an organization that the user has left, belongs to the first.
 	assert.deepEqual(shown(acme), ['shop', 'left', 'new']);
-	assert.deepEqual(shown(globex), ['docs', 'left', 'new']);
+	assert.deepEqual(shown(globex), ['docs']);
+	// Without several organizations nothing is hidden, and neither is what belongs to none.
+	assert.deepEqual(shown(undefined), ['shop', 'docs', 'left', 'new']);
+	assert.equal(shownIn(globex, undefined), true);
 	// The same organization ID on another server is another organization.
 	assert.equal(shownIn(twin, homeOf('shop', homes, [acme, twin])), false);
 });
@@ -40,7 +43,7 @@ test('the server is only named to tell two apart', () => {
 test('what waits is counted by organization', () => {
 	const projects = [{ id: 'shop', n: 2 }, { id: 'docs', n: 0 }, { id: 'new', n: 4 }];
 	const counts = waitingBy(projects, (id) => homeOf(id, homes, [acme, globex]), (p) => p.n);
-	assert.deepEqual([...counts], [[keyOf(acme), 2]]);
+	assert.deepEqual([...counts], [[keyOf(acme), 6]]);
 });
 
 test('arranging what is shown keeps the order of what is not', () => {
