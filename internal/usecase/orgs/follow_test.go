@@ -115,6 +115,10 @@ func (a *acme) answer(r *http.Request, key string, body []byte) (any, *api.Error
 	case "/v1/organizations/acme/revocations":
 		return signed(), nil
 	case "/v1/organizations/acme/certificates":
+		// Like the server: a request can still arrive after the member was removed.
+		if a.member == "" {
+			return nil, &api.Error{Code: api.CodeNotFound, Message: "There is no such thing."}
+		}
 		if a.review {
 			return nil, &api.Error{Code: api.CodeReview, Message: "An Owner has to look."}
 		}
