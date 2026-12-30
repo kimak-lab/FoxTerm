@@ -7,6 +7,7 @@ import type { ProjectFile as FileData, Project } from '#lib/domain/types.ts';
 import { errorText } from '#lib/domain/errors.ts';
 import { projects } from '#lib/state/projects.svelte.ts';
 import { parentOf, shownFolders, type Folder } from '#lib/domain/tree.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 const WIDTH_KEY = 'files-panel-width';
 const DEFAULT_WIDTH = 35;
@@ -94,7 +95,7 @@ export class ProjectFiles {
 		// Nothing is asked of a computer that is not connected, so that nothing waits to be sent later.
 		if (computer && computer.status !== Connection.Online) {
 			untrack(() => {
-				if (!this.folders.get(path)?.entries) this.folders.set(path, { error: `${computer.name} is not connected.` });
+				if (!this.folders.get(path)?.entries) this.folders.set(path, { error: t('{computer} is not connected.', { computer: computer.name }) });
 			});
 			return;
 		}

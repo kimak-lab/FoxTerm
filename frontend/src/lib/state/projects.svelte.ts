@@ -8,6 +8,7 @@ import { place, type Place } from '#lib/domain/order.ts';
 import { turnedOn } from '#lib/domain/ports.ts';
 import type { ProjectRole } from '#lib/domain/sharing.ts';
 import { organizations } from '#lib/state/organizations.svelte.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 const SAVE_DELAY = 300;
 
@@ -99,7 +100,7 @@ class Projects {
 	/** " on" and the name of the other computer that a project or terminal belongs to. Empty for this one. */
 	on(id: string) {
 		const computer = this.computerOf(id);
-		return computer ? ` on ${computer.name}` : '';
+		return computer ? t(' on {computer}', { computer: computer.name }) : '';
 	}
 
 	/** The ports of a project of another computer that are on, or that were turned off for a reason. */

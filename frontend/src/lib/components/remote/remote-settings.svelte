@@ -16,6 +16,7 @@
 	import type { Question } from '#lib/domain/question.ts';
 	import SettingsInput from '#lib/components/settings/settings-input.svelte';
 	import ScreenSharing from '#lib/components/screen/screen-sharing.svelte';
+	import { formatDateTime, formatTime, t, tm, tn } from '#lib/domain/i18n/index.ts';
 
 	const GUIDE = 'https://github.com/kimak-lab/FoxTerm/blob/main/docs/remote-access.md';
 
@@ -46,8 +47,6 @@
 		return () => clearTimeout(timer);
 	});
 
-	const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-	const date = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 
 	let latest = 0;
 	async function refresh() {
@@ -85,8 +84,8 @@
 
 	function connection(d: DeviceInfo) {
 		const list = access?.connections?.filter((c) => c.deviceId === d.id) ?? [];
-		if (!list.length) return `Approved on ${date(d.added)}`;
-		return `Connected from ${[...new Set(list.map((c) => c.address))].join(', ')} since ${time(list[0].since)}`;
+		if (!list.length) return t('Approved on {date}', { date: formatDateTime(d.added) });
+		return t('Connected from {addresses} since {time}', { addresses: [...new Set(list.map((c) => c.address))].join(', '), time: formatTime(list[0].since) });
 	}
 
 	const portsOf = (d: DeviceInfo) => access?.ports?.filter((p) => p.deviceId === d.id) ?? [];
@@ -99,33 +98,33 @@
 		});
 
 	const editorsOf = (d: DeviceInfo) => access?.editors?.filter((e) => e.deviceId === d.id) ?? [];
-	const editorList = (list: ActiveEditor[]) => list.map((e) => `${e.editor} since ${time(e.since)}`).join(', ');
+	const editorList = (list: ActiveEditor[]) => list.map((e) => t('{editor} since {time}', { editor: e.editor, time: formatTime(e.since) })).join(', ');
 
 	function turnEditors(d: DeviceInfo, on: boolean) {
 		if (!on) return attempt(() => RemoteAccessService.SetEditors(d.id, false));
 		question = {
-			title: `Let editors on ${d.name} open projects of this computer?`,
+			title: t('Let editors on {name} open projects of this computer?', { name: d.name }),
 			description:
-				'An editor gets a shell here and all files of your user, not only the projects. While one is connected, other programs on that computer, including agents, may be able to use it too.',
-			action: 'Allow editors',
+				t('An editor gets a shell here and all files of your user, not only the projects. While one is connected, other programs on that computer, including agents, may be able to use it too.'),
+			action: t('Allow editors'),
 			run: () => RemoteAccessService.SetEditors(d.id, true)
 		};
 	}
 
-	const counted = (n: number, what: string) => `${n || 'no'} ${what}${n === 1 ? '' : 's'}`;
 
 	function agentAccess({ agents: { mode, projects, skipConfirm } }: DeviceInfo) {
 		const list = projects ?? [];
 		const sessions = list.reduce((n, p) => n + p.sessions, 0);
+		const chosen = list.filter((p) => p.allowed).length;
 		const what: Partial<Record<AgentMode, string>> = {
-			[AgentMode.AgentsAll]: 'all projects',
-			[AgentMode.AgentsChosen]: counted(list.filter((p) => p.allowed).length, 'project')
+			[AgentMode.AgentsAll]: t('all projects'),
+			[AgentMode.AgentsChosen]: chosen ? tn(chosen, '{count} project', '{count} projects') : t('no projects')
 		};
 		return [
-			`Agents: ${what[mode] ?? 'off'}`,
-			skipConfirm && 'prompts are not confirmed',
-			sessions && counted(sessions, 'session'),
-			list.some((p) => p.changed) && 'folder changed'
+			t('Agents: {access}', { access: what[mode] ?? t('off') }),
+			skipConfirm && t('prompts are not confirmed'),
+			sessions && tn(sessions, '{count} session', '{count} sessions'),
+			list.some((p) => p.changed) && t('folder changed')
 		]
 			.filter(Boolean)
 			.join(' · ');
@@ -133,48 +132,47 @@
 
 	function askRemove(d: DeviceInfo) {
 		question = {
-			title: `Remove ${d.name}?`,
+			title: t('Remove {name}?', { name: d.name }),
 			description:
-				'It is disconnected right away and cannot connect again. What it has already seen or copied cannot be taken back.',
-			action: 'Remove device',
+				t('It is disconnected right away and cannot connect again. What it has already seen or copied cannot be taken back.'),
+			action: t('Remove device'),
 			run: () => RemoteAccessService.RemoveDevice(d.id)
 		};
 	}
 
 	function askReplaceKey() {
 		question = {
-			title: 'Replace the key of this computer?',
+			title: t('Replace the key of this computer?'),
 			description:
-				'All devices are disconnected and removed. Each of them has to remove this computer and add it again. Do this if someone else may have copied the files of FoxTerm.',
-			action: 'Replace key',
+				t('All devices are disconnected and removed. Each of them has to remove this computer and add it again. Do this if someone else may have copied the files of FoxTerm.'),
+			action: t('Replace key'),
 			run: () => RemoteAccessService.ReplaceKey()
 		};
 	}
 </script>
 
-{#if error || access?.problem}<p class="text-destructive bg-destructive/10 rounded-lg px-3 py-2 text-sm wrap-anywhere" role="alert">{error || access?.problem}</p>{/if}
+{#if error || access?.problem}<p class="text-destructive bg-destructive/10 rounded-lg px-3 py-2 text-sm wrap-anywhere" role="alert">{error || tm(access?.problem ?? '')}</p>{/if}
 
 <Field.Set>
-	<Field.Legend>This computer</Field.Legend>
+	<Field.Legend>{t('This computer')}</Field.Legend>
 	<Field.Group>
 		<Field.Field orientation="horizontal">
 			<Field.Content>
-				<Field.Label for="remote-access">Let your other computers connect</Field.Label>
+				<Field.Label for="remote-access">{t('Let your other computers connect')}</Field.Label>
 				<Field.Description>
-					From your local network or a VPN, on the port below. A computer that you approve can do everything that you can do here: type, answer
-					permission dialogs, and open shells. While this is on, closing the window only hides it.
-					<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>How to set it up</button>
+					{t('From your local network or a VPN, on the port below. A computer that you approve can do everything that you can do here: type, answer permission dialogs, and open shells. While this is on, closing the window only hides it.')}
+					<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>{t('How to set it up')}</button>
 				</Field.Description>
 			</Field.Content>
 			<Switch id="remote-access" disabled={busy} bind:checked={() => settings.current.remoteAccess, turn} />
 		</Field.Field>
 		<SettingsInput
 			id="remote-port"
-			label="Port"
+			label={t('Port')}
 			numeric
 			class="w-28"
 			value={settings.current.remotePort}
-			description="UDP, and TCP for networks that block UDP. A firewall on this computer must let both in. If you change it, add this computer again on the others, with the new port."
+			description={t('UDP, and TCP for networks that block UDP. A firewall on this computer must let both in. If you change it, add this computer again on the others, with the new port.')}
 			onsave={(port) => settings.save(() => ({ remotePort: Number(port) }))}
 		/>
 	</Field.Group>
@@ -182,7 +180,7 @@
 
 {#if access?.on || devices.length}
 	<Field.Set>
-		<Field.Legend>Devices</Field.Legend>
+		<Field.Legend>{t('Devices')}</Field.Legend>
 		<div class="grid gap-3">
 			{#each devices as d (d.id)}
 				<div class="flex flex-wrap items-center gap-3 rounded-lg border px-3 py-2">
@@ -192,15 +190,15 @@
 						<p class="text-muted-foreground wrap-anywhere">{connection(d)}</p>
 						<p class="text-muted-foreground">{agentAccess(d)}</p>
 					</div>
-					<Button id="agents-{d.id}" variant="outline" size="sm" aria-label="Agents on {d.name}" onclick={() => (agentsOn = d.id)}>Agents…</Button>
-					<Button variant="outline" size="sm" aria-label="Remove {d.name}" onclick={() => askRemove(d)}>Remove…</Button>
+					<Button id="agents-{d.id}" variant="outline" size="sm" aria-label={t('Agents on {name}', { name: d.name })} onclick={() => (agentsOn = d.id)}>{t('Agents…')}</Button>
+					<Button variant="outline" size="sm" aria-label={t('Remove {name}', { name: d.name })} onclick={() => askRemove(d)}>{t('Remove…')}</Button>
 					<div class="flex basis-full items-center gap-3 border-t pt-2 text-sm">
 						<label class="min-w-0 flex-1" for="editors-{d.id}">
-							Editors <span class="text-muted-foreground wrap-anywhere">· {editorList(editorsOf(d)) || (d.editors ? 'none is connected' : 'off')}</span>
+							{t('Editors')} <span class="text-muted-foreground wrap-anywhere">· {editorList(editorsOf(d)) || (d.editors ? t('none is connected') : t('off'))}</span>
 						</label>
 						{#if editorsOf(d).length}
-							<Button variant="outline" size="sm" aria-label="Stop the editors on {d.name}" onclick={() => attempt(() => RemoteAccessService.StopEditors(d.id))}>
-								Stop
+							<Button variant="outline" size="sm" aria-label={t('Stop the editors on {name}', { name: d.name })} onclick={() => attempt(() => RemoteAccessService.StopEditors(d.id))}>
+								{t('Stop')}
 							</Button>
 						{/if}
 						<Switch id="editors-{d.id}" disabled={busy} bind:checked={() => d.editors, (on) => void turnEditors(d, on)} />
@@ -208,16 +206,16 @@
 					{#if portsOf(d).length}
 						<div class="grid basis-full gap-2 border-t pt-2 text-sm">
 							<p class="text-muted-foreground wrap-anywhere">
-								Ports of this computer that are open on {d.name}. It can turn a port on again after you turn it off.
+								{t('Ports of this computer that are open on {name}. It can turn a port on again after you turn it off.', { name: d.name })}
 							</p>
-							<ul class="grid gap-2" aria-label="Open ports on {d.name}">
+							<ul class="grid gap-2" aria-label={t('Open ports on {name}', { name: d.name })}>
 								{#each portsOf(d) as p (`${p.projectId}:${p.port}`)}
 									<li class="flex items-center gap-3">
 										<p class="min-w-0 flex-1 wrap-anywhere">
 											<span class="font-mono">{p.port}</span> · {p.project}
-											<span class="text-muted-foreground">· since {time(p.since)}</span>
+											<span class="text-muted-foreground">· {t('since {time}', { time: formatTime(p.since) })}</span>
 										</p>
-										<Button variant="outline" size="sm" aria-label="Turn off port {p.port} of {p.project} on {d.name}" onclick={() => turnOffPort(p)}>Turn off</Button>
+										<Button variant="outline" size="sm" aria-label={t('Turn off port {port} of {project} on {name}', { port: p.port, project: p.project, name: d.name })} onclick={() => turnOffPort(p)}>{t('Turn off')}</Button>
 									</li>
 								{/each}
 							</ul>
@@ -225,7 +223,7 @@
 					{/if}
 				</div>
 			{:else}
-				<p class="text-muted-foreground text-sm">No device can connect yet.</p>
+				<p class="text-muted-foreground text-sm">{t('No device can connect yet.')}</p>
 			{/each}
 
 			{#if request}
@@ -237,27 +235,30 @@
 					}}
 				>
 					<div role="status" class="grid gap-1 text-sm">
-						<p>A device at {request.address} wants to connect. Approve it only if it shows this code:</p>
+						<p>{t('A device at {address} wants to connect. Approve it only if it shows this code:', { address: request.address })}</p>
 						<p class="font-mono text-2xl tracking-widest select-text">{request.code}</p>
 					</div>
 					<Field.Field>
-						<Field.Label for="device-name">Name</Field.Label>
+						<Field.Label for="device-name">{t('Name')}</Field.Label>
 						<Input id="device-name" bind:value={name} required maxlength={64} spellcheck="false" autocomplete="off" />
 					</Field.Field>
 					<div class="flex justify-end gap-2">
-						<Button variant="outline" disabled={busy} onclick={() => attempt(() => RemoteAccessService.Refuse(request.id))}>Refuse</Button>
-						<Button type="submit" disabled={busy || !looked}>The codes are the same, approve</Button>
+						<Button variant="outline" disabled={busy} onclick={() => attempt(() => RemoteAccessService.Refuse(request.id))}>{t('Refuse')}</Button>
+						<Button type="submit" disabled={busy || !looked}>{t('The codes are the same, approve')}</Button>
 					</div>
 				</form>
 			{:else if access?.enrolment}
+				{const [before, after] = $derived(
+					t('On the other computer, choose {button} below the list of projects. This waits until {time}.', { time: formatTime(access.enrolment.until) }).split('{button}')
+				)}
 				<div class="flex items-center gap-3 rounded-lg border border-dashed px-3 py-2 text-sm" role="status">
 					<p class="min-w-0 flex-1">
-						On the other computer, choose <strong class="font-medium">Add computer</strong> below the list of projects. This waits until {time(access.enrolment.until)}.
+						{before}<strong class="font-medium">{t('Add computer')}</strong>{after}
 					</p>
-					<Button variant="outline" size="sm" onclick={() => attempt(() => RemoteAccessService.CancelAddDevice())}>Cancel</Button>
+					<Button variant="outline" size="sm" onclick={() => attempt(() => RemoteAccessService.CancelAddDevice())}>{t('Cancel')}</Button>
 				</div>
 			{:else if access?.on}
-				<Button variant="outline" class="justify-self-start" disabled={busy} onclick={() => attempt(() => RemoteAccessService.AddDevice())}>Add a device</Button>
+				<Button variant="outline" class="justify-self-start" disabled={busy} onclick={() => attempt(() => RemoteAccessService.AddDevice())}>{t('Add a device')}</Button>
 			{/if}
 		</div>
 	</Field.Set>
@@ -265,40 +266,40 @@
 	{#if access?.on}<ScreenSharing stopped={access.screenStopped} clipboard={access.screenClipboard} />{/if}
 
 	<Field.Set>
-		<Field.Legend>Security</Field.Legend>
+		<Field.Legend>{t('Security')}</Field.Legend>
 		<div class="grid gap-4">
 			<div class="flex items-center gap-3">
 				<div class="min-w-0 flex-1 text-sm">
-					<p>Key of this computer</p>
-					<p class="text-muted-foreground">Devices recognize this computer by it.</p>
+					<p>{t('Key of this computer')}</p>
+					<p class="text-muted-foreground">{t('Devices recognize this computer by it.')}</p>
 				</div>
-				<Button variant="outline" size="sm" onclick={askReplaceKey}>Replace…</Button>
+				<Button variant="outline" size="sm" onclick={askReplaceKey}>{t('Replace…')}</Button>
 			</div>
 			<Collapsible.Root onOpenChange={(open) => open && loadEvents()}>
 				<div class="flex items-center gap-3">
 					<div class="min-w-0 flex-1 text-sm">
-						<p>Log</p>
-						<p class="text-muted-foreground">Who connected, what was opened, and what was refused. Never what was typed or shown.</p>
+						<p>{t('Log')}</p>
+						<p class="text-muted-foreground">{t('Who connected, what was opened, and what was refused. Never what was typed or shown.')}</p>
 					</div>
 					<Collapsible.Trigger>
-						{#snippet child({ props })}<Button {...props} variant="outline" size="sm">Show</Button>{/snippet}
+						{#snippet child({ props })}<Button {...props} variant="outline" size="sm">{t('Show')}</Button>{/snippet}
 					</Collapsible.Trigger>
 				</div>
 				<Collapsible.Content class="pt-3">
 					<ul class="max-h-80 divide-y overflow-y-auto rounded-lg border text-xs">
 						{#each events ?? [] as e, i (i)}
 							<li class="px-3 py-1.5 wrap-anywhere">
-								<span class="text-muted-foreground">{date(e.time)}</span>
-								{e.event}: {e.result}
+								<span class="text-muted-foreground">{formatDateTime(e.time)}</span>
+								{e.event}: {tm(e.result)}
 								{#if e.event.startsWith('guest-')}{e.person}{/if}
 								<span class="text-muted-foreground">
-									{[e.other && `${e.person} and ${e.other}`, e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project, e.port && `port ${e.port}`, e.editor]
+									{[e.other && t('{person} and {other}', { person: e.person ?? '', other: e.other }), e.device ?? e.deviceId, e.address, e.terminal ? `${e.project}/${e.terminal}` : e.project, e.port && t('port {port}', { port: e.port }), e.editor]
 										.filter(Boolean)
 										.join(' · ')}
 								</span>
 							</li>
 						{:else}
-							<li class="text-muted-foreground px-3 py-1.5">Nothing yet</li>
+							<li class="text-muted-foreground px-3 py-1.5">{t('Nothing yet')}</li>
 						{/each}
 					</ul>
 				</Collapsible.Content>

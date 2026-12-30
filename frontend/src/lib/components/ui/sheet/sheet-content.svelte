@@ -11,6 +11,7 @@
 	import SheetPortal from "./sheet-portal.svelte";
 	import type { Snippet } from "svelte";
 	import type { ComponentProps } from "svelte";
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let {
 		ref = $bindable(null),
@@ -46,7 +47,7 @@
 				{#snippet child({ props })}
 					<Button variant="ghost" class="absolute top-3 right-3" size="icon-sm" {...props}>
 						<XIcon  />
-						<span class="sr-only">Close</span>
+						<span class="sr-only">{t('Close')}</span>
 					</Button>
 				{/snippet}
 			</SheetPrimitive.Close>

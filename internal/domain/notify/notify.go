@@ -3,10 +3,10 @@ package notify
 import (
 	"cmp"
 	"crypto/rand"
-	"fmt"
 	"slices"
 	"time"
 
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/session"
 )
 
@@ -22,11 +22,11 @@ const (
 )
 
 var phrases = map[Kind]string{
-	NeedsPermission: "needs your permission",
-	AsksQuestion:    "asks a question",
-	WantsToSend:     "wants to send",
-	HasFinished:     "has finished",
-	HasFailed:       "has failed",
+	NeedsPermission: "%s needs your permission",
+	AsksQuestion:    "%s asks a question",
+	WantsToSend:     "%s wants to send",
+	HasFinished:     "%s has finished",
+	HasFailed:       "%s has failed",
 }
 
 const (
@@ -56,16 +56,16 @@ type Notification struct {
 }
 
 // Title says what happened, in plain text. A Sender has to keep a system from reading markup in it.
-func (n Notification) Title() string {
+func (n Notification) Title(lang locale.Lang) string {
 	if n.Count > 1 {
-		return fmt.Sprintf("%d sessions need you", n.Count)
+		return locale.T(lang, "%d sessions need you", n.Count)
 	}
-	return n.Session.Address() + " " + phrases[n.Kind]
+	return locale.T(lang, phrases[n.Kind], n.Session.Address())
 }
 
 // Body names the AI CLI of the session, and another computer that it is on. It is empty for several
 // sessions.
-func (n Notification) Body() string {
+func (n Notification) Body(lang locale.Lang) string {
 	var cli string
 	switch n.Session.Kind {
 	case session.Claude:
@@ -74,7 +74,7 @@ func (n Notification) Body() string {
 		cli = "Codex"
 	}
 	if cli != "" && n.Computer != "" {
-		cli += " on " + n.Computer
+		cli = locale.T(lang, "%s on %s", cli, n.Computer)
 	}
 	return cli
 }

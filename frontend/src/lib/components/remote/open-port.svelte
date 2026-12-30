@@ -7,6 +7,7 @@
 	import { portRow, turnedOn } from '#lib/domain/ports.ts';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
+	import { t, tm } from '#lib/domain/i18n/index.ts';
 
 	/**
 	 * A click on a link in a terminal of another computer that points to a port of that computer. A port
@@ -20,7 +21,7 @@
 	// svelte-ignore state_referenced_locally
 	const target = link;
 	// svelte-ignore state_referenced_locally
-	const projectId = projects.list.find((p) => p.terminals?.some((t) => t.id === terminalId))?.id ?? '';
+	const projectId = projects.list.find((p) => p.terminals?.some((one) => one.id === terminalId))?.id ?? '';
 	const computer = $derived(projects.computerOf(projectId));
 	const online = $derived(computer?.status === Connection.Online);
 	const port = $derived(projects.portStates(projectId).find((p) => p.remote === target.port));
@@ -62,14 +63,14 @@
 				}
 				if (state?.status === 'on') {
 					if (state.blocked) {
-						error = `Your browser blocks port ${state.local}. Choose another number for this computer in Ports.`;
+						error = t('Your browser blocks port {local}. Choose another number for this computer in Ports.', { local: state.local });
 						return;
 					}
 					await Browser.OpenURL(localURL(target, state.local));
 					onclose();
 					return;
 				}
-				if (!turnedOn(state)) throw new Error(state?.message || 'The port was turned off.');
+				if (!turnedOn(state)) throw new Error(state?.message || t('The port was turned off.'));
 				await new Promise((resolve) => setTimeout(resolve, 200));
 			}
 		} catch (e) {
@@ -89,26 +90,26 @@
 	<AlertDialog.Root open onOpenChange={(open) => !open && cancel()}>
 		<AlertDialog.Content class="max-h-[calc(100svh-2rem)] overflow-y-auto">
 			<AlertDialog.Header>
-				<AlertDialog.Title class="wrap-anywhere">Open port {target.port} of {computer.name}?</AlertDialog.Title>
+				<AlertDialog.Title class="wrap-anywhere">{t('Open port {port} of {name}?', { port: target.port, name: computer.name })}</AlertDialog.Title>
 				<AlertDialog.Description class="wrap-anywhere">
-					The link points to localhost on {computer.name}, not on this computer. FoxTerm can make port {target.port} of {computer.name} available here.
+					{t('The link points to localhost on {name}, not on this computer. FoxTerm can make port {port} of {name} available here.', { port: target.port, name: computer.name })}
 				</AlertDialog.Description>
 			</AlertDialog.Header>
 			<p class="bg-muted max-h-24 min-w-0 overflow-y-auto rounded-md px-2 py-1 font-mono text-xs wrap-anywhere select-text" data-address>
 				{target.address}
 			</p>
 			<p class="text-muted-foreground text-xs">
-				Programs on this computer, including agents, can use the port while it is on. localhost cookies are shared with them.
+				{t('Programs on this computer, including agents, can use the port while it is on. localhost cookies are shared with them.')}
 			</p>
 			{#if !online}
-				<p class="text-xs" role="status">{computer.name} is not connected. The port cannot be opened until it is.</p>
+				<p class="text-xs" role="status">{t('{name} is not connected. The port cannot be opened until it is.', { name: computer.name })}</p>
 			{:else if opening}
-				<p class="text-xs wrap-anywhere" role="status">{port?.message || 'Connecting…'}</p>
+				<p class="text-xs wrap-anywhere" role="status">{port?.message ? tm(port.message) : t('Connecting…')}</p>
 			{/if}
 			{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
 			<AlertDialog.Footer>
-				<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-				<AlertDialog.Action disabled={opening || !online} onclick={turnOnAndOpen}>Turn on and open</AlertDialog.Action>
+				<AlertDialog.Cancel>{t('Cancel')}</AlertDialog.Cancel>
+				<AlertDialog.Action disabled={opening || !online} onclick={turnOnAndOpen}>{t('Turn on and open')}</AlertDialog.Action>
 			</AlertDialog.Footer>
 		</AlertDialog.Content>
 	</AlertDialog.Root>

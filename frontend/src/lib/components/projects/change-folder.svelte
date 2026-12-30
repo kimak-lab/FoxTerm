@@ -8,6 +8,7 @@
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import type { Project } from '#lib/domain/types.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
@@ -53,25 +54,28 @@
 	<Dialog.Content class="sm:max-w-md">
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>Change folder of {project.name}{projects.on(project.id)}</Dialog.Title>
+				<Dialog.Title>
+					{computer
+						? t('Change folder of {project} on {computer}', { project: project.name, computer: computer.name })
+						: t('Change folder of {project}', { project: project.name })}
+				</Dialog.Title>
 				<Dialog.Description>
-					No files are moved. If the current folder no longer exists, its terminals move to the new one when reopened. Otherwise they keep
-					their folder.
+					{t('No files are moved. If the current folder no longer exists, its terminals move to the new one when reopened. Otherwise they keep their folder.')}
 				</Dialog.Description>
 			</Dialog.Header>
 			<Field.Group>
 				<Field.Field>
-					<Field.Label for="path">Folder</Field.Label>
+					<Field.Label for="path">{t('Folder')}</Field.Label>
 					<div class="flex gap-2">
 						<Input id="path" bind:value={path} required spellcheck="false" />
-						<Button variant="outline" onclick={pick}>Choose…</Button>
+						<Button variant="outline" onclick={pick}>{t('Choose…')}</Button>
 					</div>
 				</Field.Field>
 				{#if error}<Field.Error>{error}</Field.Error>{/if}
 			</Field.Group>
 			<Dialog.Footer>
-				<Button variant="outline" onclick={onclose}>Cancel</Button>
-				<Button type="submit" disabled={busy || path.trim() === before}>Change folder</Button>
+				<Button variant="outline" onclick={onclose}>{t('Cancel')}</Button>
+				<Button type="submit" disabled={busy || path.trim() === before}>{t('Change folder')}</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

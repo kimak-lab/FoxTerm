@@ -7,6 +7,7 @@
 	import { needsYou } from '#lib/state/labels.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
+	import { t, tn } from '#lib/domain/i18n/index.ts';
 
 	const list = $derived(organizations.memberships.map((m) => ({ key: keyOf(m), label: labelOf(m, organizations.memberships) })));
 	const chosen = $derived(keyOf(organizations.focus));
@@ -14,7 +15,7 @@
 	const waiting = $derived(waitingBy(projects.local, (id) => organizations.homeOf(id), (p) => p.terminals?.filter(needsYou).length ?? 0));
 	/** What needs the user in projects that are not in the list now. */
 	const elsewhere = $derived([...waiting].reduce((sum, [key, count]) => (key === chosen ? sum : sum + count), 0));
-	const elsewhereLabel = $derived(`${elsewhere} ${elsewhere === 1 ? 'terminal needs' : 'terminals need'} you in other organizations`);
+	const elsewhereLabel = $derived(tn(elsewhere, '{count} terminal needs you in other organizations', '{count} terminals need you in other organizations'));
 </script>
 
 {#if list.length > 1}
@@ -22,10 +23,10 @@
 		<DropdownMenu.Root>
 			<DropdownMenu.Trigger>
 				{#snippet child({ props })}
-					<Sidebar.MenuButton {...props} title={elsewhere ? elsewhereLabel : label} aria-label="Organization: {label}{elsewhere ? `. ${elsewhereLabel}` : ''}">
+					<Sidebar.MenuButton {...props} title={elsewhere ? elsewhereLabel : label} aria-label="{t('Organization: {name}', { name: label })}{elsewhere ? `. ${elsewhereLabel}` : ''}">
 						<OrganizationIcon />
 						<span class="min-w-0 flex-1 truncate">{label}</span>
-						{#if elsewhere}<span class="shrink-0 text-xs text-amber-600 dark:text-amber-400">{elsewhere} elsewhere</span>{/if}
+						{#if elsewhere}<span class="shrink-0 text-xs text-amber-600 dark:text-amber-400">{t('{count} elsewhere', { count: elsewhere })}</span>{/if}
 						<ChevronIcon class="text-muted-foreground" />
 					</Sidebar.MenuButton>
 				{/snippet}
@@ -36,7 +37,7 @@
 						{const count = $derived(waiting.get(o.key))}
 						<DropdownMenu.RadioItem value={o.key} closeOnSelect>
 							<span class="min-w-0 flex-1 truncate" title={o.label}>{o.label}</span>
-							{#if count}<span class="shrink-0 text-xs text-amber-600 dark:text-amber-400">{count} waiting</span>{/if}
+							{#if count}<span class="shrink-0 text-xs text-amber-600 dark:text-amber-400">{t('{count} waiting', { count })}</span>{/if}
 						</DropdownMenu.RadioItem>
 					{/each}
 				</DropdownMenu.RadioGroup>

@@ -9,6 +9,7 @@ import { projects } from '#lib/state/projects.svelte.ts';
 import type { Info, Project } from '#lib/domain/types.ts';
 import { scrollTerminal, setScrollListener, setWatching } from '#lib/state/terminal.ts';
 import { sender } from '#lib/domain/visible.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 /** How long what has ended following, or kept it from starting, stays on screen. */
 const NOTICE_MS = 6000;
@@ -72,7 +73,7 @@ class Follow {
 	/** Starts following a person of a computer, "" for this one. Returns false if the user is typing. */
 	start(computer: string, person: Someone) {
 		if (!mayStart(this.#typed, performance.now())) {
-			this.#tell('Finish typing before you follow someone.');
+			this.#tell(t('Finish typing before you follow someone.'));
 			return false;
 		}
 		this.stop('');
@@ -103,7 +104,7 @@ class Follow {
 		setWatching(false);
 		this.#report(['', '']);
 		if (why) this.#tell(why);
-		else if (why === undefined) this.announcement = `Stopped following ${target.name}.`;
+		else if (why === undefined) this.announcement = t('Stopped following {name}.', { name: target.name });
 	}
 
 	/**

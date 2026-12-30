@@ -8,6 +8,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as RadioGroup from '#lib/components/ui/radio-group/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { t, tn } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		device: DeviceInfo;
@@ -72,26 +73,25 @@
 	<Dialog.Content class="max-h-[calc(100svh-1rem)] grid-rows-[minmax(0,1fr)] overflow-y-auto sm:max-w-lg">
 		<form onsubmit={save} class="flex min-h-0 flex-col gap-4">
 			<Dialog.Header>
-				<Dialog.Title class="pr-8 wrap-anywhere">Agents on {device.name}</Dialog.Title>
+				<Dialog.Title class="pr-8 wrap-anywhere">{t('Agents on {name}', { name: device.name })}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					Lets AI agents on {device.name} open Claude Code and Codex sessions here. They only see sessions they opened. You confirm every prompt,
-					unless you turn that off below, and always answer permission dialogs yourself.
+					{t('Lets AI agents on {name} open Claude Code and Codex sessions here. They only see sessions they opened. You confirm every prompt, unless you turn that off below, and always answer permission dialogs yourself.', { name: device.name })}
 				</Dialog.Description>
 			</Dialog.Header>
 			<!-- The room around it is for the focus ring. -->
 			<div class="-m-1 min-h-20 overflow-y-auto p-1">
-				<RadioGroup.Root bind:value={() => mode as string, (value) => (mode = value as AgentMode)} aria-label="Projects that agents may use" class="gap-3">
+				<RadioGroup.Root bind:value={() => mode as string, (value) => (mode = value as AgentMode)} aria-label={t('Projects that agents may use')} class="gap-3">
 					<Field.Field orientation="horizontal">
 						<RadioGroup.Item id="{uid}-off" value={AgentMode.AgentsOff} />
-						<Field.Label for="{uid}-off" class="font-normal">Off</Field.Label>
+						<Field.Label for="{uid}-off" class="font-normal">{t('Off')}</Field.Label>
 					</Field.Field>
 					<div class="grid gap-2">
 						<Field.Field orientation="horizontal">
 							<RadioGroup.Item id="{uid}-chosen" value={AgentMode.AgentsChosen} />
-							<Field.Label for="{uid}-chosen" class="font-normal">Chosen projects (recommended)</Field.Label>
+							<Field.Label for="{uid}-chosen" class="font-normal">{t('Chosen projects (recommended)')}</Field.Label>
 						</Field.Field>
 						{#if mode === AgentMode.AgentsChosen}
-							<ul class="ml-6 max-h-56 divide-y overflow-y-auto rounded-lg border" aria-label="Projects">
+							<ul class="ml-6 max-h-56 divide-y overflow-y-auto rounded-lg border" aria-label={t('Projects')}>
 								{#each projects as p (p.id)}
 									{const on = $derived(chosen.includes(p.id))}
 									<li class="flex items-start gap-2 px-3 py-2">
@@ -100,12 +100,12 @@
 											<span class="wrap-anywhere">{p.name}</span>
 											<span class="text-muted-foreground text-xs wrap-anywhere">{p.path}</span>
 											{#if !on && (p.changed || moved.includes(p.id))}
-												<span class="text-xs text-amber-600 dark:text-amber-400">Folder changed. Allow again</span>
+												<span class="text-xs text-amber-600 dark:text-amber-400">{t('Folder changed. Allow again')}</span>
 											{/if}
 										</Field.Label>
 									</li>
 								{:else}
-									<li class="text-muted-foreground px-3 py-2">There are no projects on this computer yet.</li>
+									<li class="text-muted-foreground px-3 py-2">{t('There are no projects on this computer yet.')}</li>
 								{/each}
 							</ul>
 						{/if}
@@ -113,8 +113,8 @@
 					<Field.Field orientation="horizontal">
 						<RadioGroup.Item id="{uid}-all" value={AgentMode.AgentsAll} />
 						<Field.Content>
-							<Field.Label for="{uid}-all" class="font-normal">All projects</Field.Label>
-							<Field.Description>Also ones that are added later, by you or by an agent on this computer.</Field.Description>
+							<Field.Label for="{uid}-all" class="font-normal">{t('All projects')}</Field.Label>
+							<Field.Description>{t('Also ones that are added later, by you or by an agent on this computer.')}</Field.Description>
 						</Field.Content>
 					</Field.Field>
 				</RadioGroup.Root>
@@ -123,32 +123,30 @@
 				<Field.Field orientation="horizontal">
 					<Checkbox id="{uid}-skip" class="mt-0.5" aria-describedby="{uid}-skip-risk" bind:checked={skipConfirm} />
 					<Field.Content>
-						<Field.Label for="{uid}-skip" class="font-normal">Send their prompts without asking me</Field.Label>
+						<Field.Label for="{uid}-skip" class="font-normal">{t('Send their prompts without asking me')}</Field.Label>
 						<Field.Description id="{uid}-skip-risk" class="wrap-anywhere">
-							Nobody reads a prompt before it runs here, so an agent on {device.name} that was misled can change files and use up your quota
-							unnoticed. You are still asked if there may be other text in the terminal.
+							{t('Nobody reads a prompt before it runs here, so an agent on {name} that was misled can change files and use up your quota unnoticed. You are still asked if there may be other text in the terminal.', { name: device.name })}
 						</Field.Description>
 					</Field.Content>
 				</Field.Field>
 			{/if}
 			<p class="flex gap-2 rounded-lg bg-amber-500/10 px-3 py-2">
 				<WarningIcon class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-				This decides where agents may open sessions, and what they see. It is not a sandbox: a session can reach files outside of its project, as
-				its permission mode allows.
+				{t('This decides where agents may open sessions, and what they see. It is not a sandbox: a session can reach files outside of its project, as its permission mode allows.')}
 			</p>
 			{#if losing}
 				<Field.Field orientation="horizontal">
 					<Checkbox id="{uid}-close" bind:checked={closeSessions} />
 					<Field.Label for="{uid}-close" class="font-normal">
-						Also close {losing === 1 ? '1 session' : `${losing} sessions`} that agents lose access to
+						{tn(losing, 'Also close {count} session that agents lose access to', 'Also close {count} sessions that agents lose access to')}
 					</Field.Label>
 				</Field.Field>
 			{/if}
 			{#if error}<Field.Error class="wrap-anywhere">{error}</Field.Error>{/if}
 			<Dialog.Footer>
-				<Button variant="outline" onclick={onclose}>Cancel</Button>
+				<Button variant="outline" onclick={onclose}>{t('Cancel')}</Button>
 				<Button type="submit" disabled={busy || (mode === AgentMode.AgentsChosen && !chosen.length)}>
-					{mode === AgentMode.AgentsAll ? 'Allow all projects' : 'Save'}
+					{mode === AgentMode.AgentsAll ? t('Allow all projects') : t('Save')}
 				</Button>
 			</Dialog.Footer>
 		</form>

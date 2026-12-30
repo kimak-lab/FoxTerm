@@ -1,8 +1,9 @@
 import { Connection, Kind, Status } from '#lib/infra/backend.ts';
 import type { Info, Project } from '#lib/domain/types.ts';
+import { t, type Key } from '#lib/domain/i18n/index.ts';
 
-export const statusLabel: Record<Status, string> = {
-	[Status.$zero]: '',
+const statusKeys: Record<Status, Key | null> = {
+	[Status.$zero]: null,
 	[Status.Starting]: 'Starting',
 	[Status.Idle]: 'Ready',
 	[Status.Working]: 'Working',
@@ -13,6 +14,11 @@ export const statusLabel: Record<Status, string> = {
 	[Status.Running]: 'Shell',
 	[Status.Saved]: 'Saved'
 };
+
+export function statusLabel(status: Status) {
+	const key = statusKeys[status];
+	return key ? t(key) : '';
+}
 
 export const needsYou = (t: Info) => t.status === Status.Permission || t.status === Status.Question || t.status === Status.Confirm;
 
@@ -32,8 +38,7 @@ export const agents: Partial<Record<Kind, { label: string; resume: string }>> = 
 	[Kind.Codex]: { label: 'Codex', resume: 'codex resume' }
 };
 
-/** The permission modes the user can choose, by terminal type. */
-export const permissionModes: Partial<Record<string, { value: string; label: string }[]>> = {
+const modes: Partial<Record<string, { value: string; label: Key }[]>> = {
 	[Kind.Claude]: [
 		{ value: 'default', label: 'Default, from your Claude Code settings' },
 		{ value: 'manual', label: 'Always ask' },
@@ -50,12 +55,20 @@ export const permissionModes: Partial<Record<string, { value: string; label: str
 	]
 };
 
-export const agentLabel = (t: Info) => agents[t.kind]?.label ?? 'The program';
+/** The permission modes the user can choose, for a terminal type. */
+export const permissionModes = (kind: string) => modes[kind]?.map(({ value, label }) => ({ value, label: t(label) }));
 
-export const connectionLabel: Record<Connection, string> = {
-	[Connection.$zero]: '',
+export const agentLabel = (info: Info) => agents[info.kind]?.label ?? t('The program');
+
+const connectionKeys: Record<Connection, Key | null> = {
+	[Connection.$zero]: null,
 	[Connection.Connecting]: 'Connecting…',
 	[Connection.Online]: 'Connected',
 	[Connection.Waiting]: 'Offline',
 	[Connection.Stopped]: 'Not connected'
 };
+
+export function connectionLabel(connection: Connection) {
+	const key = connectionKeys[connection];
+	return key ? t(key) : '';
+}

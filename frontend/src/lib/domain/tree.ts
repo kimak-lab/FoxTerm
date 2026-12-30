@@ -2,6 +2,7 @@
  * The file tree as a flat list of rows, so that only the rows on screen have to be drawn. Paths are
  * relative to the project folder and separated by "/", and "" is that folder itself.
  */
+import { t } from './i18n/index.ts';
 
 export interface Entry {
 	name: string;
@@ -65,15 +66,15 @@ export function flatten(folders: ReadonlyMap<string, Folder>, expanded: Readonly
 			rows.push({ kind, key: `${folder}//${kind}`, path: folder, level, text });
 		const { entries, truncated, error } = folders.get(folder) ?? {};
 		if (error !== undefined) return void note('error', error);
-		if (!entries) return void note('loading', 'Loading…');
+		if (!entries) return void note('loading', t('Loading…'));
 		entries.forEach(({ name, dir }, i) => {
 			const path = join(folder, name);
 			const open = dir && expanded.has(path);
 			rows.push({ kind: 'entry', key: path, path, name, dir, expanded: open, level, position: i + 1, count: entries.length });
 			if (open) add(path, level + 1);
 		});
-		if (truncated) note('truncated', 'Not all entries of this folder are shown.');
-		else if (!entries.length) note('empty', 'This folder is empty.');
+		if (truncated) note('truncated', t('Not all entries of this folder are shown.'));
+		else if (!entries.length) note('empty', t('This folder is empty.'));
 	}
 	add('', 1);
 	return rows;

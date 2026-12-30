@@ -43,6 +43,7 @@
 	import { updates } from '#lib/state/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
 	import logo from '../../../../../build/logo.svg';
+	import { t, tm, tn } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		/** Whether the settings are shown instead of the terminals. */
@@ -62,17 +63,17 @@
 
 	const waiting = (p: Project) => p.terminals?.filter(needsYou).length ?? 0;
 
-	const portsOnLabel = (count: number) => `${count} ${count === 1 ? 'port' : 'ports'} on`;
+	const portsOnLabel = (count: number) => tn(count, '{count} port on', '{count} ports on');
 
 	function show(p: Project) {
 		settingsOpen = false;
 		projects.show(p.id);
 	}
 
-	function select(t: Info) {
+	function select(info: Info) {
 		settingsOpen = false;
-		projects.select(t);
-		focusTerminal(t.id);
+		projects.select(info);
+		focusTerminal(info.id);
 	}
 
 	/** Without a place to go, dropping changes nothing. */
@@ -89,7 +90,10 @@
 		const list = projects.shownSiblings(p.id);
 		const now = list.find((q) => q.id === p.id);
 		const group = list.filter((q) => q.pinned === now?.pinned);
-		if (now) announcement = `${p.name}, ${now.pinned ? 'pinned, ' : ''}position ${group.indexOf(now) + 1} of ${group.length}`;
+		if (now) {
+			const place = { name: p.name, position: group.indexOf(now) + 1, count: group.length };
+			announcement = now.pinned ? t('{name}, pinned, position {position} of {count}', place) : t('{name}, position {position} of {count}', place);
+		}
 	}
 
 	/** Moves a project that has the focus. It would lose the focus, because its element changes place. */
@@ -171,25 +175,25 @@
 									aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
 									onclick={() => show(p)}
 								>
-									{#if p.pinned}<PinIcon /><span class="sr-only">Pinned</span>{:else}<FolderIcon />{/if}
+									{#if p.pinned}<PinIcon /><span class="sr-only">{t('Pinned')}</span>{:else}<FolderIcon />{/if}
 									<span class="truncate">{p.name}</span>
 									{#if settings.muted(p.id)}
-										<span class="text-muted-foreground shrink-0" title="Notifications muted">
-											<BellOffIcon class="size-3.5!" /><span class="sr-only">Notifications muted</span>
+										<span class="text-muted-foreground shrink-0" title={t('Notifications muted')}>
+											<BellOffIcon class="size-3.5!" /><span class="sr-only">{t('Notifications muted')}</span>
 										</span>
 									{/if}
 									{#if organizations.shared.includes(p.id)}
-										<span class="text-muted-foreground shrink-0" title="Shared with others">
-											<SharedIcon class="size-3.5!" /><span class="sr-only">Shared with others</span>
+										<span class="text-muted-foreground shrink-0" title={t('Shared with others')}>
+											<SharedIcon class="size-3.5!" /><span class="sr-only">{t('Shared with others')}</span>
 										</span>
 									{/if}
 									{#if using}
-										<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Browser in use by {using}">
-											<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Browser in use by {using}</span>
+										<span class="shrink-0 text-blue-600 dark:text-blue-400" title={t('Browser in use by {names}', { names: using })}>
+											<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">{t('Browser in use by {names}', { names: using })}</span>
 										</span>
 									{/if}
 									{#if people.length}
-										{const here = $derived(`${people.map(nameOf).join(', ')} ${people.length === 1 ? 'is' : 'are'} here`)}
+										{const here = $derived(tn(people.length, '{names} is here', '{names} are here', { names: people.map(nameOf).join(', ') }))}
 										<span class="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs" title={here}>
 											<PeopleIcon class="size-3.5!" /><span aria-hidden="true">{people.length}</span><span class="sr-only">{here}</span>
 										</span>
@@ -200,45 +204,45 @@
 										</span>
 									{/if}
 									{#if waiting(p)}
-										<span class="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400 group-data-[state=open]/collapsible:hidden">{waiting(p)} waiting</span>
+										<span class="ml-auto shrink-0 text-xs text-amber-600 dark:text-amber-400 group-data-[state=open]/collapsible:hidden">{t('{count} waiting', { count: waiting(p) })}</span>
 									{/if}
 								</Sidebar.MenuButton>
 							{/snippet}
 						</ProjectMenu>
-						<Sidebar.MenuAction class="right-7" aria-label="New terminal in {p.name}" title="New terminal" onclick={() => actions.newTerminal(p)}>
+						<Sidebar.MenuAction class="right-7" aria-label={t('New terminal in {project}', { project: p.name })} title={t('New terminal')} onclick={() => actions.newTerminal(p)}>
 							<PlusIcon />
 						</Sidebar.MenuAction>
 						<Collapsible.Trigger>
 							{#snippet child({ props })}
-								<Sidebar.MenuAction {...props} aria-label="Toggle {p.name}">
+								<Sidebar.MenuAction {...props} aria-label={t('Toggle {name}', { name: p.name })}>
 									<ChevronIcon class="transition-transform group-data-[state=open]/collapsible:rotate-90" />
 								</Sidebar.MenuAction>
 							{/snippet}
 						</Collapsible.Trigger>
 						<Collapsible.Content>
 							<Sidebar.MenuSub class="mr-0 pr-0">
-								{#each p.terminals ?? [] as t (t.name)}
+								{#each p.terminals ?? [] as info (info.name)}
 									<Sidebar.MenuSubItem>
 										<Sidebar.MenuSubButton
 											size="sm"
-											isActive={!settingsOpen && p.id === projects.project?.id && t.name === projects.current?.name}
+											isActive={!settingsOpen && p.id === projects.project?.id && info.name === projects.current?.name}
 										>
 											{#snippet child({ props })}
-												<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(t)}>
-													<KindIcon kind={t.kind} named />
-													<span class="truncate">{t.name}</span>
-													{#if browserUses.of(t.id)}
-														<span class="shrink-0 text-blue-600 dark:text-blue-400" title="Using the browser">
-															<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">Using the browser</span>
+												<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(info)}>
+													<KindIcon kind={info.kind} named />
+													<span class="truncate">{info.name}</span>
+													{#if browserUses.of(info.id)}
+														<span class="shrink-0 text-blue-600 dark:text-blue-400" title={t('Using the browser')}>
+															<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">{t('Using the browser')}</span>
 														</span>
 													{/if}
-													<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
+													<span class={cn('ml-auto shrink-0', statusColor(info))}>{statusLabel(info.status)}</span>
 												</button>
 											{/snippet}
 										</Sidebar.MenuSubButton>
 									</Sidebar.MenuSubItem>
 								{:else}
-									<li class="text-muted-foreground px-2 py-1 text-xs">No terminals yet</li>
+									<li class="text-muted-foreground px-2 py-1 text-xs">{t('No terminals yet')}</li>
 								{/each}
 							</Sidebar.MenuSub>
 						</Collapsible.Content>
@@ -255,7 +259,7 @@
 	<Sidebar.Root>
 		<Sidebar.Header class="h-11 flex-row items-center border-b px-3">
 			<img src={logo} alt="" class="size-5" />
-			<h1 class="text-sm font-medium">Projects</h1>
+			<h1 class="text-sm font-medium">{t('Projects')}</h1>
 		</Sidebar.Header>
 		<OrganizationSwitcher />
 		<!-- Scrolling moves the projects under a pointer that stays where it is. -->
@@ -267,29 +271,29 @@
 			</Sidebar.Group>
 			{#each projects.computers as c (c.id)}
 				{const online = $derived(c.status === Connection.Online)}
-				<Sidebar.Group data-computer={c.name} role="group" aria-label="Computer {c.name}" class="border-t">
+				<Sidebar.Group data-computer={c.name} role="group" aria-label={t('Computer {computer}', { computer: c.name })} class="border-t">
 					<div class="flex items-center gap-1 pl-2 text-xs">
 						<LaptopIcon class="text-muted-foreground size-3.5 shrink-0" />
 						<h2 class="min-w-0 truncate font-medium" title={c.address}>{c.name}</h2>
 						<span class={cn('ml-1 min-w-0 flex-1 truncate', online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')} role="status">
-							{connectionLabel[c.status]}
+							{connectionLabel(c.status)}
 						</span>
-						<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="Open screen of {c.name}" title="Open screen" onclick={() => onscreen(c)}>
+						<Button variant="ghost" size="icon-xs" disabled={!online} aria-label={t('Open screen of {computer}', { computer: c.name })} title={t('Open screen')} onclick={() => onscreen(c)}>
 							<ScreenIcon />
 						</Button>
-						<Button variant="ghost" size="icon-xs" disabled={!online} aria-label="New project on {c.name}" title="New project" onclick={() => onnewproject(c)}>
+						<Button variant="ghost" size="icon-xs" disabled={!online} aria-label={t('New project on {computer}', { computer: c.name })} title={t('New project')} onclick={() => onnewproject(c)}>
 							<PlusIcon />
 						</Button>
-						<Button variant="ghost" size="icon-xs" aria-label="Remove computer {c.name}" title="Remove computer" onclick={() => onremovecomputer(c)}>
+						<Button variant="ghost" size="icon-xs" aria-label={t('Remove computer {computer}', { computer: c.name })} title={t('Remove computer')} onclick={() => onremovecomputer(c)}>
 							<TrashIcon />
 						</Button>
 					</div>
 					{#if online && c.relayed}<p class="text-muted-foreground px-2 pt-0.5 pl-7 text-xs">{wayLabel(c)}</p>{/if}
 					{#if !online && c.message}
 						<div class="grid gap-1.5 px-2 pt-1 pb-2 text-xs">
-							<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={c.message}>{c.message}</p>
+							<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={tm(c.message)}>{tm(c.message)}</p>
 							<div class="flex gap-1.5">
-								<Button variant="outline" size="xs" onclick={() => onconnect(c)}>Connect now</Button>
+								<Button variant="outline" size="xs" onclick={() => onconnect(c)}>{t('Connect now')}</Button>
 							</div>
 						</div>
 					{/if}
@@ -303,11 +307,11 @@
 		<p class="sr-only" aria-live="polite">{announcement}</p>
 		<Sidebar.Footer>
 			{#if updates.available}
-				<Sidebar.MenuButton onclick={onupdate}><UpdateIcon /> Update to v{updates.available.version}</Sidebar.MenuButton>
+				<Sidebar.MenuButton onclick={onupdate}><UpdateIcon /> {t('Update to v{version}', { version: updates.available.version })}</Sidebar.MenuButton>
 			{/if}
-			<Sidebar.MenuButton variant="outline" onclick={() => onnewproject()}><PlusIcon /> New project</Sidebar.MenuButton>
-			<Sidebar.MenuButton onclick={onaddcomputer}><LaptopIcon /> Add computer</Sidebar.MenuButton>
-			<Sidebar.MenuButton isActive={settingsOpen} onclick={() => (settingsOpen = true)}><SettingsIcon /> Settings</Sidebar.MenuButton>
+			<Sidebar.MenuButton variant="outline" onclick={() => onnewproject()}><PlusIcon /> {t('New project')}</Sidebar.MenuButton>
+			<Sidebar.MenuButton onclick={onaddcomputer}><LaptopIcon /> {t('Add computer')}</Sidebar.MenuButton>
+			<Sidebar.MenuButton isActive={settingsOpen} onclick={() => (settingsOpen = true)}><SettingsIcon /> {t('Settings')}</Sidebar.MenuButton>
 		</Sidebar.Footer>
 		<SidebarResizer />
 	</Sidebar.Root>

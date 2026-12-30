@@ -1,11 +1,13 @@
 import type { Directory, LogEntry, MemberInfo, OrganizationDetails, ServerInfo } from './types.ts';
+import { t, tn, type Key } from './i18n/index.ts';
 
 /** What the server lets the user do. It decides itself; this only keeps the page from offering what it refuses. */
 export type Role = 'owner' | 'admin' | 'member';
 
-export const roleLabel: Record<Role, string> = { owner: 'Owner', admin: 'Admin', member: 'Member' };
+/** Keys, which are translated where they are shown. */
+export const roleLabel: Record<Role, Key> = { owner: 'Owner', admin: 'Admin', member: 'Member' };
 
-export const roleText: Record<Role, string> = {
+export const roleText: Record<Role, Key> = {
 	owner: 'Manages everybody and the organization itself.',
 	admin: 'Invites and removes members.',
 	member: 'Sees what others share with them.'
@@ -13,7 +15,7 @@ export const roleText: Record<Role, string> = {
 
 const known = (role: string | undefined): role is Role => role === 'owner' || role === 'admin' || role === 'member';
 
-export const labelOf = (role: string | undefined) => (known(role) ? roleLabel[role] : (role ?? ''));
+export const labelOf = (role: string | undefined) => (known(role) ? t(roleLabel[role]) : (role ?? ''));
 
 /** Which roles somebody with this role can give in an invitation. */
 export function invites(mine: string | undefined): Role[] {
@@ -34,7 +36,7 @@ export const isLastOwner = (o: Pick<OrganizationDetails, 'list'>, member: Pick<M
 export const mayManage = (mine: string | undefined) => mine === 'owner' || mine === 'admin';
 
 /** Events of the log in words. What a newer server has is shown as it is called there. */
-const events: Record<string, string> = {
+const events: Record<string, Key> = {
 	'guest-connect': 'connected to a computer',
 	'guest-disconnect': 'disconnected from a computer',
 	'guest-approve': 'asked to be let in on a computer',
@@ -81,14 +83,16 @@ const events: Record<string, string> = {
 	'restore-confirm': 'confirmed the Owners after a restore'
 };
 
-export const eventText = (e: Pick<LogEntry, 'event'>) => events[e.event] ?? e.event.replaceAll('-', ' ');
+export const eventText = (e: Pick<LogEntry, 'event'>) => (events[e.event] ? t(events[e.event]) : e.event.replaceAll('-', ' '));
 
 /** What a directory does here, in one paragraph. */
 export function directoryText(d: Directory, date: (at: string) => string): string {
-	const people = d.users === 1 ? '1 person' : `${d.users ?? 0} people`;
-	const groups = d.groups === 1 ? '1 group' : `${d.groups ?? 0} groups`;
-	const called = d.called ? `It has called last on ${date(d.called as string)}.` : 'It has not called yet.';
-	return `Connected${d.maker ? ` by ${d.maker}` : ''}. It has ${people} (${d.joined ?? 0} joined) and ${groups}. ${called}`;
+	const people = tn(d.users ?? 0, '{count} person', '{count} people');
+	const groups = tn(d.groups ?? 0, '{count} group', '{count} groups');
+	const connected = d.maker ? t('Connected by {name}.', { name: d.maker }) : t('Connected.');
+	const has = t('It has {people} ({joined} joined) and {groups}.', { people, joined: d.joined ?? 0, groups });
+	const called = d.called ? t('It has called last on {date}.', { date: date(d.called as string) }) : t('It has not called yet.');
+	return `${connected} ${has} ${called}`;
 }
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;

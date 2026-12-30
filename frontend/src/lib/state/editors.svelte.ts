@@ -5,6 +5,7 @@ import { on } from '#lib/infra/events.ts';
 import { projects } from '#lib/state/projects.svelte.ts';
 import { settings } from '#lib/state/settings.svelte.ts';
 import { shell } from '#lib/state/shell.svelte.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 /** How long the message stays after an editor was started. Its window takes a moment to appear. */
 const MESSAGE_TIME = 3000;
@@ -61,9 +62,9 @@ class Editors {
 	/** Asks whether editors may open projects of another computer. */
 	askTurnOn(computer: Computer, then?: () => unknown) {
 		shell.question = {
-			title: `Let editors open projects of ${computer.name}?`,
+			title: t('Let editors open projects of {computer}?', { computer: computer.name }),
 			description: editorsWarning(computer.name),
-			action: 'Turn on editors',
+			action: t('Turn on editors'),
 			run: async () => {
 				await RemoteComputersService.SetEditors(computer.id, true);
 				void then?.();
@@ -73,7 +74,9 @@ class Editors {
 
 	#open(editor: Editor, project: Project, place: Place) {
 		const id = ++this.#messages;
-		this.message = `Opening ${project.name}${projects.on(project.id)} in ${editor.name}…`;
+		const computer = projects.computerOf(project.id)?.name;
+		const names = { project: project.name, editor: editor.name };
+		this.message = computer !== undefined ? t('Opening {project} on {computer} in {editor}…', { ...names, computer }) : t('Opening {project} in {editor}…', names);
 		return shell.attempt(async () => {
 			let shown = 0;
 			try {

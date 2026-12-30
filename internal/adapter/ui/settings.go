@@ -14,6 +14,7 @@ import (
 
 	"foxterm/internal/domain/browser"
 	"foxterm/internal/domain/editor"
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
 	"foxterm/internal/usecase/notices"
@@ -25,6 +26,8 @@ type SettingsState struct {
 	Settings settings.Settings `json:"settings"`
 	// Dark is the theme to show, after following the desktop if needed.
 	Dark bool `json:"dark"`
+	// Locale is the language to show, after following the system if needed.
+	Locale locale.Lang `json:"locale"`
 	// Detected are the programs used where the settings name none.
 	Detected settings.Programs `json:"detected"`
 	// Browsers are the ones found on this computer, also those that cannot be used.
@@ -47,6 +50,8 @@ type SettingsSystem interface {
 	Programs(browsers []browser.Browser) settings.Programs
 	// ProgramsFolder is where the file picker for programs opens.
 	ProgramsFolder() string
+	// Locale is the tag of the language of this system.
+	Locale() string
 }
 
 // SettingsService is the settings API used by the UI.
@@ -59,6 +64,10 @@ type SettingsService struct {
 	remote func(on bool, port int) error
 	// notifying is told whether the user wants notifications at all, when the settings are applied.
 	notifying func(on bool)
+	// translated is told when the settings are applied, to write the tray in the language of the app.
+	translated func()
+	// systemLocale is asked once, because it can take a program to find out.
+	systemLocale string
 	// changed is told when the app itself has changed the settings, so that the page gets them.
 	changed func()
 
@@ -75,7 +84,7 @@ func loadSettings(system SettingsSystem) *SettingsService {
 	if err != nil {
 		log.Print(err)
 	}
-	return &SettingsService{system: system, current: s}
+	return &SettingsService{system: system, current: s, systemLocale: system.Locale()}
 }
 
 // follow applies the theme once the app runs, because the desktop's theme is not known before
@@ -105,7 +114,10 @@ func (s *SettingsService) get() settings.Settings {
 func (s *SettingsService) Get() SettingsState {
 	current := s.get()
 	browsers := s.findBrowsers()
-	return SettingsState{Settings: current, Dark: s.dark(current.Theme), Detected: s.system.Programs(browsers), Browsers: browsers}
+	return SettingsState{
+		Settings: current, Dark: s.dark(current.Theme), Locale: locale.Resolve(current.Locale, s.systemLocale),
+		Detected: s.system.Programs(browsers), Browsers: browsers,
+	}
 }
 
 // findBrowsers does not take what PATH finds in the folder of a project, where agents write.
@@ -218,7 +230,7 @@ func (s *SettingsService) PickProgram(current string) (string, error) {
 		CanChooseFiles(true).
 		CanChooseDirectories(false).
 		ShowHiddenFiles(true).
-		SetTitle("Choose a program").
+		SetTitle(locale.T(s.lang(), "Choose a program")).
 		SetDirectory(dir).
 		PromptForSingleSelection()
 }
@@ -229,8 +241,22 @@ func (s *SettingsService) apply() SettingsState {
 	s.manager.Configure(sessionOptions(state))
 	s.notifying(state.Settings.Notifications.Enabled)
 	s.window.SetBackgroundColour(windowColour(state.Dark))
+	if s.translated != nil {
+		s.translated()
+	}
 	return state
 }
+
+// langOf returns what lang says, or English without it, as in a service that a test makes without settings.
+func langOf(lang func() locale.Lang) locale.Lang {
+	if lang == nil {
+		return locale.English
+	}
+	return lang()
+}
+
+// lang is the language to show texts in.
+func (s *SettingsService) lang() locale.Lang { return locale.Resolve(s.get().Locale, s.systemLocale) }
 
 func (s *SettingsService) dark(theme settings.Theme) bool {
 	if theme == settings.System {

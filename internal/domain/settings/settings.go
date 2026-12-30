@@ -12,6 +12,7 @@ import (
 
 	"foxterm/internal/domain/access"
 	"foxterm/internal/domain/editor"
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/session"
 )
 
@@ -36,6 +37,8 @@ var fontRE = regexp.MustCompile(`^[\pL\pN][\pL\pN ._+-]{0,99}$`)
 
 type Settings struct {
 	Theme Theme `json:"theme"`
+	// Locale is the language of the app.
+	Locale locale.Lang `json:"locale"`
 	// Font is the terminal font. Empty means the app's own choice.
 	Font     string `json:"font"`
 	FontSize int    `json:"fontSize"`
@@ -140,7 +143,7 @@ func badProgram(id editor.ID, path string) bool {
 func Default() Settings {
 	agent := Agent{PermissionMode: session.PermissionModes[0]}
 	return Settings{
-		Theme: Dark, FontSize: 13, Scrollback: 10_000,
+		Theme: Dark, Locale: locale.System, FontSize: 13, Scrollback: 10_000,
 		Kind: session.Claude, Claude: agent, Codex: agent, ConfirmSend: true, CheckUpdates: true, RemotePort: access.DefaultPort,
 		Notifications: Notifications{Enabled: true, Permission: true, Question: true, Send: true, Finished: true, Failed: true},
 	}
@@ -193,6 +196,15 @@ var rules = []struct {
 			return nil
 		},
 		func(s *Settings, d Settings) { s.Theme = d.Theme },
+	},
+	{
+		func(s Settings) error {
+			if !s.Locale.Valid() {
+				return fmt.Errorf("Unknown language: %s", s.Locale)
+			}
+			return nil
+		},
+		func(s *Settings, d Settings) { s.Locale = d.Locale },
 	},
 	{
 		func(s Settings) error {

@@ -16,6 +16,7 @@
 	import { hostOf, labelOf } from '#lib/domain/organizations.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { cn } from '#lib/utils.js';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let question = $state.raw<Question>();
 	let joining = $state(false);
@@ -70,9 +71,9 @@
 
 	function askSignOut(a: Account) {
 		question = {
-			title: `Sign out of ${hostOf(a.address)}?`,
-			description: `You stay a member of your organizations there. You can sign in again.${lockWarning(organizations.accounts, organizations.memberships, { account: a.id })}`,
-			action: 'Sign out',
+			title: t('Sign out of {server}?', { server: hostOf(a.address) }),
+			description: `${t('You stay a member of your organizations there. You can sign in again.')}${lockWarning(organizations.accounts, organizations.memberships, { account: a.id })}`,
+			action: t('Sign out'),
 			run: async () => {
 				try {
 					await OrganizationsService.SignOut(a.id);
@@ -85,9 +86,9 @@
 
 	function askForget(a: Account, problem?: string) {
 		const next: Question = {
-			title: `Remove ${hostOf(a.address)} from this computer?`,
-			description: 'The server is not told. It lists this computer until you remove it there from another device.',
-			action: 'Remove',
+			title: t('Remove {server} from this computer?', { server: hostOf(a.address) }),
+			description: t('The server is not told. It lists this computer until you remove it there from another device.'),
+			action: t('Remove'),
 			problem,
 			run: () => OrganizationsService.Forget(a.id)
 		};
@@ -99,14 +100,14 @@
 <div class="grid gap-8">
 	<header class="grid gap-3">
 		<div class="grid gap-1">
-			<h2 class="text-base font-medium">Organizations</h2>
+			<h2 class="text-base font-medium">{t('Organizations')}</h2>
 			<p class="text-muted-foreground">
-				Work with others through a server that you or your organization runs. FoxTerm talks to a server only after you sign in to it, and agents cannot use this.
+				{t('Work with others through a server that you or your organization runs. FoxTerm talks to a server only after you sign in to it, and agents cannot use this.')}
 			</p>
 		</div>
 		<div class="flex flex-wrap gap-2">
-			<Button variant={organizations.accounts.length ? 'outline' : 'default'} onclick={() => (joining = true)}>Join with an invitation</Button>
-			<Button variant="outline" onclick={() => (signingIn = '')}>Sign in to a server</Button>
+			<Button variant={organizations.accounts.length ? 'outline' : 'default'} onclick={() => (joining = true)}>{t('Join with an invitation')}</Button>
+			<Button variant="outline" onclick={() => (signingIn = '')}>{t('Sign in to a server')}</Button>
 		</div>
 	</header>
 
@@ -115,22 +116,24 @@
 	{#each problems as a (a.id)}
 		<div class="bg-destructive/10 flex flex-wrap items-center gap-3 rounded-lg px-3 py-2">
 			<p class="text-destructive min-w-0 flex-1 wrap-anywhere" role="alert">{hostOf(a.address)}: {looked[a.id]?.error}</p>
-			<Button variant="outline" size="sm" onclick={() => load(a.id)}>Try again</Button>
+			<Button variant="outline" size="sm" onclick={() => load(a.id)}>{t('Try again')}</Button>
 		</div>
 	{/each}
 
 	{#if !organizations.accounts.length}
 		<div class="grid gap-2 rounded-lg border border-dashed px-4 py-4">
-			<p class="font-medium">You are not signed in to a server.</p>
+			<p class="font-medium">{t('You are not signed in to a server.')}</p>
 			<ul class="text-muted-foreground grid list-disc gap-1 pl-5">
-				<li>Has your email address been invited, or are you a member already? Select <strong class="text-foreground font-medium">Sign in to a server</strong>.</li>
-				<li>Has somebody sent you a link? Select <strong class="text-foreground font-medium">Join with an invitation</strong>.</li>
+				{#each [{ text: t('Has your email address been invited, or are you a member already? Select {button}.'), button: t('Sign in to a server') }, { text: t('Has somebody sent you a link? Select {button}.'), button: t('Join with an invitation') }] as hint (hint.button)}
+					{const [before, after] = $derived(hint.text.split('{button}'))}
+					<li>{before}<strong class="text-foreground font-medium">{hint.button}</strong>{after}</li>
+				{/each}
 			</ul>
 		</div>
 	{:else}
 		<div class="grid gap-4">
 			{#if all.length > 1}
-				<div class="grid gap-2 sm:grid-cols-2" role="group" aria-label="Choose an organization">
+				<div class="grid gap-2 sm:grid-cols-2" role="group" aria-label={t('Choose an organization')}>
 					{#each all as o (o.key)}
 						<button
 							type="button"
@@ -146,7 +149,7 @@
 								<Badge variant="outline">{labelOf(o.org.role)}</Badge>
 							</span>
 							<span class="text-muted-foreground truncate text-xs">{hostOf(o.account.address)}</span>
-							{#if attention(o.account.id, o.org.id)}<span class="text-xs text-amber-600 dark:text-amber-400">Needs your attention</span>{/if}
+							{#if attention(o.account.id, o.org.id)}<span class="text-xs text-amber-600 dark:text-amber-400">{t('Needs your attention')}</span>{/if}
 						</button>
 					{/each}
 				</div>
@@ -156,14 +159,14 @@
 					<OrganizationPanel account={current.account} org={current.org} relay={current.relay} onleft={() => load(current.account.id)} />
 				{/key}
 			{:else if loading}
-				<p class="text-muted-foreground" role="status">Loading…</p>
+				<p class="text-muted-foreground" role="status">{t('Loading…')}</p>
 			{:else if signedIn && !problems.length}
-				<p class="text-muted-foreground rounded-lg border border-dashed px-4 py-4">You are not in an organization yet. Ask for an invitation.</p>
+				<p class="text-muted-foreground rounded-lg border border-dashed px-4 py-4">{t('You are not in an organization yet. Ask for an invitation.')}</p>
 			{/if}
 		</div>
 
-		<section class="grid gap-3" aria-label="Servers">
-			<h3 class="font-medium">Servers</h3>
+		<section class="grid gap-3" aria-label={t('Servers')}>
+			<h3 class="font-medium">{t('Servers')}</h3>
 			{#each organizations.accounts as a (a.id)}
 				<AccountDetails
 					account={a}

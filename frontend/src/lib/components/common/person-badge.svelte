@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { BADGE_COLORS, colorOf, initials, nameOf, type Someone } from '#lib/domain/people.ts';
 	import { cn } from '#lib/utils.js';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		person: Someone;
@@ -15,7 +16,7 @@
 <!-- The name is next to it, or in text for screen readers: the color and the initials do not tell enough. -->
 <span
 	aria-hidden="true"
-	title={typing ? `${nameOf(person)} is typing` : nameOf(person)}
+	title={typing ? t('{names} is typing', { names: nameOf(person) }) : nameOf(person)}
 	class={cn(
 		'ring-background relative inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[9px] leading-none font-semibold text-white ring-1 select-none',
 		BADGE_COLORS[colorOf(person.id)],

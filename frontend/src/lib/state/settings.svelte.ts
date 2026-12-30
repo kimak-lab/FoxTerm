@@ -1,5 +1,6 @@
 import { on } from '#lib/infra/events.ts';
 import { SettingsService } from '#lib/infra/backend.ts';
+import { useLocale, type Locale } from '#lib/domain/i18n/index.ts';
 import type { SettingsState, Settings as Values } from '#lib/domain/types.ts';
 
 class Settings {
@@ -12,8 +13,14 @@ class Settings {
 	dark = $derived(this.#state.dark);
 	/** The programs used where the settings name none. */
 	detected = $derived(this.#state.detected);
+	/** The language to show, also if that is because of the system. Before load, it is English. */
+	locale = $derived<Locale>(this.#state?.locale === 'id' ? 'id' : 'en');
 	/** The browsers on this computer, also those that cannot be used. */
 	browsers = $derived(this.#state.browsers ?? []);
+
+	constructor() {
+		useLocale(() => this.locale);
+	}
 
 	async load() {
 		this.#set(await SettingsService.Get());
@@ -59,6 +66,7 @@ class Settings {
 		this.#state = state;
 		document.documentElement.classList.toggle('dark', state.dark);
 		document.documentElement.classList.toggle('light', !state.dark);
+		document.documentElement.lang = state.locale;
 	}
 }
 

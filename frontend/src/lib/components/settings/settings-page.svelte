@@ -10,7 +10,7 @@
 	import TerminalIcon from '@lucide/svelte/icons/square-terminal';
 	import SunIcon from '@lucide/svelte/icons/sun';
 	import UsersIcon from '@lucide/svelte/icons/users';
-	import { SettingsService, UpdateService, Theme, Kind } from '#lib/infra/backend.ts';
+	import { SettingsService, UpdateService, Theme, Kind, Lang } from '#lib/infra/backend.ts';
 	import type { Programs, Settings } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -20,6 +20,7 @@
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import { agents, permissionModes } from '#lib/state/labels.ts';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { t, type Key } from '#lib/domain/i18n/index.ts';
 	import { fonts, models } from '#lib/state/catalog.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { fontFamily } from '#lib/infra/themes.ts';
@@ -35,7 +36,7 @@
 
 	let { onupdate }: { onupdate: () => void } = $props();
 
-	const groups = [
+	const groups: { value: string; label: Key; icon: typeof SettingsIcon }[] = [
 		{ value: 'general', label: 'General', icon: SettingsIcon },
 		{ value: 'terminal', label: 'Terminal', icon: TerminalIcon },
 		{ value: 'notifications', label: 'Notifications', icon: BellIcon },
@@ -45,15 +46,23 @@
 		{ value: 'remote', label: 'Remote access', icon: LaptopIcon },
 		{ value: 'organizations', label: 'Organizations', icon: UsersIcon }
 	];
-	const themes = [
+	const themes: { value: Theme; label: Key; icon: typeof SettingsIcon }[] = [
 		{ value: Theme.Dark, label: 'Dark', icon: MoonIcon },
 		{ value: Theme.Light, label: 'Light', icon: SunIcon },
 		{ value: Theme.System, label: 'System', icon: MonitorIcon }
 	];
-	const agentKinds = [
-		{ key: 'claude', label: 'Claude Code', modes: permissionModes[Kind.Claude] ?? [] },
-		{ key: 'codex', label: 'Codex', modes: permissionModes[Kind.Codex] ?? [] }
-	] as const;
+	// The name of each language is in that language, so that it can be found in any other.
+	const languages = [
+		{ value: Lang.English, label: 'English' },
+		{ value: Lang.Indonesian, label: 'Bahasa Indonesia' }
+	];
+	const agentKinds = $derived(
+		([['claude', 'Claude Code', Kind.Claude], ['codex', 'Codex', Kind.Codex]] as const).map(([key, label, kind]) => ({
+			key,
+			label,
+			modes: permissionModes(kind) ?? []
+		}))
+	);
 
 	const current = $derived(settings.current);
 
@@ -62,6 +71,7 @@
 	let error = $state('');
 	let checking = $state(false);
 	let checked = $state('');
+	const checkedText = $derived(checked === 'latest' ? t('You have the latest version.') : checked && t('Cannot check for updates: {error}', { error: checked }));
 
 	/** For choices, which have no field to show an error in. */
 	async function choose(change: (s: Settings) => Partial<Settings>) {
@@ -93,9 +103,9 @@
 		checking = true;
 		checked = '';
 		try {
-			if (!(await UpdateService.Check())) checked = 'You have the latest version.';
+			if (!(await UpdateService.Check())) checked = 'latest';
 		} catch (e) {
-			checked = `Cannot check for updates: ${errorText(e)}`;
+			checked = errorText(e);
 		} finally {
 			checking = false;
 		}
@@ -105,13 +115,13 @@
 {#snippet program(key: keyof Programs, label: string)}
 	<SettingsInput
 		id="{key}-program"
-		label="{label} program"
+		label={t('{name} program', { name: label })}
 		value={current.programs[key]}
 		placeholder={settings.detected[key]}
-		description="Leave this empty to let the app find it. A change applies to terminals you open from now on."
+		description={t('Leave this empty to let the app find it. A change applies to terminals you open from now on.')}
 		onsave={(path) => saveProgram(key, path)}
 	>
-		<Button variant="outline" aria-label="Choose the {label} program" onclick={() => pick(key)}>Choose…</Button>
+		<Button variant="outline" aria-label={t('Choose the {name} program', { name: label })} onclick={() => pick(key)}>{t('Choose…')}</Button>
 	</SettingsInput>
 {/snippet}
 
@@ -125,11 +135,11 @@
 	>
 		<Tabs.List
 			variant="line"
-			aria-label="Settings"
+			aria-label={t('Settings')}
 			class="group-data-vertical/tabs:sticky group-data-vertical/tabs:top-8 group-data-vertical/tabs:w-40 group-data-vertical/tabs:shrink-0 group-data-vertical/tabs:self-start"
 		>
 			{#each groups as { value, label, icon: Icon } (value)}
-				<Tabs.Trigger {value} class="group-data-vertical/tabs:py-1.5"><Icon /> {label}</Tabs.Trigger>
+				<Tabs.Trigger {value} class="group-data-vertical/tabs:py-1.5"><Icon /> {t(label)}</Tabs.Trigger>
 			{/each}
 		</Tabs.List>
 
@@ -138,21 +148,35 @@
 
 			<Tabs.Content value="general" class="grid gap-10">
 				<Field.Set>
-					<Field.Legend>Appearance</Field.Legend>
+					<Field.Legend>{t('Appearance')}</Field.Legend>
 					<Field.Group>
 						<Field.Field>
-							<Field.Title>Theme</Field.Title>
+							<Field.Title>{t('Theme')}</Field.Title>
 							<ToggleGroup.Root
 								type="single"
 								variant="outline"
-								aria-label="Theme"
+								aria-label={t('Theme')}
 								bind:value={() => current.theme as string, (theme) => theme && choose(() => ({ theme: theme as Theme }))}
 							>
 								{#each themes as { value, label, icon: Icon } (value)}
-									<ToggleGroup.Item {value}><Icon /> {label}</ToggleGroup.Item>
+									<ToggleGroup.Item {value}><Icon /> {t(label)}</ToggleGroup.Item>
 								{/each}
 							</ToggleGroup.Root>
-							<Field.Description>Claude Code and Codex have a theme of their own, which you choose inside them.</Field.Description>
+							<Field.Description>{t('Claude Code and Codex have a theme of their own, which you choose inside them.')}</Field.Description>
+						</Field.Field>
+						<Field.Field>
+							<Field.Title>{t('Language')}</Field.Title>
+							<ToggleGroup.Root
+								type="single"
+								variant="outline"
+								aria-label={t('Language')}
+								bind:value={() => current.locale as string, (language) => language && choose(() => ({ locale: language as Lang }))}
+							>
+								<ToggleGroup.Item value={Lang.System}><MonitorIcon /> {t('System')}</ToggleGroup.Item>
+								{#each languages as { value, label } (value)}
+									<ToggleGroup.Item {value}>{label}</ToggleGroup.Item>
+								{/each}
+							</ToggleGroup.Root>
 						</Field.Field>
 					</Field.Group>
 				</Field.Set>
@@ -160,14 +184,14 @@
 				<EditorSettings />
 
 				<Field.Set>
-					<Field.Legend>Updates</Field.Legend>
+					<Field.Legend>{t('Updates')}</Field.Legend>
 					{#await UpdateService.Info() then info}
 						{#if info.updatable}
 							<Field.Group>
 								<Field.Field orientation="horizontal">
 									<Field.Content>
-										<Field.Label for="check-updates">Check automatically</Field.Label>
-										<Field.Description>When the app opens and every 6 hours. Nothing is installed without asking you.</Field.Description>
+										<Field.Label for="check-updates">{t('Check automatically')}</Field.Label>
+										<Field.Description>{t('When the app opens and every 6 hours. Nothing is installed without asking you.')}</Field.Description>
 									</Field.Content>
 									<Switch
 										id="check-updates"
@@ -176,17 +200,17 @@
 								</Field.Field>
 								<div class="flex min-h-8 items-center gap-3">
 									<div class="flex-1 text-sm">
-										<p>Version {info.version}</p>
+										<p>{t('Version {version}', { version: info.version })}</p>
 										<p class="text-muted-foreground wrap-anywhere" aria-live="polite">
-											{updates.available ? `Version ${updates.available.version} is available.` : checked}
+											{updates.available ? t('Version {version} is available.', { version: updates.available.version }) : checkedText}
 										</p>
 									</div>
-									{#if updates.available}<Button onclick={onupdate}>Update…</Button>{/if}
-									<Button variant="outline" disabled={checking} onclick={check}>{checking ? 'Checking…' : 'Check now'}</Button>
+									{#if updates.available}<Button onclick={onupdate}>{t('Update…')}</Button>{/if}
+									<Button variant="outline" disabled={checking} onclick={check}>{checking ? t('Checking…') : t('Check now')}</Button>
 								</div>
 							</Field.Group>
 						{:else}
-							<p class="text-muted-foreground text-sm">This is a development build ({info.version}), which never checks for updates.</p>
+							<p class="text-muted-foreground text-sm">{t('This is a development build ({version}), which never checks for updates.', { version: info.version })}</p>
 						{/if}
 					{/await}
 				</Field.Set>
@@ -196,27 +220,27 @@
 
 			<Tabs.Content value="terminal" class="grid gap-10">
 				<Field.Set>
-					<Field.Legend>Display</Field.Legend>
+					<Field.Legend>{t('Display')}</Field.Legend>
 					<Field.Group>
 						<Field.Field>
-							<Field.Label for="font">Font</Field.Label>
+							<Field.Label for="font">{t('Font')}</Field.Label>
 							<Picker
 								id="font"
 								catalog={fonts}
 								value={current.font}
-								defaultLabel="Default font"
-								searchLabel="Search fonts…"
+								defaultLabel={t('Default font')}
+								searchLabel={t('Search fonts…')}
 								onselect={(font) => choose(() => ({ font }))}
 							/>
-							<Field.Description>The monospace fonts installed on this computer.</Field.Description>
+							<Field.Description>{t('The monospace fonts installed on this computer.')}</Field.Description>
 						</Field.Field>
 						<SettingsInput
 							id="font-size"
-							label="Font size"
+							label={t('Font size')}
 							numeric
 							class="w-28"
 							value={current.fontSize}
-							description="From 8 to 32 pixels."
+							description={t('From 8 to 32 pixels.')}
 							onsave={(n) => settings.save(() => ({ fontSize: Number(n) }))}
 						/>
 						<div
@@ -224,39 +248,39 @@
 							style:font-family={fontFamily(current.font)}
 							style:font-size="{current.fontSize}px"
 							role="img"
-							aria-label="Font preview"
+							aria-label={t('Font preview')}
 						>{'~/project $ git status\n0O 1lI {} [] => != "quoted"'}</div>
 						<SettingsInput
 							id="scrollback"
-							label="Scrollback"
+							label={t('Scrollback')}
 							numeric
 							class="w-28"
 							value={current.scrollback}
-							description="Lines kept above the screen, from 1000 to 100000. A lower number also removes older lines from open terminals."
+							description={t('Lines kept above the screen, from 1000 to 100000. A lower number also removes older lines from open terminals.')}
 							onsave={(n) => settings.save(() => ({ scrollback: Number(n) }))}
 						/>
 					</Field.Group>
 				</Field.Set>
 
 				<Field.Set>
-					<Field.Legend>New terminals</Field.Legend>
+					<Field.Legend>{t('New terminals')}</Field.Legend>
 					<Field.Group>
 						<Field.Field>
-							<Field.Title>Type</Field.Title>
+							<Field.Title>{t('Type')}</Field.Title>
 							<ToggleGroup.Root
 								type="single"
 								variant="outline"
-								aria-label="Default terminal type"
+								aria-label={t('Default terminal type')}
 								bind:value={() => current.kind as string, (kind) => kind && choose(() => ({ kind: kind as Kind }))}
 							>
 								{#each Object.entries(agents) as [value, agent] (value)}
 									<ToggleGroup.Item {value}><KindIcon kind={value as Kind} /> {agent.label}</ToggleGroup.Item>
 								{/each}
-								<ToggleGroup.Item value={Kind.Shell}><KindIcon kind={Kind.Shell} /> Shell</ToggleGroup.Item>
+								<ToggleGroup.Item value={Kind.Shell}><KindIcon kind={Kind.Shell} /> {t('Shell')}</ToggleGroup.Item>
 							</ToggleGroup.Root>
-							<Field.Description>What the New terminal dialog starts with.</Field.Description>
+							<Field.Description>{t('What the New terminal dialog starts with.')}</Field.Description>
 						</Field.Field>
-						{@render program('shell', 'Shell')}
+						{@render program('shell', t('Shell'))}
 					</Field.Group>
 				</Field.Set>
 			</Tabs.Content>
@@ -269,18 +293,18 @@
 							<div class="@container grid gap-3">
 								<div class="grid items-start gap-4 @md:grid-cols-2">
 									<Field.Field>
-										<Field.Label for="{key}-model">Model</Field.Label>
+										<Field.Label for="{key}-model">{t('Model')}</Field.Label>
 										<Picker
 											id="{key}-model"
 											catalog={models[key]}
 											value={current[key].model}
-											defaultLabel="{label} default"
-											searchLabel="Search models…"
+											defaultLabel={t('{name} default', { name: label })}
+											searchLabel={t('Search models…')}
 											onselect={(model) => choose((s) => ({ [key]: { ...s[key], model } }))}
 										/>
 									</Field.Field>
 									<Field.Field>
-										<Field.Label for="{key}-mode">Permission mode</Field.Label>
+										<Field.Label for="{key}-mode">{t('Permission mode')}</Field.Label>
 										<Select.Root
 											type="single"
 											items={modes}
@@ -296,7 +320,7 @@
 										</Select.Root>
 									</Field.Field>
 								</div>
-								<Field.Description>What the New terminal dialog starts with, and sessions opened over MCP that name no model or mode.</Field.Description>
+								<Field.Description>{t('What the New terminal dialog starts with, and sessions opened over MCP that name no model or mode.')}</Field.Description>
 							</div>
 							{@render program(key, label)}
 						</Field.Group>
@@ -306,15 +330,14 @@
 
 			<Tabs.Content value="mcp" class="grid gap-10">
 				<Field.Set>
-					<Field.Legend>Agent access</Field.Legend>
-					<Field.Description>What agents may do in your terminals over MCP. They cannot change this themselves.</Field.Description>
+					<Field.Legend>{t('Agent access')}</Field.Legend>
+					<Field.Description>{t('What agents may do in your terminals over MCP. They cannot change this themselves.')}</Field.Description>
 					<Field.Group>
 						<Field.Field orientation="horizontal">
 							<Field.Content>
-								<Field.Label for="confirm-send">Confirm before sending</Field.Label>
+								<Field.Label for="confirm-send">{t('Confirm before sending')}</Field.Label>
 								<Field.Description>
-									Ask you before an agent submits a prompt or command. If this is off, it is sent right away. Permission dialogs are always
-									yours to answer. This is not for agents on your other computers: you choose what they may do in Remote access.
+									{t('Ask you before an agent submits a prompt or command. If this is off, it is sent right away. Permission dialogs are always yours to answer. This is not for agents on your other computers: you choose what they may do in Remote access.')}
 								</Field.Description>
 							</Field.Content>
 							<Switch

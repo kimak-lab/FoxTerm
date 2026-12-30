@@ -15,6 +15,7 @@ import {
 	type Extension
 } from '@codemirror/state';
 import type { DraftCursor, DraftOpenArgs, DraftPushArgs, DraftRequest, DraftState, DraftUpdate } from '#lib/domain/types.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 export type { DraftCursor, DraftRequest, DraftState };
 
@@ -429,7 +430,7 @@ export class DraftLink {
 		if (state.text !== undefined && state.text !== null) {
 			this.#replace(state.text, state.version, (answer && state.client) || this.#client);
 		} else {
-			if (answer && (state.draft !== this.#draft || state.client !== this.#client)) throw new Error('The draft could not be read.');
+			if (answer && (state.draft !== this.#draft || state.client !== this.#client)) throw new Error(t('The draft could not be read.'));
 			// A message about what the editor has already.
 			if (state.version < have) return;
 			if (state.from > have) return void this.#open();

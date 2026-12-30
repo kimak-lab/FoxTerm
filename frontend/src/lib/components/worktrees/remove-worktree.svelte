@@ -5,6 +5,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { branchQuestion, removalQuestion } from '#lib/domain/worktrees.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	/** Asks before it removes a worktree of this computer, and then about its branch. */
 	let { id, onclose }: { id: string; onclose: () => void } = $props();
@@ -53,9 +54,9 @@
 	<Dialog.Root open onOpenChange={(open) => !open && onclose()}>
 		<Dialog.Content class="sm:max-w-md">
 			<Dialog.Header>
-				<Dialog.Title>Remove worktree</Dialog.Title>
+				<Dialog.Title>{t('Remove worktree')}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					{#if error}<span class="text-destructive" role="alert">{error}</span>{:else}Looking at what is in it…{/if}
+					{#if error}<span class="text-destructive" role="alert">{error}</span>{:else}{t('Looking at what is in it…')}{/if}
 				</Dialog.Description>
 			</Dialog.Header>
 		</Dialog.Content>

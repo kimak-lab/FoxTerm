@@ -34,6 +34,7 @@
 	import { restyleTerminals, setLinkAsker, setPortOpener, setUncover } from '#lib/state/terminal.ts';
 	import { updates } from '#lib/state/update.svelte.ts';
 	import { cn } from '#lib/utils.js';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	const project = $derived(projects.project);
 	const computer = $derived(projects.computer);
@@ -56,7 +57,7 @@
 	$effect(() =>
 		setPortOpener((terminalId, link) => {
 			const owner = projects.teamOf(terminalId);
-			if (owner) shell.error = `This address is on ${owner.name}, which shares only its terminals with you.`;
+			if (owner) shell.error = t('This address is on {computer}, which shares only its terminals with you.', { computer: owner.name });
 			else shell.portLink = { terminalId, link };
 		})
 	);
@@ -113,18 +114,18 @@
 									<Empty.Root class="h-full">
 										<Empty.Header>
 											<Empty.Media variant="icon"><FolderPlusIcon /></Empty.Media>
-											<Empty.Title>{project ? 'No terminals yet' : organizations.focus ? `No projects in ${organizations.focus.name} yet` : 'No projects yet'}</Empty.Title>
+											<Empty.Title>{project ? t('No terminals yet') : organizations.focus ? t('No projects in {organization} yet', { organization: organizations.focus.name }) : t('No projects yet')}</Empty.Title>
 											<Empty.Description>
-												{projects.owner && !mayOpen ? 'What is opened in this project appears here.' : project ? 'Open Claude Code, Codex, or a shell in this project folder.' : 'Choose a folder to get started, or ask your agent to open a session over MCP.'}
+												{projects.owner && !mayOpen ? t('What is opened in this project appears here.') : project ? t('Open Claude Code, Codex, or a shell in this project folder.') : t('Choose a folder to get started, or ask your agent to open a session over MCP.')}
 											</Empty.Description>
 										</Empty.Header>
 										<Empty.Content>
 											{#if projects.owner && !mayOpen}
 												<!-- There is nothing to do but to wait. -->
 											{:else if project}
-												<Button onclick={() => (shell.creatingIn = project)}>New terminal</Button>
+												<Button onclick={() => (shell.creatingIn = project)}>{t('New terminal')}</Button>
 											{:else}
-												<Button onclick={() => (shell.creatingProject = 'here')}>New project</Button>
+												<Button onclick={() => (shell.creatingProject = 'here')}>{t('New project')}</Button>
 											{/if}
 										</Empty.Content>
 									</Empty.Root>
@@ -132,7 +133,7 @@
 							</div>
 						</Resizable.Pane>
 						{#if shell.browserOpen}
-							<Resizable.Handle class={cn(shell.covered && 'invisible')} withHandle aria-label="Resize browser panel" />
+							<Resizable.Handle class={cn(shell.covered && 'invisible')} withHandle aria-label={t('Resize browser panel')} />
 							<Resizable.Pane
 								id="browser"
 								order={1}
@@ -145,7 +146,7 @@
 							</Resizable.Pane>
 						{/if}
 						{#if project && shell.files?.open}
-							<Resizable.Handle class={cn(shell.covered && 'invisible')} withHandle aria-label="Resize files panel" />
+							<Resizable.Handle class={cn(shell.covered && 'invisible')} withHandle aria-label={t('Resize files panel')} />
 							<Resizable.Pane id="files" order={2} defaultSize={filesPanel.width} minSize={25} maxSize={75} onResize={(size) => filesPanel.resize(size)}>
 								<FilesPanel {project} {computer} files={shell.files} onclose={() => shell.toggleFiles()} />
 							</Resizable.Pane>

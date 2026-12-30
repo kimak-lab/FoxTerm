@@ -81,6 +81,9 @@ func programFolders() []string {
 	return folders
 }
 
+// Locale is the tag of the language of this system, such as "id_ID.UTF-8".
+func (System) Locale() string { return systemLocale() }
+
 func (System) ProgramsFolder() string {
 	switch runtime.GOOS {
 	case "darwin":

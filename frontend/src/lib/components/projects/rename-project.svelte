@@ -7,6 +7,7 @@
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import type { Project } from '#lib/domain/types.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
@@ -16,6 +17,8 @@
 	let name = $state(before);
 	let error = $state('');
 	let busy = $state(false);
+	/** The other computer that has the project, if it is not this one. */
+	const computer = $derived(projects.computerOf(project.id)?.name);
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
@@ -36,22 +39,29 @@
 	<Dialog.Content class="sm:max-w-md">
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>Rename project {before}{projects.on(project.id)}</Dialog.Title>
+				<Dialog.Title>
+					{computer !== undefined ? t('Rename project {project} on {computer}', { project: before, computer }) : t('Rename project {project}', { project: before })}
+				</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					Agents{projects.on(project.id)} use this name over MCP: <code class="font-mono">{before}/…</code> becomes
-					<code class="font-mono">{name || '…'}/…</code>. Running terminals keep running.
+					{const parts = $derived(
+						(computer !== undefined
+							? t('Agents on {computer} use this name over MCP: {before} becomes {after}. Running terminals keep running.', { computer })
+							: t('Agents use this name over MCP: {before} becomes {after}. Running terminals keep running.')
+						).split(/\{before\}|\{after\}/)
+					)}
+					{parts[0]}<code class="font-mono">{before}/…</code>{parts[1]}<code class="font-mono">{name || '…'}/…</code>{parts[2]}
 				</Dialog.Description>
 			</Dialog.Header>
 			<Field.Group>
 				<Field.Field>
-					<Field.Label for="name">Name</Field.Label>
+					<Field.Label for="name">{t('Name')}</Field.Label>
 					<Input
 						id="name"
 						bind:value={name}
 						required
 						maxlength={32}
 						pattern="[a-z0-9][a-z0-9\-]*"
-						title="Lowercase letters, digits, and hyphens"
+						title={t('Lowercase letters, digits, and hyphens')}
 						spellcheck="false"
 						onfocus={(e) => e.currentTarget.select()}
 					/>
@@ -59,8 +69,8 @@
 				{#if error}<Field.Error>{error}</Field.Error>{/if}
 			</Field.Group>
 			<Dialog.Footer>
-				<Button variant="outline" onclick={onclose}>Cancel</Button>
-				<Button type="submit" disabled={busy || name === before}>Rename</Button>
+				<Button variant="outline" onclick={onclose}>{t('Cancel')}</Button>
+				<Button type="submit" disabled={busy || name === before}>{t('Rename')}</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

@@ -13,6 +13,7 @@
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import type { Info } from '#lib/domain/types.ts';
 	import { coverTerminal } from '#lib/state/terminal.ts';
+	import { t, tm, tn } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		terminal: Info;
@@ -20,10 +21,10 @@
 		offline: boolean;
 	}
 
-	let { terminal: t, offline }: Props = $props();
+	let { terminal: info, offline }: Props = $props();
 
 	const uid = $props.id();
-	const id = $derived(t.id);
+	const id = $derived(info.id);
 	const computer = $derived(projects.computerOf(id));
 	/** Whoever may only propose has no Send. */
 	const maySend = $derived(projects.mayType(id));
@@ -40,28 +41,28 @@
 	/** Who else writes here, and then the user. */
 	const writers = $derived.by(() => {
 		const others = new Map((status?.cursors ?? []).map((c) => [c.who, visibleName(writerName(id, c))]));
-		return [...others.values(), 'You'].join(', ');
+		return [...others.values(), t('You')].join(', ');
 	});
 	const askers = $derived((status?.asks ?? []).filter((q) => !q.you).map((q) => visibleName(writerName(id, q))));
 	const asked = $derived(!!status?.asks.some((q) => q.you));
 	const request = $derived.by(() => {
-		if (askers.length) return `${askers.join(', ')} ${askers.length > 1 ? 'ask' : 'asks'} you to send this.`;
-		return asked ? 'You asked for this to be sent.' : '';
+		if (askers.length) return tn(askers.length, '{names} asks you to send this.', '{names} ask you to send this.', { names: askers.join(', ') });
+		return asked ? t('You asked for this to be sent.') : '';
 	});
 	const note = $derived.by(() => {
 		if (problem) return problem;
-		if (!status || (status.connection === 'opening' && !status.error)) return 'Opening the draft…';
+		if (!status || (status.connection === 'opening' && !status.error)) return t('Opening the draft…');
 		if (status.connection !== 'online') {
-			if (offline) return `Not connected to ${computer?.name}. The draft is read-only until the connection is back.`;
-			return `The draft cannot be reached, so it is read-only. It is tried again. ${status.error}`;
+			if (offline) return t('Not connected to {computer}. The draft is read-only until the connection is back.', { computer: computer?.name ?? '' });
+			return t('The draft cannot be reached, so it is read-only. It is tried again. {error}', { error: tm(status.error) });
 		}
-		if (status.denied) return 'You can read this draft, but not write in it.';
-		return draft?.full ? 'Not added: a draft can have 20,000 characters.' : '';
+		if (status.denied) return t('You can read this draft, but not write in it.');
+		return draft?.full ? t('Not added: a draft can have 20,000 characters.') : '';
 	});
 
 	$effect(() => {
 		const terminal = id;
-		draftOf(terminal, untrack(() => t.name), `${uid}-note`).then(
+		draftOf(terminal, untrack(() => info.name), `${uid}-note`).then(
 			(d) => (draft = d),
 			(e) => (problem = errorText(e))
 		);
@@ -106,16 +107,19 @@
 		// What is sent is what is here now. If the draft is anything else by then, nothing is sent.
 		const seen = link.sendable();
 		if (!seen || Date.now() - link.changedByOthers < JUST_CHANGED_MS) {
-			refused = 'The draft has just changed. Look at it again, then choose Send.';
+			refused = t('The draft has just changed. Look at it again, then choose Send.');
 			return;
 		}
 		const args = { terminal: id, ...seen };
 		const { scrollDOM } = view;
 		if (link.othersWrote && scrollDOM.scrollHeight > scrollDOM.clientHeight + 1) {
 			question = {
-				title: 'Send text that is not all in view?',
-				description: `The draft has ${view.state.doc.lines === 1 ? 'more text than' : `${view.state.doc.lines} lines, more than`} fits here, and others wrote in it. Scroll through all of it before you send it.`,
-				action: 'I have read it, send',
+				title: t('Send text that is not all in view?'),
+				description:
+					view.state.doc.lines === 1
+						? t('The draft has more text than fits here, and others wrote in it. Scroll through all of it before you send it.')
+						: t('The draft has {count} lines, more than fits here, and others wrote in it. Scroll through all of it before you send it.', { count: view.state.doc.lines }),
+				action: t('I have read it, send'),
 				// After this dialog has closed, because another one can follow.
 				run: async () => void setTimeout(() => post(args))
 			};
@@ -132,10 +136,11 @@
 			} catch (e) {
 				if ((e as { cause?: { code?: unknown } }).cause?.code !== 'leftover') throw e;
 				question = {
-					title: 'Is the input of the terminal empty?',
-					description:
-						'Something was typed into this terminal before, which FoxTerm cannot see. It would be sent with the draft. Look at the terminal, and clear its input first.',
-					action: 'It is empty, send',
+					title: t('Is the input of the terminal empty?'),
+					description: t(
+						'Something was typed into this terminal before, which FoxTerm cannot see. It would be sent with the draft. Look at the terminal, and clear its input first.'
+					),
+					action: t('It is empty, send'),
 					run: () => SessionService.SendDraft({ ...args, empty: true })
 				};
 				return;
@@ -158,9 +163,9 @@
 			return view.focus();
 		}
 		question = {
-			title: 'Clear the shared draft?',
-			description: 'It has text that others wrote. It is taken away for everybody. Undo in the draft brings it back.',
-			action: 'Clear',
+			title: t('Clear the shared draft?'),
+			description: t('It has text that others wrote. It is taken away for everybody. Undo in the draft brings it back.'),
+			action: t('Clear'),
 			run: async () => link.clear()
 		};
 	}
@@ -173,9 +178,9 @@
 	class="bg-card absolute inset-x-0 bottom-0 z-10 flex max-h-full min-h-0 flex-col gap-1 overflow-y-auto border-t px-2 py-1.5 text-xs shadow-lg"
 >
 	<div class="flex shrink-0 items-center gap-2">
-		<h3 id="{uid}-title" class="min-w-0 flex-1 truncate font-medium">Shared draft for {t.name}</h3>
+		<h3 id="{uid}-title" class="min-w-0 flex-1 truncate font-medium">{t('Shared draft for {name}', { name: info.name })}</h3>
 		<span class="text-muted-foreground min-w-0 max-w-1/2 truncate" title={writers}>{writers}</span>
-		<Button variant="ghost" size="icon-xs" aria-label="Close the shared draft of {t.name}" title="Close (Escape)" onclick={() => closeDraft(id)}>
+		<Button variant="ghost" size="icon-xs" aria-label={t('Close the shared draft of {name}', { name: info.name })} title={t('Close (Escape)')} onclick={() => closeDraft(id)}>
 			<XIcon />
 		</Button>
 	</div>
@@ -193,36 +198,40 @@
 		{#if note}<p class="wrap-anywhere">{note}</p>{/if}
 	</div>
 	{#if status?.aside}
-		<div class="flex shrink-0 flex-col gap-1 rounded-md border bg-amber-500/10 px-2 py-1" role="group" aria-label="Your text that is not in the draft">
-			<p>The draft was replaced before all of your text arrived. Here is your version:</p>
+		<div class="flex shrink-0 flex-col gap-1 rounded-md border bg-amber-500/10 px-2 py-1" role="group" aria-label={t('Your text that is not in the draft')}>
+			<p>{t('The draft was replaced before all of your text arrived. Here is your version:')}</p>
 			<!-- It can be scrolled with the keyboard. -->
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<pre class="max-h-16 overflow-y-auto font-mono whitespace-break-spaces wrap-anywhere select-text" tabindex="0">{status.aside}</pre>
 			<div class="flex justify-end gap-2">
-				<Button variant="outline" size="xs" onclick={() => draft?.link.dismissAside()}>Dismiss</Button>
-				<Button size="xs" onclick={() => void Clipboard.SetText(status.aside)}>Copy</Button>
+				<Button variant="outline" size="xs" onclick={() => draft?.link.dismissAside()}>{t('Dismiss')}</Button>
+				<Button size="xs" onclick={() => void Clipboard.SetText(status.aside)}>{t('Copy')}</Button>
 			</div>
 		</div>
 	{/if}
 	<div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
 		<p id="{uid}-note" class="min-w-40 flex-1">
-			Everybody sees this while you type.
-			<span class="text-muted-foreground">It is not kept when FoxTerm on {computer?.name ?? 'this computer'} quits.</span>
+			{t('Everybody sees this while you type.')}
+			<span class="text-muted-foreground">
+				{computer
+					? t('It is not kept when FoxTerm on {computer} quits.', { computer: computer.name })
+					: t('It is not kept when FoxTerm on this computer quits.')}
+			</span>
 		</p>
-		<Button variant="outline" size="xs" aria-label="Clear the shared draft of {t.name}" disabled={readOnly || !!status?.empty} onclick={clear}>
-			Clear
+		<Button variant="outline" size="xs" aria-label={t('Clear the shared draft of {name}', { name: info.name })} disabled={readOnly || !!status?.empty} onclick={clear}>
+			{t('Clear')}
 		</Button>
 		<Button
 			variant="outline"
 			size="xs"
-			aria-label="Ask to send the shared draft of {t.name}"
+			aria-label={t('Ask to send the shared draft of {name}', { name: info.name })}
 			disabled={!status?.synced || status.empty || asked || busy}
 			onclick={ask}
 		>
-			Ask to send
+			{t('Ask to send')}
 		</Button>
 		{#if maySend}
-			<Button size="xs" aria-label="Send the shared draft of {t.name}" disabled={!status?.synced || status.empty || busy} onclick={send}>Send</Button>
+			<Button size="xs" aria-label={t('Send the shared draft of {name}', { name: info.name })} disabled={!status?.synced || status.empty || busy} onclick={send}>{t('Send')}</Button>
 		{/if}
 	</div>
 </section>

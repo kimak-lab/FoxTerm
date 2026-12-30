@@ -15,6 +15,7 @@
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { updates } from '#lib/state/update.svelte.ts';
+	import { t, tm, tn } from '#lib/domain/i18n/index.ts';
 
 	/** All that the window shows while FoxTerm is locked. No name of a project may be here: somebody was maybe removed. */
 
@@ -32,7 +33,9 @@
 	let version = $state('');
 	let updatable = $state(false);
 	let checking = $state(false);
+	/** "latest", or why the check did not work. */
 	let checked = $state('');
+	const checkedText = $derived(checked === 'latest' ? t('You have the latest version.') : checked && t('Cannot check for updates: {error}', { error: checked }));
 
 	void UpdateService.Info().then((i) => ((version = i.version), (updatable = i.updatable)));
 
@@ -40,16 +43,16 @@
 	const signedIn = $derived(organizations.accounts.filter((a) => !a.signedOut));
 	const signedOut = $derived(organizations.accounts.filter((a) => a.signedOut));
 	const running = $derived(
-		projects.local.flatMap((p) => p.terminals ?? []).filter((t) => t.status !== Status.Saved && t.status !== Status.Ended).length
+		projects.local.flatMap((p) => p.terminals ?? []).filter((one) => one.status !== Status.Saved && one.status !== Status.Ended).length
 	);
 
 	async function check() {
 		checking = true;
 		checked = '';
 		try {
-			if (!(await UpdateService.Check())) checked = 'You have the latest version.';
+			if (!(await UpdateService.Check())) checked = 'latest';
 		} catch (e) {
-			checked = `Cannot check for updates: ${errorText(e)}`;
+			checked = errorText(e);
 		} finally {
 			checking = false;
 		}
@@ -59,27 +62,27 @@
 <main class="h-svh overflow-y-auto">
 	<div class="mx-auto grid min-h-full max-w-lg content-center gap-6 px-6 py-10">
 		{#if reason === LockReason.Refused}
-			<h1 class="text-xl font-semibold">FoxTerm is locked</h1>
-			<p class="text-sm wrap-anywhere select-text" role="alert">{lock.now.problem}</p>
+			<h1 class="text-xl font-semibold">{t('FoxTerm is locked')}</h1>
+			<p class="text-sm wrap-anywhere select-text" role="alert">{tm(lock.now.problem)}</p>
 		{:else if reason === LockReason.Offline}
 			<div class="grid gap-2">
 				<h1 class="text-xl font-semibold">{silentText(organizations.accounts)}</h1>
 				<p class="text-sm" role="status">
-					FoxTerm works for 7 days without your server, and they are over. It tries again all the time, and opens as soon as the server answers.
+					{t('FoxTerm works for 7 days without your server, and they are over. It tries again all the time, and opens as soon as the server answers.')}
 				</p>
 			</div>
 		{:else}
 			<div class="grid gap-2">
-				<h1 class="text-xl font-semibold">FoxTerm needs an organization</h1>
+				<h1 class="text-xl font-semibold">{t('FoxTerm needs an organization')}</h1>
 				<p class="text-muted-foreground text-sm">
-					An organization is on a server that you or your company runs. It says who is a member, and never sees your terminals. You can also run one for yourself, on this computer.
+					{t('An organization is on a server that you or your company runs. It says who is a member, and never sees your terminals. You can also run one for yourself, on this computer.')}
 				</p>
 			</div>
 		{/if}
 
 		{#if running}
 			<p class="rounded-lg border px-4 py-3 text-sm" role="status">
-				{running === 1 ? '1 program keeps' : `${running} programs keep`} running. You see {running === 1 ? 'it' : 'them'} again once FoxTerm is open.
+				{tn(running, '{count} program keeps running. You see it again once FoxTerm is open.', '{count} programs keep running. You see them again once FoxTerm is open.')}
 			</p>
 		{/if}
 
@@ -87,34 +90,34 @@
 			{#if organizations.error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{organizations.error}</p>{/if}
 			{#each signedOut as a (a.id)}
 				<div class="flex items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-					<p class="min-w-0 flex-1 wrap-anywhere">{hostOf(a.address)} does not know this computer anymore.</p>
-					<Button size="sm" onclick={() => (signingIn = a.address)}>Sign in again</Button>
+					<p class="min-w-0 flex-1 wrap-anywhere">{t('{server} does not know this computer anymore.', { server: hostOf(a.address) })}</p>
+					<Button size="sm" onclick={() => (signingIn = a.address)}>{t('Sign in again')}</Button>
 				</div>
 			{/each}
 			{#if reason !== LockReason.Offline}
 				{#each signedIn as a (a.id)}<LockAccount account={a} />{/each}
 			{/if}
 			<div class="flex flex-wrap gap-2">
-				<Button variant={organizations.accounts.length ? 'outline' : 'default'} onclick={() => (signingIn = '')}>Sign in to a server</Button>
-				<Button variant="outline" onclick={() => (joining = true)}>Join with an invitation</Button>
+				<Button variant={organizations.accounts.length ? 'outline' : 'default'} onclick={() => (signingIn = '')}>{t('Sign in to a server')}</Button>
+				<Button variant="outline" onclick={() => (joining = true)}>{t('Join with an invitation')}</Button>
 			</div>
 			<p class="text-sm">
-				No server yet?
-				<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>Install one on this computer or on another one</button>
+				{t('No server yet?')}
+				<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>{t('Install one on this computer or on another one')}</button>
 			</p>
 		{/if}
 
 		<footer class="text-muted-foreground grid gap-2 border-t pt-4 text-sm">
 			<div class="flex flex-wrap items-center gap-2">
-				<p class="min-w-0 flex-1">Version {version}</p>
+				<p class="min-w-0 flex-1">{t('Version {version}', { version })}</p>
 				{#if updates.available}
-					<Button size="sm" onclick={() => (updating = updates.available ?? undefined)}>Update to v{updates.available.version}</Button>
+					<Button size="sm" onclick={() => (updating = updates.available ?? undefined)}>{t('Update to v{version}', { version: updates.available.version })}</Button>
 				{:else if updatable}
-					<Button variant="outline" size="sm" disabled={checking} onclick={check}>{checking ? 'Checking…' : 'Check for updates'}</Button>
+					<Button variant="outline" size="sm" disabled={checking} onclick={check}>{checking ? t('Checking…') : t('Check for updates')}</Button>
 				{/if}
-				<Button variant="outline" size="sm" onclick={() => Application.Quit()}>{running ? 'Stop all terminals and quit' : 'Quit'}</Button>
+				<Button variant="outline" size="sm" onclick={() => Application.Quit()}>{running ? t('Stop all terminals and quit') : t('Quit')}</Button>
 			</div>
-			{#if checked}<p class="wrap-anywhere" role="status">{checked}</p>{/if}
+			{#if checkedText}<p class="wrap-anywhere" role="status">{checkedText}</p>{/if}
 		</footer>
 	</div>
 </main>

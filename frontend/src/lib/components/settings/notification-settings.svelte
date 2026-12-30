@@ -10,21 +10,22 @@
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
+	import { t, tm, type Key } from '#lib/domain/i18n/index.ts';
 
 	const GUIDE = 'https://github.com/kimak-lab/FoxTerm/blob/main/docs/notifications.md#two-notifications-for-one-thing';
 
-	const kinds: { key: Exclude<keyof Notifications, 'enabled' | 'details' | 'sound' | 'muted' | 'computers'>; label: string }[] = [
+	const kinds: { key: Exclude<keyof Notifications, 'enabled' | 'details' | 'sound' | 'muted' | 'computers'>; label: Key }[] = [
 		{ key: 'permission', label: 'needs permission' },
 		{ key: 'question', label: 'asks a question' },
 		{ key: 'send', label: 'wants to send' },
 		{ key: 'finished', label: 'has finished' },
 		{ key: 'failed', label: 'has failed' }
 	];
-	const choices = [
-		{ value: OtherSessions.AllSessions, label: 'All sessions' },
-		{ value: OtherSessions.AgentSessions, label: 'Only sessions my agents opened' },
-		{ value: OtherSessions.NoSessions, label: 'Off' }
-	];
+	const choices = $derived([
+		{ value: OtherSessions.AllSessions, label: t('All sessions') },
+		{ value: OtherSessions.AgentSessions, label: t('Only sessions my agents opened') },
+		{ value: OtherSessions.NoSessions, label: t('Off') }
+	]);
 
 	const current = $derived(settings.current.notifications);
 	const muted = $derived(current.muted ?? []);
@@ -86,9 +87,9 @@
 		sent = failed = '';
 		try {
 			await NotificationService.SendTest();
-			sent = 'Sent a test notification.';
+			sent = t('Sent a test notification.');
 		} catch (e) {
-			failed = `Cannot send a test: ${errorText(e)}`;
+			failed = t('Cannot send a test: {error}', { error: errorText(e) });
 		} finally {
 			sending = false;
 		}
@@ -99,20 +100,20 @@
 
 {#if error || problem}
 	<p class="text-destructive bg-destructive/10 rounded-lg px-3 py-2 text-sm wrap-anywhere" role="alert">
-		{error || `Notifications cannot be shown: ${problem}`}
+		{error || t('Notifications cannot be shown: {problem}', { problem: tm(problem) })}
 	</p>
 {/if}
 
 <Field.Set>
-	<Field.Legend>Desktop notifications</Field.Legend>
+	<Field.Legend>{t('Desktop notifications')}</Field.Legend>
 	<Field.Group>
 		<div class="grid gap-2">
 			<div class="flex flex-wrap items-center gap-3">
 				<Field.Field orientation="horizontal" class="w-auto flex-1">
 					<Checkbox id="notifications" bind:checked={() => current.enabled, (enabled) => change({ enabled })} />
-					<Field.Label for="notifications">Show desktop notifications</Field.Label>
+					<Field.Label for="notifications">{t('Show desktop notifications')}</Field.Label>
 				</Field.Field>
-				<Button variant="outline" disabled={!current.enabled || sending} onclick={test}>{sending ? 'Sending…' : 'Send a test'}</Button>
+				<Button variant="outline" disabled={!current.enabled || sending} onclick={test}>{sending ? t('Sending…') : t('Send a test')}</Button>
 			</div>
 			<p class="text-sm wrap-anywhere empty:hidden {failed ? 'text-destructive' : 'text-muted-foreground'}" aria-live="polite">
 				{failed || sent}
@@ -120,7 +121,7 @@
 		</div>
 
 		<Field.Set disabled={!current.enabled}>
-			<Field.Legend variant="label">Tell me when a session</Field.Legend>
+			<Field.Legend variant="label">{t('Tell me when a session')}</Field.Legend>
 			<div class="grid gap-3 @xs/field-group:grid-cols-2">
 				{#each kinds as { key, label } (key)}
 					<Field.Field orientation="horizontal" data-disabled={!current.enabled}>
@@ -129,13 +130,12 @@
 							disabled={!current.enabled}
 							bind:checked={() => current[key], (on) => change({ [key]: on })}
 						/>
-						<Field.Label for="notify-{key}">{label}</Field.Label>
+						<Field.Label for="notify-{key}">{t(label)}</Field.Label>
 					</Field.Field>
 				{/each}
 			</div>
 			<Field.Description>
-				You are not told about a terminal that you are looking at. “Has finished” is for turns that take longer than 10 seconds and
-				that you sent the prompt of. A question of Codex counts as “needs permission”.
+				{t('You are not told about a terminal that you are looking at. “Has finished” is for turns that take longer than 10 seconds and that you sent the prompt of. A question of Codex counts as “needs permission”.')}
 			</Field.Description>
 		</Field.Set>
 
@@ -148,21 +148,21 @@
 					bind:checked={() => current.details, (details) => change({ details })}
 				/>
 				<Field.Content>
-					<Field.Label for="notify-details">Show details, such as the command or the answer</Field.Label>
+					<Field.Label for="notify-details">{t('Show details, such as the command or the answer')}</Field.Label>
 					<Field.Description id="notify-details-risk">
-						Others can read them on your screen, also when it is locked, and your system can keep them in its notification history.
+						{t('Others can read them on your screen, also when it is locked, and your system can keep them in its notification history.')}
 					</Field.Description>
 				</Field.Content>
 			</Field.Field>
 			<Field.Field orientation="horizontal" data-disabled={!current.enabled}>
 				<Checkbox id="notify-sound" disabled={!current.enabled} bind:checked={() => current.sound, (sound) => change({ sound })} />
-				<Field.Label for="notify-sound">Play a sound</Field.Label>
+				<Field.Label for="notify-sound">{t('Play a sound')}</Field.Label>
 			</Field.Field>
 		</div>
 
 		{#if projects.computers.length}
 			<Field.Set class="min-w-0" disabled={!current.enabled}>
-				<Field.Legend variant="label">Other computers</Field.Legend>
+				<Field.Legend variant="label">{t('Other computers')}</Field.Legend>
 				<div class="grid gap-2">
 					{#each projects.computers as computer (computer.id)}
 						<Field.Field orientation="responsive" data-disabled={!current.enabled}>
@@ -187,14 +187,13 @@
 					{/each}
 				</div>
 				<Field.Description>
-					A computer also tells you about its own sessions, if notifications are on there. Your agents’ sessions are the ones that an
-					agent has opened there from another of your computers, such as this one.
+					{t('A computer also tells you about its own sessions, if notifications are on there. Your agents’ sessions are the ones that an agent has opened there from another of your computers, such as this one.')}
 				</Field.Description>
 			</Field.Set>
 		{/if}
 
 		<Field.Set class="min-w-0">
-			<Field.Legend variant="label">Muted projects</Field.Legend>
+			<Field.Legend variant="label">{t('Muted projects')}</Field.Legend>
 			<ul bind:this={mutedList} tabindex="-1" class="grid gap-2 text-sm outline-none">
 				{#each muted as project, i (project.id)}
 					{const name = $derived(project.name + projects.on(project.id))}
@@ -202,10 +201,10 @@
 						<span class="min-w-0 flex-1 truncate" title={name}>
 							{project.name}<span class="text-muted-foreground">{projects.on(project.id)}</span>
 						</span>
-						<Button variant="outline" size="sm" aria-label="Unmute {name}" onclick={() => unmute(project, i)}>Unmute</Button>
+						<Button variant="outline" size="sm" aria-label={t('Unmute {name}', { name })} onclick={() => unmute(project, i)}>{t('Unmute')}</Button>
 					</li>
 				{:else}
-					<li class="text-muted-foreground">None. You can mute a project in its menu in the sidebar.</li>
+					<li class="text-muted-foreground">{t('None. You can mute a project in its menu in the sidebar.')}</li>
 				{/each}
 			</ul>
 		</Field.Set>
@@ -213,6 +212,6 @@
 </Field.Set>
 
 <p class="text-muted-foreground text-sm">
-	Getting two notifications? Your own hooks also run in FoxTerm.
-	<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>Learn more</button>
+	{t('Getting two notifications? Your own hooks also run in FoxTerm.')}
+	<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>{t('Learn more')}</button>
 </p>

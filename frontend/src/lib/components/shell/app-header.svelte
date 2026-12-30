@@ -24,12 +24,17 @@
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { screenSharing } from '#lib/state/screen-sharing.svelte.ts';
 	import { shell } from '#lib/state/shell.svelte.ts';
+	import { t, type Key } from '#lib/domain/i18n/index.ts';
 
 	const project = $derived(projects.project);
 	const computer = $derived(projects.computer);
 	const saved = $derived(savedTerminals(project));
 	const owner = $derived(projects.owner);
-	const youCan: Record<ProjectRole, string> = { viewer: 'You can only watch.', proposer: 'You can watch, and propose in shared drafts.', full: 'You have full access to its terminals.' };
+	const youCan: Record<ProjectRole, Key> = {
+		viewer: 'You can only watch.',
+		proposer: 'You can watch, and propose in shared drafts.',
+		full: 'You have full access to its terminals.'
+	};
 	const files = $derived(shell.files);
 	const followers = $derived(presence.followers());
 </script>
@@ -56,67 +61,76 @@
 			<ScreenIcon class="size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
 			<span class="max-w-72 min-w-8 truncate" title={screenSharing.text}>{screenSharing.text}</span>
 			{#if screenSharing.holder}
-				<Button variant="outline" size="xs" onclick={() => screenSharing.takeBack()}>Take back control</Button>
+				<Button variant="outline" size="xs" onclick={() => screenSharing.takeBack()}>{t('Take back control')}</Button>
 			{/if}
-			<Button variant="outline" size="xs" aria-label="Stop sharing the {screenSharing.what}" onclick={() => screenSharing.stop()}>Stop</Button>
+			<Button
+				variant="outline"
+				size="xs"
+				aria-label={screenSharing.what === 'window' ? t('Stop sharing the window') : t('Stop sharing the screen')}
+				onclick={() => screenSharing.stop()}>{t('Stop')}</Button
+			>
 		</div>
 	{/if}
 	{#if shell.settingsOpen}
-		<h2 class="flex-1 text-sm font-medium">Settings</h2>
+		<h2 class="flex-1 text-sm font-medium">{t('Settings')}</h2>
 		{@render followedBy()}
-		<Button variant="ghost" size="icon-sm" aria-label="Close settings" title="Close settings" onclick={() => (shell.settingsOpen = false)}><XIcon /></Button>
+		<Button variant="ghost" size="icon-sm" aria-label={t('Close settings')} title={t('Close settings')} onclick={() => (shell.settingsOpen = false)}><XIcon /></Button>
 	{:else if project}
 		<h2 class="truncate text-sm font-medium">{project.name}{#if computer}<span class="text-muted-foreground font-normal">{projects.on(project.id)}</span>{/if}</h2>
 		{#if owner}
-			<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs">Shared by {owner.person || 'a member'} in {owner.organization}. {youCan[projects.roleOf(project.id) ?? 'viewer']}</span>
+			<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs">
+				{t('Shared by {person} in {organization}.', { person: owner.person || t('a member'), organization: owner.organization })}
+				{t(youCan[projects.roleOf(project.id) ?? 'viewer'])}
+			</span>
 			<People computer={owner.id} bind:ref={shell.peopleButton} />
 		{:else}
 		<span class="text-muted-foreground min-w-0 flex-1 truncate text-xs" title={project.path}>{project.path}</span>
 		{@render followedBy()}
 		<People computer={computer?.id} bind:ref={shell.peopleButton} />
 		{#each browserUses.in(project) as use (use.profile)}
+			{const inUse = $derived(t('Browser in use by {names}').split('{names}'))}
 			<div class="flex min-w-0 shrink-[0.5] items-center gap-1.5 rounded-md border border-blue-500/50 bg-blue-500/10 py-0.5 pr-0.5 pl-2 text-xs" role="status">
 				<BrowserInUseIcon class="size-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-				<span class="max-w-60 min-w-8 truncate" title="Browser in use by {use.info.name}"><span class="max-xl:sr-only">Browser in use by</span> {use.info.name}</span>
-				<Button variant="outline" size="xs" aria-label="Stop the browser of {use.info.name}" title={stopTitle} onclick={() => shell.stopBrowser(use)}>Stop</Button>
+				<span class="max-w-60 min-w-8 truncate" title={t('Browser in use by {names}', { names: use.info.name })}><span class="max-xl:sr-only">{inUse[0]}</span>{use.info.name}{inUse[1]}</span>
+				<Button variant="outline" size="xs" aria-label={t('Stop the browser of {name}', { name: use.info.name })} title={stopTitle()} onclick={() => shell.stopBrowser(use)}>{t('Stop')}</Button>
 			</div>
 		{/each}
 		{#if saved.length > 1}
-			<Button variant="outline" size="sm" onclick={() => shell.openAll(project)}><PlayIcon /> Open all ({saved.length})</Button>
+			<Button variant="outline" size="sm" onclick={() => shell.openAll(project)}><PlayIcon /> {t('Open all ({count})', { count: saved.length })}</Button>
 		{/if}
 		{#if projects.terminals.length > 1}
-			<Button variant="ghost" size="sm" title="Even out into two columns" onclick={() => projects.even()}><GridIcon /> <span class="max-lg:sr-only">Tidy up</span></Button>
+			<Button variant="ghost" size="sm" title={t('Even out into two columns')} onclick={() => projects.even()}><GridIcon /> <span class="max-lg:sr-only">{t('Tidy up')}</span></Button>
 		{/if}
 		{#if computer}
-			<Button variant="outline" size="sm" title="Ports of {project.name} on {computer.name}" onclick={() => (shell.portsOf = project.id)}>
-				<CableIcon /> <span class="max-lg:sr-only">Ports</span>
+			<Button variant="outline" size="sm" title={t('Ports of {project} on {computer}', { project: project.name, computer: computer.name })} onclick={() => (shell.portsOf = project.id)}>
+				<CableIcon /> <span class="max-lg:sr-only">{t('Ports')}</span>
 			</Button>
 		{/if}
-		<Button bind:ref={shell.pageButton} variant="outline" size="sm" title="Open a web page of {project.name} in a browser" onclick={() => (shell.pageOf = project)}>
-			<GlobeIcon /> <span class="max-lg:sr-only">Open page</span>
+		<Button bind:ref={shell.pageButton} variant="outline" size="sm" title={t('Open a web page of {project} in a browser', { project: project.name })} onclick={() => (shell.pageOf = project)}>
+			<GlobeIcon /> <span class="max-lg:sr-only">{t('Open page')}</span>
 		</Button>
 		<Button
 			bind:ref={shell.previewButton}
 			variant="outline"
 			size="sm"
-			title="{browserPanel.open ? 'Close' : 'Show'} the browser panel beside the terminals"
+			title={browserPanel.open ? t('Close the browser panel beside the terminals') : t('Show the browser panel beside the terminals')}
 			aria-pressed={browserPanel.open}
 			onclick={() => shell.toggleBrowser()}
 		>
-			<PreviewIcon /> <span class="max-lg:sr-only">Preview</span>
+			<PreviewIcon /> <span class="max-lg:sr-only">{t('Preview')}</span>
 		</Button>
 		<Button
 			bind:ref={shell.filesButton}
 			variant="outline"
 			size="sm"
-			title="{files?.open ? 'Close' : 'Show'} the files of {project.name}"
+			title={files?.open ? t('Close the files of {project}', { project: project.name }) : t('Show the files of {project}', { project: project.name })}
 			aria-pressed={files?.open}
 			onclick={() => shell.toggleFiles()}
 		>
-			<FilesIcon /> <span class="max-lg:sr-only">Files</span>
+			<FilesIcon /> <span class="max-lg:sr-only">{t('Files')}</span>
 		</Button>
-		<Button size="sm" onclick={() => (shell.creatingIn = project)}><PlusIcon /> <span class="max-lg:sr-only">New terminal</span></Button>
-		<Button variant="ghost" size="icon-sm" aria-label="Remove project {project.name}" title="Remove project" onclick={() => shell.askRemove(project)}>
+		<Button size="sm" onclick={() => (shell.creatingIn = project)}><PlusIcon /> <span class="max-lg:sr-only">{t('New terminal')}</span></Button>
+		<Button variant="ghost" size="icon-sm" aria-label={t('Remove project {project}', { project: project.name })} title={t('Remove project')} onclick={() => shell.askRemove(project)}>
 			<TrashIcon />
 		</Button>
 		{/if}

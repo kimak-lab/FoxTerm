@@ -18,6 +18,7 @@ import { projects } from '#lib/state/projects.svelte.ts';
 import { settings } from '#lib/state/settings.svelte.ts';
 import { focusTerminal } from '#lib/state/terminal.ts';
 import { updates } from '#lib/state/update.svelte.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 /** What can be done with any project, not only the one on display. */
 export interface ProjectActions {
@@ -80,24 +81,24 @@ class Shell {
 	/** The user has clicked a notification. */
 	async openNotified(target: Target) {
 		follow.stop();
-		const t = openTarget<Info>(target, {
+		const terminal = openTarget<Info>(target, {
 			projects: projects.list,
 			closeSettings: () => (this.settingsOpen = false),
 			show: (id) => {
 				projects.reveal(id);
 				projects.show(id);
 			},
-			select: (t) => {
-				projects.reveal(t.projectId);
-				projects.select(t);
+			select: (info) => {
+				projects.reveal(info.projectId);
+				projects.select(info);
 			}
 		});
-		if (!t) return;
+		if (!terminal) return;
 		// As in the sidebar, or what is typed next would still go to the terminal that had the focus.
-		focusTerminal(t.id);
+		focusTerminal(terminal.id);
 		// A grid with many rows scrolls, and focusing does not.
 		await tick();
-		document.querySelector(`[data-tile="${CSS.escape(t.name)}"]`)?.scrollIntoView({ block: 'nearest' });
+		document.querySelector(`[data-tile="${CSS.escape(terminal.name)}"]`)?.scrollIntoView({ block: 'nearest' });
 	}
 
 	async toggleFiles() {
@@ -112,8 +113,8 @@ class Shell {
 		this.files.open = this.files.maximized = false;
 		await tick();
 		// Back to the terminal, or to the button if there is none to type in.
-		const t = projects.current;
-		if (t && t.status !== Status.Saved) focusTerminal(t.id);
+		const current = projects.current;
+		if (current && current.status !== Status.Saved) focusTerminal(current.id);
 		else this.filesButton?.focus();
 	}
 
@@ -154,10 +155,10 @@ class Shell {
 			const losing = await organizations.losing(p.id, to);
 			if (!losing.length) return organizations.moveProject(p.id, to);
 			this.question = {
-				title: `Move ${p.name} to ${labelOf(to, organizations.memberships)}?`,
-				description: 'It stops being shared with these people and groups at once. What they have already seen or copied cannot be taken back.',
-				details: [{ label: 'Shared with', names: losing.slice(0, 5).map((s) => (s.group ? `${s.name} (group)` : s.name)), count: losing.length }],
-				action: 'Move and stop sharing',
+				title: t('Move {project} to {organization}?', { project: p.name, organization: labelOf(to, organizations.memberships) }),
+				description: t('It stops being shared with these people and groups at once. What they have already seen or copied cannot be taken back.'),
+				details: [{ label: t('Shared with'), names: losing.slice(0, 5).map((s) => (s.group ? t('{name} (group)', { name: s.name }) : s.name)), count: losing.length }],
+				action: t('Move and stop sharing'),
 				run: () => organizations.moveProject(p.id, to)
 			};
 		});
@@ -186,7 +187,7 @@ class Shell {
 		this.settingsOpen = false;
 		projects.show(p.id);
 		await this.attempt(async () => {
-			const results = await Promise.allSettled(savedTerminals(p).map((t) => SessionService.Open(t.id)));
+			const results = await Promise.allSettled(savedTerminals(p).map((info) => SessionService.Open(info.id)));
 			const failed = results.find((r) => r.status === 'rejected');
 			if (failed) throw failed.reason;
 		});
@@ -194,50 +195,55 @@ class Shell {
 
 	/** A link in a terminal of somebody else, who decides what it looks like. */
 	askLink(url: string, open: () => Promise<unknown>) {
-		this.question = { title: 'Open this link?', description: url, action: 'Open link', run: open };
+		this.question = { title: t('Open this link?'), description: url, action: t('Open link'), run: open };
 	}
 
 	askTrust(c: TeamComputer) {
 		this.question = {
-			title: `Trust the new key of ${c.name}?`,
-			description: `Only continue if ${c.person} has told you, outside of FoxTerm, that they have set up this computer again. Otherwise, somebody else may show you their terminals as those of ${c.person}.`,
-			action: 'Trust this computer',
+			title: t('Trust the new key of {computer}?', { computer: c.name }),
+			description: t(
+				'Only continue if {person} has told you, outside of FoxTerm, that they have set up this computer again. Otherwise, somebody else may show you their terminals as those of {person}.',
+				{ person: c.person }
+			),
+			action: t('Trust this computer'),
 			run: () => OrganizationsService.TrustComputer(c.id)
 		};
 	}
 
 	askRemoveComputer(c: Computer) {
 		this.question = {
-			title: `Remove computer ${c.name}?`,
-			description: `Its terminals keep running there. To take back the approval as well, remove this computer in Settings > Remote access on ${c.name}.`,
-			action: 'Remove computer',
+			title: t('Remove computer {computer}?', { computer: c.name }),
+			description: t('Its terminals keep running there. To take back the approval as well, remove this computer in Settings > Remote access on {computer}.', { computer: c.name }),
+			action: t('Remove computer'),
 			run: () => projects.removeComputer(c.id)
 		};
 	}
 
-	askClose(t: Info) {
+	askClose(info: Info) {
 		// Only worktrees of this computer can be removed from here.
-		const worktree = projects.computerOf(t.id) ? undefined : t.worktree?.id;
+		const computer = projects.computerOf(info.id)?.name;
+		const worktree = computer !== undefined ? undefined : info.worktree?.id;
 		this.question = {
-			title: `Close terminal ${t.name}${projects.on(t.id)}?`,
+			title: computer !== undefined ? t('Close terminal {name} on {computer}?', { name: info.name, computer }) : t('Close terminal {name}?', { name: info.name }),
 			description:
-				t.kind === Kind.Shell
-					? 'The shell and the programs in it will be stopped.'
-					: `The ${agentLabel(t)} process will be stopped. You can still reopen the conversation with ${agents[t.kind]?.resume}.`,
-			action: 'Close terminal',
-			option: worktree ? 'Then ask about removing its worktree' : undefined,
+				info.kind === Kind.Shell
+					? t('The shell and the programs in it will be stopped.')
+					: t('The {agent} process will be stopped. You can still reopen the conversation with {command}.', { agent: agentLabel(info), command: agents[info.kind]?.resume ?? '' }),
+			action: t('Close terminal'),
+			option: worktree ? t('Then ask about removing its worktree') : undefined,
 			run: async (remove) => {
-				await SessionService.Remove(t.id);
+				await SessionService.Remove(info.id);
 				if (remove) this.removingWorktree = worktree;
 			}
 		};
 	}
 
 	askRemove(p: Project) {
+		const computer = projects.computerOf(p.id)?.name;
 		this.question = {
-			title: `Remove project ${p.name}${projects.on(p.id)}?`,
-			description: 'All its terminals will be closed and their processes stopped. The folder and its contents are not deleted.',
-			action: 'Remove project',
+			title: computer !== undefined ? t('Remove project {project} on {computer}?', { project: p.name, computer }) : t('Remove project {project}?', { project: p.name }),
+			description: t('All its terminals will be closed and their processes stopped. The folder and its contents are not deleted.'),
+			action: t('Remove project'),
 			run: () => SessionService.RemoveProject(p.id)
 		};
 	}

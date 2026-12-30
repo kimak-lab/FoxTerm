@@ -2,6 +2,7 @@
 	import { onDestroy } from 'svelte';
 	import { sidebarWidth } from '#lib/state/sidebar.svelte.ts';
 	import { cn } from '#lib/utils.js';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	const STEP = 16;
 
@@ -56,11 +57,11 @@
 	bind:this={handle}
 	role="separator"
 	aria-orientation="vertical"
-	aria-label="Resize sidebar"
+	aria-label={t('Resize sidebar')}
 	aria-valuenow={sidebarWidth.current}
 	aria-valuemin={sidebarWidth.min}
 	aria-valuemax={sidebarWidth.max}
-	title="Drag to resize, double-click to reset"
+	title={t('Drag to resize, double-click to reset')}
 	tabindex="0"
 	class={cn(
 		'after:bg-ring absolute inset-y-0 -right-1.5 z-20 hidden w-2 cursor-col-resize touch-none outline-hidden group-data-[state=collapsed]:hidden md:block',

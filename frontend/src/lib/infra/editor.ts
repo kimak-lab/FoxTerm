@@ -25,7 +25,7 @@ import {
 	type DecorationSet,
 	type Tooltip
 } from '@codemirror/view';
-import { tags as t } from '@lezer/highlight';
+import { tags } from '@lezer/highlight';
 import type { ITheme } from '@xterm/xterm';
 import { languageFor } from '#lib/infra/languages.ts';
 import { appendText, positionOf, rangeOf, severityOf, type Position, type Problem } from '#lib/domain/lsp.ts';
@@ -33,6 +33,7 @@ import { visibleName } from '#lib/domain/names.ts';
 import { peers, type DraftCursor } from '#lib/infra/shared-draft.ts';
 import { darkTheme, lightTheme } from '#lib/infra/themes.ts';
 import { canColor, codePoint, HIDDEN_CHARS, keptLine, lineHunks, textChanges, textLines } from '#lib/domain/viewer.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 /** The colors of the code are those of the terminals. */
 const colors = (theme: ITheme) => ({
@@ -48,18 +49,18 @@ const colors = (theme: ITheme) => ({
 });
 
 const highlight = HighlightStyle.define([
-	{ tag: [t.comment, t.meta], color: 'var(--code-comment)' },
-	{ tag: [t.keyword, t.self], color: 'var(--code-keyword)' },
-	{ tag: [t.string, t.special(t.string), t.regexp, t.attributeValue, t.inserted], color: 'var(--code-string)' },
-	{ tag: [t.number, t.bool, t.atom, t.color, t.constant(t.variableName)], color: 'var(--code-number)' },
-	{ tag: [t.function(t.variableName), t.function(t.propertyName), t.labelName], color: 'var(--code-name)' },
-	{ tag: [t.typeName, t.className, t.namespace, t.tagName], color: 'var(--code-type)' },
-	{ tag: [t.propertyName, t.attributeName, t.deleted, t.invalid], color: 'var(--code-property)' },
-	{ tag: t.heading, color: 'var(--code-name)', fontWeight: 'bold' },
-	{ tag: t.strong, fontWeight: 'bold' },
-	{ tag: t.emphasis, fontStyle: 'italic' },
-	{ tag: t.link, textDecoration: 'underline' },
-	{ tag: t.strikethrough, textDecoration: 'line-through' }
+	{ tag: [tags.comment, tags.meta], color: 'var(--code-comment)' },
+	{ tag: [tags.keyword, tags.self], color: 'var(--code-keyword)' },
+	{ tag: [tags.string, tags.special(tags.string), tags.regexp, tags.attributeValue, tags.inserted], color: 'var(--code-string)' },
+	{ tag: [tags.number, tags.bool, tags.atom, tags.color, tags.constant(tags.variableName)], color: 'var(--code-number)' },
+	{ tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.labelName], color: 'var(--code-name)' },
+	{ tag: [tags.typeName, tags.className, tags.namespace, tags.tagName], color: 'var(--code-type)' },
+	{ tag: [tags.propertyName, tags.attributeName, tags.deleted, tags.invalid], color: 'var(--code-property)' },
+	{ tag: tags.heading, color: 'var(--code-name)', fontWeight: 'bold' },
+	{ tag: tags.strong, fontWeight: 'bold' },
+	{ tag: tags.emphasis, fontStyle: 'italic' },
+	{ tag: tags.link, textDecoration: 'underline' },
+	{ tag: tags.strikethrough, textDecoration: 'line-through' }
 ]);
 
 // The "dark" class of the page switches the colors, so the editor needs no change when the theme does.
@@ -124,7 +125,7 @@ const look = EditorView.theme({
 /** A character that cannot be seen is shown as its number. */
 function mark(code: number) {
 	const span = document.createElement('span');
-	const description = `Hidden character ${codePoint(code)}`;
+	const description = t('Hidden character {code}', { code: codePoint(code) });
 	span.textContent = codePoint(code);
 	span.className = 'cm-specialChar';
 	span.title = description;
@@ -261,6 +262,24 @@ function languageSupport(hooks: LanguageHooks) {
 	return { extension, describe };
 }
 
+/** The words of the search and of the list of errors, which CodeMirror has in English. */
+const phrases = () => ({
+	Find: t('Find'),
+	next: t('next|match'),
+	previous: t('previous|match'),
+	all: t('all|match'),
+	'match case': t('match case'),
+	regexp: t('regexp'),
+	'by word': t('by word'),
+	close: t('close|panel'),
+	'current match': t('current match'),
+	'on line': t('on line'),
+	'Go to line': t('Go to line'),
+	go: t('go|line'),
+	Diagnostics: t('Diagnostics'),
+	'No diagnostics': t('No diagnostics')
+});
+
 export interface Viewer {
 	view: EditorView;
 	/** Takes in another text of the same file. What is seen, selected, and searched for stays. */
@@ -314,7 +333,8 @@ export function createViewer(parent: HTMLElement, { path, text, scroll, onscroll
 				// keyboard still moves through the text, with a cursor that the editor draws.
 				EditorState.readOnly.of(true),
 				EditorView.editable.of(false),
-				EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': `Content of ${visibleName(path)}` }),
+				EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': t('Content of {path}', { path: visibleName(path) }) }),
+				EditorState.phrases.of(phrases()),
 				lineNumbers(),
 				highlightSpecialChars({ specialChars: HIDDEN_CHARS, render: mark }),
 				drawSelection(),
@@ -548,7 +568,7 @@ const draftLook = EditorView.theme({
 
 export interface DraftOptions {
 	/** What the editor is called, and the ID of what is said about it. */
-	label: string;
+	label(): string;
 	describedBy: string;
 	look(cursor: DraftCursor): PeerLook;
 	/** The user has changed the text, or moved the cursor. */
@@ -561,13 +581,20 @@ export interface DraftOptions {
 
 /** The setup of the editor of a shared draft, and what makes it read-only. See DraftLink for its state. */
 export function draftSetup({ label, describedBy, look: peer, edited, composed, close }: DraftOptions) {
+	/** The words of the editor, which can be written again in another language. */
+	const words = new Compartment();
+	const written = () => [
+		placeholder(t('Write a prompt together')),
+		EditorView.contentAttributes.of({ 'aria-label': label() })
+	];
 	return {
+		reword: () => words.reconfigure(written()),
 		extensions: [
 			history(),
 			drawSelection(),
 			highlightSpecialChars({ specialChars: HIDDEN_CHARS, render: mark }),
 			EditorView.lineWrapping,
-			placeholder('Write a prompt together'),
+			words.of(written()),
 			keymap.of([{ key: 'Escape', run: () => (close(), true) }, ...historyKeymap, ...standardKeymap]),
 			ViewPlugin.define(
 				(view) => ({
@@ -585,7 +612,7 @@ export function draftSetup({ label, describedBy, look: peer, edited, composed, c
 			EditorView.domEventHandlers({ compositionend: () => void setTimeout(composed, 60) }),
 			// Also while read-only, so that the keyboard still reaches the text to read and copy it. It is not only
 			// then, because an editor that loses the attribute loses the focus.
-			EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': label, 'aria-describedby': describedBy, spellcheck: 'true' }),
+			EditorView.contentAttributes.of({ tabindex: '0', 'aria-describedby': describedBy, spellcheck: 'true' }),
 			look,
 			draftLook
 		],
@@ -606,5 +633,5 @@ export const createDraftView = () => new EditorView();
 /** Whether an input method is putting a character together. */
 export const composing = (view: EditorView) => view.composing || view.compositionStarted;
 
-/** Draws the cursors of the others again, because their names have changed. */
-export const redraw = (view: EditorView) => view.dispatch({});
+/** Draws the cursors of the others again, because their names have changed, with the words of draftSetup. */
+export const redraw = (view: EditorView, words: StateEffect<unknown>) => view.dispatch({ effects: words });

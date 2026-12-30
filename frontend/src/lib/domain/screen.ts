@@ -4,6 +4,7 @@
  * of internal/adapter/remote/client/screen.go.
  */
 import type { Person } from '#lib/domain/types.ts';
+import { locale, t, tn } from './i18n/index.ts';
 
 export interface ScreenViewer {
 	id: string;
@@ -146,46 +147,51 @@ export const pressAll = (keys: readonly string[]): ScreenInput[] => [
 /** Who has control, in words. */
 export function controlText(info: ScreenInfo) {
 	const holder = info.viewers.find((v) => v.id === info.holder);
-	if (!holder) return info.canControl ? 'Nobody has control' : 'View only';
-	return holder.you ? 'You have control' : `${holder.person.name || holder.device} has control`;
+	if (!holder) return info.canControl ? t('Nobody has control') : t('View only');
+	return holder.you ? t('You have control') : t('{name} has control', { name: holder.person.name || holder.device });
 }
 
 /** Why nothing can be copied between the two computers, or nothing if it can. */
 export function clipboardProblem(info: ScreenInfo, name: string) {
 	switch (info.clipboard) {
 		case 'off':
-			return `Copying between the two computers is turned off on ${name}, in Settings > Remote access.`;
+			return t('Copying between the two computers is turned off on {name}, in Settings > Remote access.', { name });
 		case 'not-allowed':
-			return `To copy between the two computers, set up the screen again on ${name}, in Settings > Remote access, and keep “Allow Clipboard Access” on in the dialog.`;
+			return t('To copy between the two computers, set up the screen again on {name}, in Settings > Remote access, and keep “Allow Clipboard Access” on in the dialog.', { name });
 		case 'old':
-			return `To copy between the two computers, update FoxTerm on ${name}.`;
+			return t('To copy between the two computers, update FoxTerm on {name}.', { name });
 	}
 	return '';
 }
 
 export function sizeText(bytes: number) {
-	const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
+	const units = ['KB', 'MB', 'GB', 'TB'];
 	let unit = 0;
-	while (bytes >= 1000 && unit < units.length - 1) {
+	while (bytes >= 1000 && unit < units.length) {
 		bytes /= 1000;
 		unit++;
 	}
-	return `${unit > 0 && bytes < 10 ? bytes.toFixed(1) : Math.round(bytes)} ${units[unit]}`;
+	if (!unit) return t('{count} bytes', { count: Math.round(bytes) });
+	const fraction = locale() === 'id' ? bytes.toFixed(1).replace('.', ',') : bytes.toFixed(1);
+	return `${bytes < 10 ? fraction : Math.round(bytes)} ${units[unit - 1]}`;
 }
 
 /** What is copied where, in words. */
 export function moveText(m: FileMove, name: string) {
-	const what = m.count === 1 ? '1 file' : `${m.count} files`;
-	const where = m.toHost ? `to ${name}` : `from ${name}`;
-	if (m.asks) return `Copy ${what} (${sizeText(m.size)}) ${where}?`;
-	return `Copying ${what} ${where}: ${sizeText(m.done)} of ${sizeText(m.size)}`;
+	const what = tn(m.count, '{count} file', '{count} files');
+	if (m.asks) {
+		const args = { what, size: sizeText(m.size), name };
+		return m.toHost ? t('Copy {what} ({size}) to {name}?', args) : t('Copy {what} ({size}) from {name}?', args);
+	}
+	const args = { what, name, done: sizeText(m.done), size: sizeText(m.size) };
+	return m.toHost ? t('Copying {what} to {name}: {done} of {size}', args) : t('Copying {what} from {name}: {done} of {size}', args);
 }
 
 /** Remembers failures of the decoder, and tells when there are too many to go on. */
 export function failures(limit = 3, within = 10_000) {
 	let times: number[] = [];
 	return (now: number) => {
-		times = [...times.filter((t) => now - t < within), now];
+		times = [...times.filter((at) => now - at < within), now];
 		return times.length >= limit;
 	};
 }

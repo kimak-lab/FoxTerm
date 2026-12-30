@@ -1,6 +1,7 @@
 import { Clipboard, Stream } from '#lib/infra/desktop.ts';
 import { jpegURL, readMessage, tooLongToPaste, type PanelState } from '#lib/domain/browser-panel.ts';
 import { errorText } from '#lib/domain/errors.ts';
+import { t, tm } from '#lib/domain/i18n/index.ts';
 
 const WIDTH_KEY = 'browser-panel-width';
 const PROFILE_KEY = 'foxterm.browser-panel.profile';
@@ -92,7 +93,7 @@ class BrowserPanel {
 
 	paste(text: string) {
 		if (!text) return;
-		if (tooLongToPaste(text)) this.notice = 'The text is too long to paste here.';
+		if (tooLongToPaste(text)) this.notice = t('The text is too long to paste here.');
 		else this.send({ type: 'paste', text });
 	}
 
@@ -148,7 +149,7 @@ class BrowserPanel {
 			if (this.#stream !== stream) return;
 			this.#disconnect();
 			this.#forget();
-			this.closed = 'The connection to the browser has ended.';
+			this.closed = t('The connection to the browser has ended.');
 		};
 		this.#stream = stream;
 	}
@@ -195,11 +196,11 @@ class BrowserPanel {
 				if (message.profile === this.profile) this.state = message;
 				break;
 			case 'notice':
-				this.notice = message.text;
+				this.notice = tm(message.text);
 				break;
 			case 'closed':
 				this.#forget();
-				this.closed = message.text;
+				this.closed = tm(message.text);
 				break;
 			case 'copied':
 				try {

@@ -11,6 +11,7 @@
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
@@ -35,7 +36,7 @@
 	let address = $state(last.address ?? '');
 	let profileId = $state(last.profile ?? '');
 	/** The name of the profile to make, if there is none yet. */
-	let name = $state('Work');
+	let name = $state(t('Work'));
 
 	/** Not set until they have been read, or if they cannot be. */
 	let profiles = $state.raw<Profile[]>();
@@ -135,14 +136,16 @@
 	<Dialog.Content class="max-h-[calc(100svh-2rem)] overflow-y-auto sm:max-w-md">
 		<form onsubmit={submit} class="grid min-w-0 gap-4">
 			<Dialog.Header>
-				<Dialog.Title>Open page</Dialog.Title>
+				<Dialog.Title>{t('Open page')}</Dialog.Title>
 				<Dialog.Description class="wrap-anywhere">
-					Opens a page of {project.name}{projects.on(project.id)} in a browser window, with the logins of the profile that you choose.
+					{computer
+						? t('Opens a page of {project} on {computer} in a browser window, with the logins of the profile that you choose.', { project: project.name, computer: computer.name })
+						: t('Opens a page of {project} in a browser window, with the logins of the profile that you choose.', { project: project.name })}
 				</Dialog.Description>
 			</Dialog.Header>
 			<Field.Group>
 				<Field.Field>
-					<Field.Label for="{uid}-address">Address</Field.Label>
+					<Field.Label for="{uid}-address">{t('Address')}</Field.Label>
 					<Input
 						id="{uid}-address"
 						bind:value={address}
@@ -156,15 +159,14 @@
 					/>
 					{#if computer}
 						<Field.Description id="{uid}-remote" class="wrap-anywhere">
-							The browser runs on this computer, so localhost is this computer and not {computer.name}. Turn on a port under
-							Ports to reach a server there.
+							{t('The browser runs on this computer, so localhost is this computer and not {computer}. Turn on a port under Ports to reach a server there.', { computer: computer.name })}
 						</Field.Description>
 					{/if}
 				</Field.Field>
 				{#if browser}
 					{#if profiles && items.length}
 						<Field.Field>
-							<Field.Label for="{uid}-profile">Profile</Field.Label>
+							<Field.Label for="{uid}-profile">{t('Profile')}</Field.Label>
 							<Select.Root type="single" {items} bind:value={profileId}>
 								<Select.Trigger id="{uid}-profile" class="w-full min-w-0" aria-describedby={watched ? `${uid}-watched` : undefined}>
 									<Select.Value />
@@ -172,7 +174,7 @@
 								<Select.Content>
 									{#if ofFoxTerm.length}
 										<Select.Group>
-											<Select.Label>Profiles of FoxTerm</Select.Label>
+											<Select.Label>{t('Profiles of FoxTerm')}</Select.Label>
 											{#each ofFoxTerm as item (item.value)}
 												<Select.Item {...item} />
 											{/each}
@@ -180,7 +182,7 @@
 									{/if}
 									{#each ofBrowsers as group (group.browser)}
 										<Select.Group>
-											<Select.Label>Your profiles in {group.browser}</Select.Label>
+											<Select.Label>{t('Your profiles in {browser}', { browser: group.browser })}</Select.Label>
 											{#each group.items as item (item.value)}
 												<Select.Item {...item} />
 											{/each}
@@ -189,41 +191,40 @@
 								</Select.Content>
 							</Select.Root>
 							{#if watched}
-								<p id="{uid}-watched" class="text-destructive text-sm" role="alert">{watchedWarning}</p>
+								<p id="{uid}-watched" class="text-destructive text-sm" role="alert">{watchedWarning()}</p>
 							{:else if ownProfile}
-								<Field.Description>Opens in your own {ownProfile.browser}, with the logins that you have there.</Field.Description>
+								<Field.Description>{t('Opens in your own {browser}, with the logins that you have there.', { browser: ownProfile.browser })}</Field.Description>
 							{:else if profile?.kind === Kind.ForAgents}
 								<Field.Description>
-									Sign in to your websites here before agents use this profile, then close the browser window.
+									{t('Sign in to your websites here before agents use this profile, then close the browser window.')}
 								</Field.Description>
 							{/if}
 						</Field.Field>
 					{:else if profiles}
 						<Field.Field>
-							<Field.Label for="{uid}-name">Name of your first profile</Field.Label>
+							<Field.Label for="{uid}-name">{t('Name of your first profile')}</Field.Label>
 							<Input id="{uid}-name" bind:value={name} spellcheck="false" autocomplete="off" />
-							<Field.Description>A profile keeps its own logins, so you sign in once in it.</Field.Description>
+							<Field.Description>{t('A profile keeps its own logins, so you sign in once in it.')}</Field.Description>
 						</Field.Field>
 					{/if}
-					<p class="text-muted-foreground text-sm wrap-anywhere">Browser: {ownProfile?.browser ?? browser.name}</p>
+					<p class="text-muted-foreground text-sm wrap-anywhere">{t('Browser: {name}', { name: ownProfile?.browser ?? browser.name })}</p>
 					{#if profilesError}<Field.Error class="wrap-anywhere">{profilesError}</Field.Error>{/if}
 				{:else if browserError}
 					<div class="grid gap-2 text-sm" role="status">
-						<p class="wrap-anywhere">{chosen ? browserError : 'No supported browser was found.'}</p>
+						<p class="wrap-anywhere">{chosen ? browserError : t('No supported browser was found.')}</p>
 						<p class="text-muted-foreground">
-							Install Google Chrome or Brave yourself, choose another program with Other…, or open the page in your default
-							browser, without a profile of FoxTerm. FoxTerm downloads nothing.
+							{t('Install Google Chrome or Brave yourself, choose another program with Other…, or open the page in your default browser, without a profile of FoxTerm. FoxTerm downloads nothing.')}
 						</p>
-						<Button variant="outline" class="justify-self-start" aria-label="Other browser program…" onclick={pick}>Other…</Button>
+						<Button variant="outline" class="justify-self-start" aria-label={t('Other browser program…')} onclick={pick}>{t('Other…')}</Button>
 					</div>
 				{/if}
 				{#if error}<Field.Error class="wrap-anywhere">{error}</Field.Error>{/if}
 			</Field.Group>
 			<Dialog.Footer>
-				<Button variant="outline" onclick={onclose}>Cancel</Button>
-				<Button variant="outline" disabled={busy} onclick={openInDefault}>Open in default browser</Button>
+				<Button variant="outline" onclick={onclose}>{t('Cancel')}</Button>
+				<Button variant="outline" disabled={busy} onclick={openInDefault}>{t('Open in default browser')}</Button>
 				<Button type="submit" disabled={busy || !browser || !profiles} aria-describedby={watched ? `${uid}-watched` : undefined}>
-					Open
+					{t('Open')}
 				</Button>
 			</Dialog.Footer>
 		</form>

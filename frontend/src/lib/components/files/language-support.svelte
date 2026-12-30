@@ -11,6 +11,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import type { LanguageStatus } from '#lib/state/language.svelte.ts';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { t, tm } from '#lib/domain/i18n/index.ts';
 
 	let { project, language, onclose }: { project: Project; language: LanguageStatus; onclose: () => void } = $props();
 
@@ -34,8 +35,9 @@
 	function stateOf({ language: id }: Server): string {
 		const server = language.status?.servers?.find((s) => s.language === id);
 		if (!server?.allowed) return '';
-		if (server.state === 'failed') return `On, but it stopped: ${server.error}`;
-		return { running: 'On, and running.', starting: 'On, and starting.' }[server.state as string] ?? 'On. It starts when it is needed.';
+		if (server.state === 'failed') return t('On, but it stopped: {error}', { error: tm(server.error) });
+		if (server.state === 'running') return t('On, and running.');
+		return server.state === 'starting' ? t('On, and starting.') : t('On. It starts when it is needed.');
 	}
 
 	async function change(action: () => Promise<unknown>) {
@@ -58,19 +60,19 @@
 <Dialog.Root open onOpenChange={(open) => !open && onclose()}>
 	<Dialog.Content class="flex max-h-[calc(100svh-2rem)] flex-col sm:max-w-lg">
 		<Dialog.Header>
-			<Dialog.Title class="wrap-anywhere">Language support for {project.name}</Dialog.Title>
+			<Dialog.Title class="wrap-anywhere">{t('Language support for {project}', { project: project.name })}</Dialog.Title>
 			<Dialog.Description>
-				Go to definition, information about what is under the pointer, and errors in the files panel. A language server can run code from
-				the project. Only turn this on if you trust it.
+				{t('Go to definition, information about what is under the pointer, and errors in the files panel. A language server can run code from the project. Only turn this on if you trust it.')}
 			</Dialog.Description>
 		</Dialog.Header>
 		<div class="grid min-h-0 gap-3 overflow-y-auto">
 			{#if !asked}
-				{#if !language.error}<p class="text-muted-foreground italic" role="status">Looking for language servers…</p>{/if}
+				{#if !language.error}<p class="text-muted-foreground italic" role="status">{t('Looking for language servers…')}</p>{/if}
 			{:else}
-				{#if asked.warning}<p class="rounded-md bg-amber-500/10 px-2 py-1 wrap-anywhere">{asked.warning}</p>{/if}
+				{#if asked.warning}<p class="rounded-md bg-amber-500/10 px-2 py-1 wrap-anywhere">{tm(asked.warning)}</p>{/if}
 				<p class="wrap-anywhere">
-					Folder: <FileName name={asked.folder} class="font-mono text-xs whitespace-pre-wrap" />
+					{const folder = $derived(t('Folder: {folder}').split('{folder}'))}
+					{folder[0]}<FileName name={asked.folder} class="font-mono text-xs whitespace-pre-wrap" />{folder[1]}
 				</p>
 				<ul class="grid gap-3">
 					{#each servers as server (server.language)}
@@ -81,16 +83,17 @@
 							</p>
 							{#if server.program.path}
 								<p class="wrap-anywhere">
-									FoxTerm will run <FileName name={server.program.path} class="font-mono text-xs whitespace-pre-wrap" /> in this project.
+									{const run = $derived(t('FoxTerm will run {program} in this project.').split('{program}'))}
+									{run[0]}<FileName name={server.program.path} class="font-mono text-xs whitespace-pre-wrap" />{run[1]}
 								</p>
 								{#if server.program.goPath}
 									<p class="wrap-anywhere">
-										It runs <FileName name={server.program.goPath} class="font-mono text-xs whitespace-pre-wrap" />, and with it the Go tools and
-										the C compiler on the code of the project.
+										{const runs = $derived(t('It runs {program}, and with it the Go tools and the C compiler on the code of the project.').split('{program}'))}
+										{runs[0]}<FileName name={server.program.goPath} class="font-mono text-xs whitespace-pre-wrap" />{runs[1]}
 									</p>
 								{/if}
 							{:else}
-								<p class="text-muted-foreground wrap-anywhere">{server.problem}</p>
+								<p class="text-muted-foreground wrap-anywhere">{tm(server.problem)}</p>
 							{/if}
 							{#if stateOf(server)}<p class="text-muted-foreground text-xs wrap-anywhere">{stateOf(server)}</p>{/if}
 						</li>
@@ -100,12 +103,12 @@
 		</div>
 		{#if error || language.error}<p class="text-destructive wrap-anywhere" role="alert">{error || language.error}</p>{/if}
 		<Dialog.Footer>
-			<Button variant="outline" onclick={onclose}>{canAllow ? 'Cancel' : 'Close'}</Button>
+			<Button variant="outline" onclick={onclose}>{canAllow ? t('Cancel') : t('Close')}</Button>
 			{#if anyAllowed}
-				<Button variant="destructive" disabled={busy} onclick={() => change(() => LanguageService.TurnOff(language.projectId))}>Turn off</Button>
+				<Button variant="destructive" disabled={busy} onclick={() => change(() => LanguageService.TurnOff(language.projectId))}>{t('Turn off')}</Button>
 			{/if}
 			{#if canAllow}
-				<Button disabled={busy} onclick={() => change(() => LanguageService.Allow(language.projectId, asked!.folder, programs))}>Turn on</Button>
+				<Button disabled={busy} onclick={() => change(() => LanguageService.Allow(language.projectId, asked!.folder, programs))}>{t('Turn on')}</Button>
 			{/if}
 		</Dialog.Footer>
 	</Dialog.Content>

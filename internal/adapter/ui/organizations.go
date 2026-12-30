@@ -16,6 +16,7 @@ import (
 	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/domain/access"
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/shown"
 	"foxterm/internal/usecase/guests"
@@ -28,6 +29,8 @@ import (
 // OrganizationsService is the API for the servers of organizations. Only the UI has it: over MCP, an agent could use the
 // rights of the user there, or share a project. Nothing is sent to a server before the user signs in to it.
 type OrganizationsService struct {
+	// lang is the language of the dialogs.
+	lang func() locale.Lang
 	orgs *orgs.Service
 	door *orgs.Door
 	// guests is nil where nothing can be shared.
@@ -183,7 +186,7 @@ func (s *OrganizationsService) Log(ctx context.Context, account, org string, bef
 func (s *OrganizationsService) ExportLog(ctx context.Context, account, org, name string) (bool, error) {
 	home, _ := os.UserHomeDir()
 	path, err := application.Get().Dialog.SaveFile().
-		SetMessage("Export the log").
+		SetMessage(locale.T(langOf(s.lang), "Export the log")).
 		SetDirectory(home).
 		SetFilename(logName(name, time.Now())).
 		CanCreateDirectories(true).
@@ -525,7 +528,7 @@ func (a *App) GuestMet(g host.GuestConnection) {
 			}
 		}
 	}
-	a.notices.queue("guest-"+g.Device, guestMessage(g, names, types, a.prefs.get().Notifications.Sound))
+	a.notices.queue("guest-"+g.Device, guestMessage(a.prefs.lang(), g, names, types, a.prefs.get().Notifications.Sound))
 }
 
 // GuestSeesScreen tells the user each time that somebody else starts to watch the screen, whatever else they want to be told
@@ -534,11 +537,12 @@ func (a *App) GuestSeesScreen(g host.GuestConnection) {
 	if a.notices == nil {
 		return
 	}
+	lang := a.prefs.lang()
 	id := "screen-" + g.Device
 	name, _, _ := strings.Cut(g.Name, " <")
 	a.notices.queue(id, &message{id: id, sound: a.prefs.get().Notifications.Sound,
-		title: notices.Plain(notices.Shorten(cmp.Or(name, "A member"), 2*notices.NameLength) + " sees your screen"),
-		body:  "They see everything on it until they leave. To end this, choose Stop sharing the screen in the menu of FoxTerm in the tray, or in Settings > Remote access."})
+		title: notices.Plain(locale.T(lang, "%s sees your screen", notices.Shorten(cmp.Or(name, locale.T(lang, "A member")), 2*notices.NameLength))),
+		body:  locale.T(lang, "They see everything on it until they leave. To end this, choose Stop sharing the screen in the menu of FoxTerm in the tray, or in Settings > Remote access.")})
 }
 
 // GuestAsks tells the user that a member waits for them.
@@ -546,39 +550,50 @@ func (a *App) GuestAsks(r host.GuestRequest) {
 	if a.notices == nil {
 		return
 	}
+	lang := a.prefs.lang()
 	id := "ask-" + r.Member
-	from := "From"
-	if r.Relayed {
-		from = "Over the internet, from"
-	}
-	switch {
-	case r.Control:
-		from = "To use your screen, mouse, and keyboard. " + from
-	case r.Full:
-		from = "To type in your terminals. " + from
-	case r.Screen:
-		from = "To see your screen. " + from
-	}
 	a.notices.queue(id, &message{id: id, sound: a.prefs.get().Notifications.Sound,
-		title: notices.Plain(notices.Shorten(cmp.Or(r.Name, "A member"), 2*notices.NameLength) + " wants to connect"),
-		body:  from + " a computer that you have not let in before. Open FoxTerm, and compare the code with them."})
+		title: notices.Plain(locale.T(lang, "%s wants to connect", notices.Shorten(cmp.Or(r.Name, locale.T(lang, "A member")), 2*notices.NameLength))),
+		body:  locale.T(lang, guestAsksFor(r))})
 }
 
-func guestMessage(g host.GuestConnection, projects []string, types, sound bool) *message {
+// guestAsksFor is the English text about what a member waits for. Each is a whole text, so that it can be translated.
+func guestAsksFor(r host.GuestRequest) string {
+	switch {
+	case r.Control && r.Relayed:
+		return "To use your screen, mouse, and keyboard. Over the internet, from a computer that you have not let in before. Open FoxTerm, and compare the code with them."
+	case r.Control:
+		return "To use your screen, mouse, and keyboard. From a computer that you have not let in before. Open FoxTerm, and compare the code with them."
+	case r.Full && r.Relayed:
+		return "To type in your terminals. Over the internet, from a computer that you have not let in before. Open FoxTerm, and compare the code with them."
+	case r.Full:
+		return "To type in your terminals. From a computer that you have not let in before. Open FoxTerm, and compare the code with them."
+	case r.Screen && r.Relayed:
+		return "To see your screen. Over the internet, from a computer that you have not let in before. Open FoxTerm, and compare the code with them."
+	case r.Screen:
+		return "To see your screen. From a computer that you have not let in before. Open FoxTerm, and compare the code with them."
+	case r.Relayed:
+		return "Over the internet, from a computer that you have not let in before. Open FoxTerm, and compare the code with them."
+	}
+	return "From a computer that you have not let in before. Open FoxTerm, and compare the code with them."
+}
+
+func guestMessage(lang locale.Lang, g host.GuestConnection, projects []string, types, sound bool) *message {
 	short := func(text string) string { return notices.Shorten(text, 2*notices.NameLength) }
 	const shown = 3
 	list := strings.Join(projects[:min(len(projects), shown)], ", ")
 	if len(projects) > shown {
-		list += " and more"
+		list = locale.T(lang, "%s and more", list)
 	}
-	what := "watch"
+	text := "%s (%s) is connected for the first time. It can watch %s. If you did not expect this, stop sharing."
 	if types {
-		what = "watch or use"
+		text = "%s (%s) is connected for the first time. It can watch or use %s. If you did not expect this, stop sharing."
 	}
 	return &message{
 		id: "guest-" + g.Device, sound: sound,
-		title: notices.Plain("New computer of " + short(cmp.Or(g.Name, "a member"))),
-		body:  notices.Plain(short(cmp.Or(g.Computer, "A computer")) + " (" + cmp.Or(g.Address, "over the internet") + ") is connected for the first time. It can " + what + " " + short(cmp.Or(list, "what you share")) + ". If you did not expect this, stop sharing."),
+		title: notices.Plain(locale.T(lang, "New computer of %s", short(cmp.Or(g.Name, locale.T(lang, "a member"))))),
+		body: notices.Plain(locale.T(lang, text, short(cmp.Or(g.Computer, locale.T(lang, "A computer"))), cmp.Or(g.Address, locale.T(lang, "over the internet")),
+			short(cmp.Or(list, locale.T(lang, "what you share"))))),
 	}
 }
 

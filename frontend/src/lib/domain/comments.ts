@@ -5,6 +5,7 @@
 import type { Comment, CommentThread, CommentWriter } from '#lib/domain/types.ts';
 import { visibleName } from '#lib/domain/names.ts';
 import { codePoint, HIDDEN_CHARS } from '#lib/domain/viewer.ts';
+import { t } from './i18n/index.ts';
 
 /** The limit of the quote of a comment, in code points. The computer that keeps it checks it too. */
 export const MAX_QUOTE = 2000;
@@ -76,15 +77,17 @@ export function quoteOf(selection: string) {
 
 /** The threads that wait for an answer, and the resolved ones. Both keep their order. */
 export function groupThreads(threads: readonly CommentThread[]) {
-	return { open: threads.filter((t) => !t.resolved), resolved: threads.filter((t) => t.resolved) };
+	return { open: threads.filter((thread) => !thread.resolved), resolved: threads.filter((thread) => thread.resolved) };
 }
 
 /** The name of who has done something. computer is the name of the computer that keeps the comments, or "". */
-export const writerName = (w: CommentWriter, computer: string) =>
-	visibleName(w.person.name || w.device || computer || 'This computer') + (w.you ? ' (you)' : '');
+export const writerName = (w: CommentWriter, computer: string) => {
+	const name = visibleName(w.person.name || w.device || computer || t('This computer'));
+	return w.you ? t('{name} (you)', { name }) : name;
+};
 
 /** What a screen reader says for the button that deletes a comment. */
-export const deleteLabel = (c: Comment, computer: string) => `Delete the comment of ${writerName(c.author, computer)}`;
+export const deleteLabel = (c: Comment, computer: string) => t('Delete the comment of {name}', { name: writerName(c.author, computer) });
 
 export const commentsLabel = (name: string, open: number) =>
-	open ? `Comments on ${name}, ${open} not resolved` : `Comments on ${name}`;
+	open ? t('Comments on {name}, {count} not resolved', { name, count: open }) : t('Comments on {name}', { name });

@@ -6,6 +6,7 @@
 	import { screenShareState } from '#lib/domain/sharing.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import ShareScreen from './share-screen.svelte';
+	import { formatDateTime, t } from '#lib/domain/i18n/index.ts';
 
 	/** Members of organizations who may see the screen of this computer. */
 	let { setUp }: { setUp: boolean } = $props();
@@ -15,7 +16,6 @@
 	let busy = $state(false);
 	let error = $state('');
 
-	const date = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 	const orgOf = (s: ScreenShare) => organizations.memberships.find((m) => m.account === s.account && m.org === s.org)?.name;
 
 	async function load() {
@@ -50,25 +50,25 @@
 	<div class="grid gap-3">
 		<div class="flex flex-wrap items-center gap-3">
 			<div class="min-w-0 flex-1 basis-64 text-sm">
-				<p>Members of your organizations</p>
+				<p>{t('Members of your organizations')}</p>
 				<p class="text-muted-foreground">
-					Show a person the screen or a window until you stop, or let them use the mouse and keyboard. Sharing a project does not share the screen.
+					{t('Show a person the screen or a window until you stop, or let them use the mouse and keyboard. Sharing a project does not share the screen.')}
 				</p>
 			</div>
 			{#if organizations.memberships.length}
-				<Button variant="outline" size="sm" onclick={() => (choosing = true)}>Share with a member…</Button>
+				<Button variant="outline" size="sm" onclick={() => (choosing = true)}>{t('Share with a member…')}</Button>
 			{/if}
 		</div>
 		{#if shares.length}
-			<ul class="grid gap-2" aria-label="The screen is shared with">
+			<ul class="grid gap-2" aria-label={t('The screen is shared with')}>
 				{#each shares as s (`${s.account} ${s.org} ${s.member}`)}
 					<li class="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
 						<div class="min-w-0 flex-1 basis-48">
 							<p class="font-medium wrap-anywhere">{s.email ? `${s.name} (${s.email})` : s.name}</p>
-							<p class="text-muted-foreground wrap-anywhere">{orgOf(s) ? `${orgOf(s)} · ` : ''}{screenShareState(s, date(s.until))}</p>
+							<p class="text-muted-foreground wrap-anywhere">{orgOf(s) ? `${orgOf(s)} · ` : ''}{screenShareState(s, formatDateTime(s.until))}</p>
 						</div>
-						<Button variant="outline" size="sm" disabled={busy} aria-label={s.over ? `Remove ${s.name}` : `Stop sharing the screen with ${s.name}`} onclick={() => stop(s)}>
-							{s.over ? 'Remove' : 'Stop'}
+						<Button variant="outline" size="sm" disabled={busy} aria-label={s.over ? t('Remove {name}', { name: s.name }) : t('Stop sharing the screen with {name}', { name: s.name })} onclick={() => stop(s)}>
+							{s.over ? t('Remove') : t('Stop')}
 						</Button>
 					</li>
 				{/each}

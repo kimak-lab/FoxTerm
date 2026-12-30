@@ -10,6 +10,7 @@ import (
 
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/domain/access"
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/usecase/guests"
@@ -154,7 +155,7 @@ func TestMoveProject(t *testing.T) {
 }
 
 func TestGuestMessage(t *testing.T) {
-	m := guestMessage(host.GuestConnection{Device: "d", Name: "Budi <budi@example.com>", Computer: "laptop", Address: "10.0.0.7"}, []string{"shop", "docs", "api", "more"}, false, true)
+	m := guestMessage(locale.English, host.GuestConnection{Device: "d", Name: "Budi <budi@example.com>", Computer: "laptop", Address: "10.0.0.7"}, []string{"shop", "docs", "api", "more"}, false, true)
 	for _, want := range []string{"Budi", "budi@example.com"} {
 		if !strings.Contains(m.title, want) {
 			t.Errorf("%q does not say %q", m.title, want)
@@ -166,7 +167,7 @@ func TestGuestMessage(t *testing.T) {
 		}
 	}
 	// Whoever connects chooses the name of their computer.
-	m = guestMessage(host.GuestConnection{Device: "d", Name: "Budi", Computer: "<b>x</b>\n\u202e" + strings.Repeat("y", 5000), Address: "10.0.0.7"}, nil, true, false)
+	m = guestMessage(locale.English, host.GuestConnection{Device: "d", Name: "Budi", Computer: "<b>x</b>\n\u202e" + strings.Repeat("y", 5000), Address: "10.0.0.7"}, nil, true, false)
 	if strings.ContainsAny(m.title+m.body, "\n\u202e") || len(m.body) > 600 || !strings.Contains(m.body, "10.0.0.7") || !strings.Contains(m.body, "stop sharing") {
 		t.Errorf("%d bytes: %q", len(m.body), m.body)
 	}

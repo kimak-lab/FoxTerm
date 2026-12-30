@@ -16,6 +16,7 @@
 	import { modelsOn } from '#lib/state/catalog.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { focusTerminal } from '#lib/state/terminal.ts';
+	import { t, tm } from '#lib/domain/i18n/index.ts';
 
 	let { project, onclose }: { project: Project; onclose: () => void } = $props();
 
@@ -38,7 +39,7 @@
 	let model = $state(defaults(first).model);
 	let permissionMode = $state(defaults(first).permissionMode);
 	const models = modelsOn(theirs ? undefined : computer?.id);
-	const modes = $derived(theirs ? undefined : permissionModes[kind]);
+	const modes = $derived(theirs ? undefined : permissionModes(kind));
 	let error = $state('');
 	let busy = $state(false);
 
@@ -83,14 +84,14 @@
 		error = '';
 		try {
 			const options = { projectId: project.id, kind: kind as Kind, name, model, permissionMode };
-			let t;
+			let opened;
 			if (inWorktree) {
-				t = await WorktreeService.Start({ ...options, cwd: '' }, repo, branch.trim());
-				projects.select(t);
+				opened = await WorktreeService.Start({ ...options, cwd: '' }, repo, branch.trim());
+				projects.select(opened);
 			} else {
-				t = await projects.start(options);
+				opened = await projects.start(options);
 			}
-			focusTerminal(t.id);
+			focusTerminal(opened.id);
 			onclose();
 		} catch (e) {
 			error = errorText(e);
@@ -104,47 +105,51 @@
 	<Dialog.Content class="max-h-[90vh] overflow-y-auto sm:max-w-md" onCloseAutoFocus={(e) => e.preventDefault()}>
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>New terminal in {project.name}{projects.on(project.id)}</Dialog.Title>
+				<Dialog.Title>
+					{computer
+						? t('New terminal in {project} on {computer}', { project: project.name, computer: computer.name })
+						: t('New terminal in {project}', { project: project.name })}
+				</Dialog.Title>
 				<Dialog.Description class="truncate">{project.path}</Dialog.Description>
 			</Dialog.Header>
 			<Field.Group>
 				<Field.Field>
-					<Field.Title>Type</Field.Title>
-					<ToggleGroup.Root type="single" variant="outline" aria-label="Terminal type" bind:value={() => kind, choose}>
+					<Field.Title>{t('Type')}</Field.Title>
+					<ToggleGroup.Root type="single" variant="outline" aria-label={t('Terminal type')} bind:value={() => kind, choose}>
 						{#each Object.entries(agents) as [value, agent] (value)}
 							<ToggleGroup.Item {value}><KindIcon kind={value as Kind} /> {agent.label}</ToggleGroup.Item>
 						{/each}
-						<ToggleGroup.Item value={Kind.Shell}><KindIcon kind={Kind.Shell} /> Shell</ToggleGroup.Item>
+						<ToggleGroup.Item value={Kind.Shell}><KindIcon kind={Kind.Shell} /> {t('Shell')}</ToggleGroup.Item>
 					</ToggleGroup.Root>
 				</Field.Field>
 				<Field.Field>
-					<Field.Label for="name">Name (optional)</Field.Label>
+					<Field.Label for="name">{t('Name (optional)')}</Field.Label>
 					<Input
 						id="name"
 						bind:value={name}
 						maxlength={32}
 						pattern="[a-z0-9][a-z0-9\-]*"
-						title="Lowercase letters, digits, and hyphens"
+						title={t('Lowercase letters, digits, and hyphens')}
 						spellcheck="false"
 						placeholder={kind}
 					/>
 				</Field.Field>
 				{#if modes}
 					<Field.Field>
-						<Field.Label for="model">Model</Field.Label>
+						<Field.Label for="model">{t('Model')}</Field.Label>
 						{#key kind}
 							<Picker
 								id="model"
 								catalog={kind === Kind.Codex ? models.codex : models.claude}
 								value={model}
-								defaultLabel="{agents[kind as Kind]?.label} default"
-								searchLabel="Search models…"
+								defaultLabel={t('{name} default', { name: agents[kind as Kind]?.label ?? '' })}
+								searchLabel={t('Search models…')}
 								onselect={(next) => (model = next)}
 							/>
 						{/key}
 					</Field.Field>
 					<Field.Field>
-						<Field.Label for="mode">Permission mode</Field.Label>
+						<Field.Label for="mode">{t('Permission mode')}</Field.Label>
 						<Select.Root type="single" items={modes} bind:value={permissionMode}>
 							<Select.Trigger id="mode" class="w-full"><Select.Value /></Select.Trigger>
 							<Select.Content>
@@ -159,13 +164,13 @@
 					<Field.Field>
 						<div class="flex items-center gap-2">
 							<Checkbox id="worktree" bind:checked={inWorktree} disabled={!repos.length} aria-describedby="worktree-help" />
-							<Field.Label for="worktree">In a new worktree</Field.Label>
+							<Field.Label for="worktree">{t('In a new worktree')}</Field.Label>
 						</div>
 						<Field.Description id="worktree-help">
 							{#if !repos.length}
-								{found?.problem}
+								{tm(found?.problem ?? '')}
 							{:else}
-								A copy of the repository on its own branch, to work without touching your files.
+								{t('A copy of the repository on its own branch, to work without touching your files.')}
 							{/if}
 						</Field.Description>
 					</Field.Field>
@@ -173,7 +178,7 @@
 				{#if inWorktree}
 					{#if repos.length > 1}
 						<Field.Field>
-							<Field.Label for="repo">Repository</Field.Label>
+							<Field.Label for="repo">{t('Repository')}</Field.Label>
 							<Select.Root type="single" items={repos} bind:value={repo}>
 								<Select.Trigger id="repo" class="w-full"><Select.Value /></Select.Trigger>
 								<Select.Content>
@@ -185,20 +190,20 @@
 						</Field.Field>
 					{/if}
 					<Field.Field>
-						<Field.Label for="branch">New branch (optional)</Field.Label>
+						<Field.Label for="branch">{t('New branch (optional)')}</Field.Label>
 						<Input id="branch" bind:value={branch} maxlength={200} spellcheck="false" placeholder="foxterm/{name || kind}" />
 					</Field.Field>
 					<ul class="text-muted-foreground list-disc pl-4 text-xs">
-						<li>Only committed files are in the new worktree. Hooks and filters of the repository are not run.</li>
-						<li>Only the files are separate. Ports, databases, and your login are shared, and the session runs with your account.</li>
-						<li>The files panel keeps showing the folder of the project.</li>
+						<li>{t('Only committed files are in the new worktree. Hooks and filters of the repository are not run.')}</li>
+						<li>{t('Only the files are separate. Ports, databases, and your login are shared, and the session runs with your account.')}</li>
+						<li>{t('The files panel keeps showing the folder of the project.')}</li>
 					</ul>
 				{/if}
 				{#if error}<Field.Error class="wrap-anywhere">{error}</Field.Error>{/if}
 			</Field.Group>
 			<Dialog.Footer>
-				<Button variant="outline" onclick={onclose}>Cancel</Button>
-				<Button type="submit" disabled={busy || !presets}>Open terminal</Button>
+				<Button variant="outline" onclick={onclose}>{t('Cancel')}</Button>
+				<Button type="submit" disabled={busy || !presets}>{t('Open terminal')}</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

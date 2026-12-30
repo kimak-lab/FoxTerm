@@ -28,6 +28,7 @@
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { savedTerminals } from '#lib/state/labels.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		project: Project;
@@ -57,33 +58,33 @@
 	<!-- By default, the trigger is skipped by Tab and does not get the focus back. -->
 	<ContextMenu.Trigger tabindex={0} {onkeydown} child={trigger} />
 	<!-- On Windows, releasing the Menu key also sends a contextmenu event, to the menu that it has just opened. -->
-	<ContextMenu.Content class="min-w-44" aria-label="Project {project.name}" oncontextmenu={(e) => e.preventDefault()}>
-		<ContextMenu.Item onSelect={() => actions.newTerminal(project)}><PlusIcon /> New terminal…</ContextMenu.Item>
-		<ContextMenu.Item disabled={!saved} onSelect={() => actions.openAll(project)}><PlayIcon /> Open all ({saved})</ContextMenu.Item>
+	<ContextMenu.Content class="min-w-44" aria-label={t('Project {project}', { project: project.name })} oncontextmenu={(e) => e.preventDefault()}>
+		<ContextMenu.Item onSelect={() => actions.newTerminal(project)}><PlusIcon /> {t('New terminal…')}</ContextMenu.Item>
+		<ContextMenu.Item disabled={!saved} onSelect={() => actions.openAll(project)}><PlayIcon /> {t('Open all ({count})', { count: saved })}</ContextMenu.Item>
 		<ContextMenu.Separator />
 		<ContextMenu.Item onSelect={() => toggled && actions.move(project, toggled)}>
-			{#if project.pinned}<UnpinIcon /> Unpin{:else}<PinIcon /> Pin{/if}
+			{#if project.pinned}<UnpinIcon /> {t('Unpin')}{:else}<PinIcon /> {t('Pin')}{/if}
 		</ContextMenu.Item>
 		<ContextMenu.Item disabled={!up} onSelect={() => up && actions.move(project, up)}>
-			<UpIcon /> Move up <ContextMenu.Shortcut>Alt+↑</ContextMenu.Shortcut>
+			<UpIcon /> {t('Move up')} <ContextMenu.Shortcut>Alt+↑</ContextMenu.Shortcut>
 		</ContextMenu.Item>
 		<ContextMenu.Item disabled={!down} onSelect={() => down && actions.move(project, down)}>
-			<DownIcon /> Move down <ContextMenu.Shortcut>Alt+↓</ContextMenu.Shortcut>
+			<DownIcon /> {t('Move down')} <ContextMenu.Shortcut>Alt+↓</ContextMenu.Shortcut>
 		</ContextMenu.Item>
 		<ContextMenu.Separator />
 		<ContextMenu.Item onSelect={() => actions.mute(project, !muted)}>
-			{#if muted}<BellIcon /> Unmute notifications{:else}<BellOffIcon /> Mute notifications{/if}
+			{#if muted}<BellIcon /> {t('Unmute notifications')}{:else}<BellOffIcon /> {t('Mute notifications')}{/if}
 		</ContextMenu.Item>
 		<ContextMenu.Separator />
-		<ContextMenu.Item onSelect={() => actions.rename(project)}><PencilIcon /> Rename…</ContextMenu.Item>
-		<ContextMenu.Item onSelect={() => actions.changeFolder(project)}><FolderInputIcon /> Change folder…</ContextMenu.Item>
+		<ContextMenu.Item onSelect={() => actions.rename(project)}><PencilIcon /> {t('Rename…')}</ContextMenu.Item>
+		<ContextMenu.Item onSelect={() => actions.changeFolder(project)}><FolderInputIcon /> {t('Change folder…')}</ContextMenu.Item>
 		<ContextMenu.Separator />
 		<OpenInMenu {project} place={wholeProject} />
 		{#if !projects.computerOf(project.id)}
-			<ContextMenu.Item onSelect={() => actions.share(project)}><ShareIcon /> Share…</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => actions.share(project)}><ShareIcon /> {t('Share…')}</ContextMenu.Item>
 			{#if organizations.memberships.length > 1}
 				<ContextMenu.Sub>
-					<ContextMenu.SubTrigger><OrganizationIcon /> Organization</ContextMenu.SubTrigger>
+					<ContextMenu.SubTrigger><OrganizationIcon /> {t('Organization')}</ContextMenu.SubTrigger>
 					<ContextMenu.SubContent class="max-w-72">
 						<ContextMenu.RadioGroup value={keyOf(home)} onValueChange={(key) => actions.moveTo(project, organizations.memberships.find((m) => keyOf(m) === key)!)}>
 							{#each organizations.memberships as m (keyOf(m))}
@@ -96,11 +97,11 @@
 			{/if}
 		{/if}
 		{#if !projects.computerOf(project.id)}
-			<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> Open folder</ContextMenu.Item>
-			<ContextMenu.Item onSelect={() => actions.worktrees(project)}><GitBranchIcon /> Worktrees…</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> {t('Open folder')}</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => actions.worktrees(project)}><GitBranchIcon /> {t('Worktrees…')}</ContextMenu.Item>
 		{/if}
-		<ContextMenu.Item onSelect={() => actions.copyPath(project)}><CopyIcon /> Copy path</ContextMenu.Item>
+		<ContextMenu.Item onSelect={() => actions.copyPath(project)}><CopyIcon /> {t('Copy path')}</ContextMenu.Item>
 		<ContextMenu.Separator />
-		<ContextMenu.Item variant="destructive" onSelect={() => actions.remove(project)}><TrashIcon /> Remove project…</ContextMenu.Item>
+		<ContextMenu.Item variant="destructive" onSelect={() => actions.remove(project)}><TrashIcon /> {t('Remove project…')}</ContextMenu.Item>
 	</ContextMenu.Content>
 </ContextMenu.Root>

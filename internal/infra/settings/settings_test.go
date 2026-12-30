@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"foxterm/internal/domain/editor"
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
 )
@@ -133,13 +134,22 @@ func TestCorruptFileIsKept(t *testing.T) {
 	}
 }
 
+// A file from before the app had languages follows the system, and a language that the app does not have does too.
+func TestLoadLanguage(t *testing.T) {
+	for body, want := range map[string]locale.Lang{`{"theme":"light"}`: locale.System, `{"locale":"id"}`: locale.Indonesian, `{"locale":"fr"}`: locale.System} {
+		if s, _, err := load(t, body); err != nil || s.Locale != want {
+			t.Errorf("%s: %q, want %q (%v)", body, s.Locale, want, err)
+		}
+	}
+}
+
 func TestSaveAndLoad(t *testing.T) {
 	exe, err := os.Executable() // any program that exists
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := settings.Settings{
-		Theme: settings.System, Font: "Fira Code", FontSize: 16, Scrollback: 50_000, Kind: session.Shell, RemotePort: 30_000,
+		Theme: settings.System, Locale: locale.Indonesian, Font: "Fira Code", FontSize: 16, Scrollback: 50_000, Kind: session.Shell, RemotePort: 30_000,
 		Claude: settings.Agent{Model: "opus", PermissionMode: session.DefaultMode}, Codex: settings.Agent{Model: "", PermissionMode: session.AutoMode}, Programs: settings.Programs{Shell: exe, Browser: exe},
 		Notifications: settings.Notifications{Enabled: true, Send: true, Details: true, Sound: true,
 			Muted:     []settings.MutedProject{{ID: "one", Name: "playground"}, {ID: "pc:two", Name: "api"}},
@@ -165,6 +175,7 @@ func TestCheck(t *testing.T) {
 	}
 	for name, change := range map[string]func(*settings.Settings){
 		"theme":            func(s *settings.Settings) { s.Theme = "" },
+		"language":         func(s *settings.Settings) { s.Locale = "fr" },
 		"font":             func(s *settings.Settings) { s.Font = `x", serif` },
 		"small font":       func(s *settings.Settings) { s.FontSize = 7 },
 		"scrollback":       func(s *settings.Settings) { s.Scrollback = 0 },

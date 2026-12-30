@@ -14,6 +14,7 @@
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { cn } from '#lib/utils.js';
 	import PersonBadge from '#lib/components/common/person-badge.svelte';
+	import { t, tm } from '#lib/domain/i18n/index.ts';
 
 	const screen = new RemoteScreen();
 
@@ -29,13 +30,13 @@
 	const others = $derived(info?.viewers.filter((v) => !v.you) ?? []);
 	const drawn = $derived(drawnSize(screen.size, space, fit, ratio));
 	const shown = $derived(drawn.width > 0);
-	const name = $derived(screen.news?.name ?? 'the other computer');
+	const name = $derived(screen.news?.name ?? t('the other computer'));
 	const label = (v: ScreenViewer) => v.person.name || v.device;
 	const someone = (v: ScreenViewer) => ({ id: v.id, person: v.person, device: v.device, you: v.you }) as Someone;
 	const noClipboard = $derived(info && screen.controlling ? clipboardProblem(info, name) : '');
-	const problem = $derived(screen.failed || (screen.news?.status !== 'on' ? screen.news?.message : '') || '');
+	const problem = $derived(screen.failed || tm((screen.news?.status !== 'on' ? screen.news?.message : '') || ''));
 	const waiting = $derived(
-		!screen.news || screen.news.status === 'connecting' ? `Connecting to ${screen.news?.name ?? 'the other computer'}…` : 'Waiting for the first picture…'
+		!screen.news || screen.news.status === 'connecting' ? t('Connecting to {name}…', { name }) : t('Waiting for the first picture…')
 	);
 
 	$effect(() => settings.connect());
@@ -161,7 +162,7 @@
 <svelte:window onblur={release} />
 
 <main class="bg-background flex h-svh min-h-0 flex-col">
-	<h1 class="sr-only">Screen of {name}</h1>
+	<h1 class="sr-only">{t('Screen of {name}', { name })}</h1>
 	<header class="bg-card flex h-11 shrink-0 items-center gap-2 border-b px-2 text-xs">
 		{#if info}
 			<Button
@@ -171,22 +172,22 @@
 				disabled={!info.canControl}
 				title={info.canControl
 					? screen.controlling
-						? `Every key goes to ${name} while the screen has the keyboard. ${LEAVE_KEYS} brings it back here.`
-						: `Use the mouse and keyboard of ${name}`
-					: `You can only watch this screen. If it is your computer, set up the screen there again, and allow remote interaction in the dialog.`}
+						? t('Every key goes to {name} while the screen has the keyboard. {keys} brings it back here.', { name, keys: LEAVE_KEYS })
+						: t('Use the mouse and keyboard of {name}', { name })
+					: t('You can only watch this screen. If it is your computer, set up the screen there again, and allow remote interaction in the dialog.')}
 				onclick={() => take(!screen.controlling)}
 			>
 				<PointerIcon />
-				{screen.controlling ? 'Release control' : 'Take control'}
+				{screen.controlling ? t('Release control') : t('Take control')}
 			</Button>
 			{#if screen.controlling}
 				<Popover.Root bind:open={keysOpen}>
 					<Popover.Trigger>
 						{#snippet child({ props })}
-							<Button {...props} size="sm" variant="outline" title="Shortcuts that this computer would take itself"><KeyboardIcon /> Send keys</Button>
+							<Button {...props} size="sm" variant="outline" title={t('Shortcuts that this computer would take itself')}><KeyboardIcon /> {t('Send keys')}</Button>
 						{/snippet}
 					</Popover.Trigger>
-					<Popover.Content align="start" class="grid w-48 gap-0.5 p-1" aria-label="Send keys to {name}">
+					<Popover.Content align="start" class="grid w-48 gap-0.5 p-1" aria-label={t('Send keys to {name}', { name })}>
 						{#each SHORTCUTS as s (s.label)}
 							<Button variant="ghost" size="sm" class="justify-start" onclick={() => send(s.keys)}>{s.label}</Button>
 						{/each}
@@ -198,21 +199,21 @@
 				<Popover.Root>
 					<Popover.Trigger>
 						{#snippet child({ props })}
-							<Button {...props} size="sm" variant="ghost" class="text-amber-700 dark:text-amber-400" title={noClipboard}><ClipboardIcon /> No copy and paste</Button>
+							<Button {...props} size="sm" variant="ghost" class="text-amber-700 dark:text-amber-400" title={noClipboard}><ClipboardIcon /> {t('No copy and paste')}</Button>
 						{/snippet}
 					</Popover.Trigger>
 					<Popover.Content align="start" class="w-80 p-3 text-sm wrap-anywhere">{noClipboard}</Popover.Content>
 				</Popover.Root>
 			{/if}
 			{#if info.locked}
-				<span class="flex shrink-0 items-center gap-1 text-amber-700 dark:text-amber-400" title="Take control and type the password to unlock it. It is locked again after you leave.">
-					<LockIcon class="size-3.5" /> Locked
+				<span class="flex shrink-0 items-center gap-1 text-amber-700 dark:text-amber-400" title={t('Take control and type the password to unlock it. It is locked again after you leave.')}>
+					<LockIcon class="size-3.5" /> {t('Locked')}
 				</span>
 			{/if}
 		{/if}
 		<div class="ml-auto"></div>
 		{#if others.length}
-			<ul class="flex items-center gap-1" aria-label="Others who watch">
+			<ul class="flex items-center gap-1" aria-label={t('Others who watch')}>
 				{#each others as v (v.id)}
 					<li class="flex items-center gap-1">
 						<PersonBadge person={someone(v)} />
@@ -222,27 +223,27 @@
 			</ul>
 		{/if}
 		{#if screen.delay}
-			<span class="text-muted-foreground shrink-0 tabular-nums" title="How long a message takes to {name} and back">{screen.delay} ms</span>
+			<span class="text-muted-foreground shrink-0 tabular-nums" title={t('How long a message takes to {name} and back', { name })}>{t('{delay} ms', { delay: screen.delay })}</span>
 		{/if}
 		{#if shown}
-			<Button size="sm" variant="outline" aria-pressed={fit} title={fit ? 'Show the screen in its own size' : 'Show all of the screen'} onclick={() => (fit = !fit)}>
-				<FitIcon /> Fit
+			<Button size="sm" variant="outline" aria-pressed={fit} title={fit ? t('Show the screen in its own size') : t('Show all of the screen')} onclick={() => (fit = !fit)}>
+			<FitIcon /> {t('Fit')}
 			</Button>
 		{/if}
 	</header>
 	{#if screen.notice}
-		<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{screen.notice}</p>
+		<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{tm(screen.notice)}</p>
 	{/if}
 	{#each screen.moves as m (m.id)}
 		{const text = $derived(moveText(m, name))}
 		<div class="bg-card flex min-h-9 items-center gap-2 border-b px-3 py-1 text-xs">
 			<p class="min-w-0 wrap-anywhere tabular-nums" role={m.asks ? 'alert' : undefined}>{text}</p>
 			{#if m.asks}
-				<Button size="sm" class="ml-auto" onclick={() => screen.answerMove(m.id, true)}>Copy</Button>
+				<Button size="sm" class="ml-auto" onclick={() => screen.answerMove(m.id, true)}>{t('Copy')}</Button>
 			{:else}
-				<progress class="h-1.5 min-w-16 flex-1 accent-blue-500" max={m.size || 1} value={m.done} aria-label="Files copied"></progress>
+				<progress class="h-1.5 min-w-16 flex-1 accent-blue-500" max={m.size || 1} value={m.done} aria-label={t('Files copied')}></progress>
 			{/if}
-			<Button size="sm" variant="outline" onclick={() => screen.answerMove(m.id, false)}>Cancel</Button>
+			<Button size="sm" variant="outline" onclick={() => screen.answerMove(m.id, false)}>{t('Cancel')}</Button>
 		</div>
 	{/each}
 	<div class={cn('relative min-h-0 flex-1 bg-neutral-900', fit ? 'overflow-hidden' : 'overflow-auto')} {@attach measure}>
@@ -251,7 +252,7 @@
 		<div
 			bind:this={surface}
 			role="application"
-			aria-label="Screen of {name}"
+			aria-label={t('Screen of {name}', { name })}
 			tabindex="0"
 			class={cn('relative m-auto outline-none', screen.controlling && 'focus-visible:ring-2 focus-visible:ring-blue-500', !shown && 'invisible')}
 			style="width: {drawn.width}px; height: {drawn.height}px; top: {Math.max(0, (space.height - drawn.height) / 2)}px"
@@ -279,7 +280,7 @@
 			<div class="absolute inset-0 grid place-content-center justify-items-center gap-3 p-6 text-center text-sm text-neutral-200">
 				<p class="max-w-prose wrap-anywhere" role={problem ? 'alert' : 'status'}>{problem || waiting}</p>
 				{#if !screen.failed && (screen.news?.status === 'stopped' || screen.news?.status === 'waiting')}
-					<Button size="sm" variant="secondary" onclick={() => screen.retry()}>Try again</Button>
+					<Button size="sm" variant="secondary" onclick={() => screen.retry()}>{t('Try again')}</Button>
 				{/if}
 			</div>
 		{/if}

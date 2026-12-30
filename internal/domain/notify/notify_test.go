@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
 )
@@ -52,7 +53,7 @@ func (d *desktop) Send(n notify.Notification) {
 		d.t.Errorf("the ID %q is not random", n.ID)
 	}
 	d.shown[n.ID] = n
-	d.log = append(d.log, verb+" "+n.Title())
+	d.log = append(d.log, verb+" "+n.Title(locale.English))
 }
 
 func (d *desktop) Withdraw(id string) {
@@ -61,7 +62,7 @@ func (d *desktop) Withdraw(id string) {
 		d.t.Errorf("withdraws %q, which is not shown", id)
 	}
 	delete(d.shown, id)
-	d.log = append(d.log, "withdraw "+n.Title())
+	d.log = append(d.log, "withdraw "+n.Title(locale.English))
 }
 
 func (d *desktop) update() {
@@ -124,7 +125,7 @@ func (d *desktop) visible(want ...string) {
 	d.t.Helper()
 	var got []string
 	for _, n := range d.shown {
-		got = append(got, n.Title())
+		got = append(got, n.Title(locale.English))
 	}
 	slices.Sort(got)
 	slices.Sort(want)
@@ -167,7 +168,7 @@ func TestEveryKind(t *testing.T) {
 			d.pass(time.Millisecond)
 			d.calls("send " + titles[kind])
 			for _, n := range d.shown {
-				if n.Kind != kind || n.Count != 1 || n.Session.ID != "api" || n.Body() != "Claude Code" {
+				if n.Kind != kind || n.Count != 1 || n.Session.ID != "api" || n.Body(locale.English) != "Claude Code" {
 					t.Errorf("%+v", n)
 				}
 			}
@@ -332,7 +333,7 @@ func TestFourTerminalsAtOnce(t *testing.T) {
 	d.pass(time.Second)
 	d.calls("send 4 sessions need you")
 	for _, n := range d.shown {
-		if n.Count != 4 || n.Kind != "" || n.Session.ID != "" || n.Body() != "" {
+		if n.Count != 4 || n.Kind != "" || n.Session.ID != "" || n.Body(locale.English) != "" {
 			t.Errorf("%+v", n)
 		}
 	}
@@ -627,7 +628,7 @@ func TestContent(t *testing.T) {
 		Project: "shop", Name: "api", Kind: session.Codex, ID: "secret1", Cwd: "secret2", LastMessage: "secret3",
 		Error: "secret4", Waiting: []string{"secret5"},
 	}}
-	if got := n.Title() + "\n" + n.Body(); got != "shop/api needs your permission\nCodex" {
+	if got := n.Title(locale.English) + "\n" + n.Body(locale.English); got != "shop/api needs your permission\nCodex" {
 		t.Errorf("%q", got)
 	}
 }
@@ -657,7 +658,7 @@ func TestOtherComputerIsNamed(t *testing.T) {
 	d.pass(2 * time.Second)
 	bodies := map[string]string{}
 	for _, n := range d.shown {
-		bodies[n.Title()] = n.Body()
+		bodies[n.Title(locale.English)] = n.Body(locale.English)
 	}
 	want := map[string]string{
 		"shop/api needs your permission": "Claude Code on desk",

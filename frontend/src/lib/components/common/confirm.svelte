@@ -4,6 +4,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import type { Question } from '#lib/domain/question.ts';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let { question, onclose }: { question: Question; onclose: () => void } = $props();
 
@@ -36,7 +37,7 @@
 		</AlertDialog.Header>
 		{#if question.details?.length}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-			<div class="bg-muted/50 grid max-h-[40vh] min-w-0 gap-3 overflow-y-auto rounded-md border p-3 text-xs" role="region" aria-label="Details" tabindex="0">
+			<div class="bg-muted/50 grid max-h-[40vh] min-w-0 gap-3 overflow-y-auto rounded-md border p-3 text-xs" role="region" aria-label={t('Details')} tabindex="0">
 				{#each question.details as detail (detail.label)}
 					<div class="min-w-0">
 						<h3 class="font-medium">{detail.label} ({detail.count})</h3>
@@ -45,7 +46,7 @@
 								<li class="wrap-anywhere">{name}</li>
 							{/each}
 						</ul>
-						{#if detail.count > detail.names.length}<p class="text-muted-foreground">and {detail.count - detail.names.length} more</p>{/if}
+						{#if detail.count > detail.names.length}<p class="text-muted-foreground">{t('and {count} more', { count: detail.count - detail.names.length })}</p>{/if}
 					</div>
 				{/each}
 			</div>
@@ -58,7 +59,7 @@
 		{/if}
 		{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
 		<AlertDialog.Footer>
-			<AlertDialog.Cancel>{question.cancel ?? 'Cancel'}</AlertDialog.Cancel>
+			<AlertDialog.Cancel>{question.cancel ?? t('Cancel')}</AlertDialog.Cancel>
 			<AlertDialog.Action variant="destructive" disabled={busy || question.blocked} onclick={run}>{question.action}</AlertDialog.Action>
 		</AlertDialog.Footer>
 	</AlertDialog.Content>

@@ -78,7 +78,7 @@ func (a *App) followSessions() {
 		}
 		due.Stop()
 		sessions, remote := everything()
-		if t := windowTitle(a.parts.Terminals.Waiting()); t != shown {
+		if t := windowTitle(a.prefs.lang(), a.parts.Terminals.Waiting()); t != shown {
 			a.window.SetTitle(t)
 			shown = t
 		}
@@ -111,7 +111,7 @@ func (a *App) followRemoteAccess() {
 	shown := ""
 	for range a.remoteChanged {
 		a.app.Event.Emit("remote-access")
-		if text := screenMenu(a.parts.Host.Screen()); text != shown {
+		if text := screenMenu(a.prefs.lang(), a.parts.Host.Screen()); text != shown {
 			shown = text
 			a.tray.sharing(text)
 		}

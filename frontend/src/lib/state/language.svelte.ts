@@ -9,6 +9,7 @@ import { LanguageService } from '#lib/infra/backend.ts';
 import type { Location, LanguageServers as Status } from '#lib/domain/types.ts';
 import type { Position, Problem } from '#lib/domain/lsp.ts';
 import { errorText } from '#lib/domain/errors.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 // A page that was here before this one was loaded again may have left servers running.
 void LanguageService.Stop('').catch(() => {});
@@ -145,11 +146,11 @@ export class FileLanguage {
 		if (places.length === 1 && !outside.length) {
 			this.#open(places[0]);
 		} else if (places.length) {
-			this.answer = { text: 'Defined in more than one place:', places, outside };
+			this.answer = { text: t('Defined in more than one place:'), places, outside };
 		} else if (outside.length) {
-			this.answer = { text: 'Defined outside of the project, so it is not opened:', outside };
+			this.answer = { text: t('Defined outside of the project, so it is not opened:'), outside };
 		} else {
-			this.answer = { text: 'No definition was found here.' };
+			this.answer = { text: t('No definition was found here.') };
 		}
 	}
 

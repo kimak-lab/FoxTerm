@@ -4,6 +4,7 @@
 	import { cn } from "#lib/utils.js";
 	import { useSidebar } from "./context.svelte.js";
 	import type { ComponentProps } from "svelte";
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let {
 		ref = $bindable(null),
@@ -32,5 +33,5 @@
 	{...restProps}
 >
 	<PanelLeftIcon class="cn-rtl-flip" />
-	<span class="sr-only">Show or hide the project list</span>
+	<span class="sr-only">{t('Show or hide the project list')}</span>
 </Button>

@@ -9,6 +9,7 @@ import { BADGE_COLORS, colorOf, nameOf, SELECTION_COLORS } from '#lib/domain/peo
 import { presence } from '#lib/state/presence.svelte.ts';
 import type { DraftCursor, DraftLink, DraftStatus } from '#lib/infra/shared-draft.ts';
 import { focusTerminal } from '#lib/state/terminal.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 /** The terminals whose shared draft is shown. */
 export const openDrafts = new SvelteSet<string>();
@@ -16,7 +17,7 @@ export const openDrafts = new SvelteSet<string>();
 /** The name of who has a cursor, as the list of people has it. */
 export function writerName(terminal: string, cursor: Pick<DraftCursor, 'who' | 'person'>) {
 	const someone = presence.of(terminal).find((p) => p.id === cursor.who);
-	return someone ? nameOf(someone) : cursor.person.name || 'Someone';
+	return someone ? nameOf(someone) : cursor.person.name || t('Someone');
 }
 
 /** Loaded only once a draft is opened, because CodeMirror is large. */
@@ -33,6 +34,7 @@ export class Draft {
 	wantsFocus = false;
 	#focused = false;
 	#editor: Modules[0];
+	#setup: ReturnType<Modules[0]['draftSetup']>;
 	#release?: ReturnType<typeof setTimeout>;
 	#full?: ReturnType<typeof setTimeout>;
 
@@ -40,8 +42,8 @@ export class Draft {
 		this.#editor = editor;
 		const view = editor.createDraftView();
 		this.view = view;
-		const setup = editor.draftSetup({
-			label: `Shared draft for ${name}`,
+		const setup = (this.#setup = editor.draftSetup({
+			label: () => t('Shared draft for {name}', { name }),
 			describedBy,
 			look: (cursor) => {
 				const color = colorOf(cursor.who);
@@ -50,7 +52,7 @@ export class Draft {
 			edited: () => this.link.edited(),
 			composed: () => this.link.composed(),
 			close: () => closeDraft(terminal)
-		});
+		}));
 		this.link = new shared.DraftLink({
 			terminal,
 			view,
@@ -89,9 +91,9 @@ export class Draft {
 		};
 	}
 
-	/** After the names of people have changed. */
+	/** After the names of people have changed, and each time it is shown, for the language of the page. */
 	redraw() {
-		this.#editor.redraw(this.view);
+		this.#editor.redraw(this.view, this.#setup.reword());
 	}
 }
 

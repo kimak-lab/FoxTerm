@@ -7,6 +7,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { hostOf } from '#lib/domain/organizations.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		/** The server to sign in to again. Without it, the user enters one. */
@@ -49,24 +50,24 @@
 	<Dialog.Content class="sm:max-w-md" onInteractOutside={(e) => call && e.preventDefault()}>
 		<form onsubmit={submit} class="grid gap-4">
 			<Dialog.Header>
-				<Dialog.Title>Sign in to a server</Dialog.Title>
-				<Dialog.Description>FoxTerm opens your browser. You never enter a password in FoxTerm.</Dialog.Description>
+				<Dialog.Title>{t('Sign in to a server')}</Dialog.Title>
+				<Dialog.Description>{t('FoxTerm opens your browser. You never enter a password in FoxTerm.')}</Dialog.Description>
 			</Dialog.Header>
 			{#if call}
 				<div class="grid gap-1 rounded-lg border px-4 py-3 text-sm" role="status">
-					<p class="wrap-anywhere">Sign in to {hostOf(address)} in your browser.</p>
-					<p class="text-muted-foreground">Only continue there if the page shows the name of this computer.</p>
+					<p class="wrap-anywhere">{t('Sign in to {server} in your browser.', { server: hostOf(address) })}</p>
+					<p class="text-muted-foreground">{t('Only continue there if the page shows the name of this computer.')}</p>
 				</div>
 			{:else}
 				<Field.Field>
-					<Field.Label for="server-address">Server</Field.Label>
+					<Field.Label for="server-address">{t('Server')}</Field.Label>
 					<Input id="server-address" bind:value={address} readonly={!!given} required spellcheck="false" autocomplete="off" placeholder="foxterm.example.com" />
 					{#if error}<Field.Error class="wrap-anywhere">{error}</Field.Error>{/if}
 				</Field.Field>
 			{/if}
 			<Dialog.Footer>
-				<Button variant="outline" onclick={cancel}>Cancel</Button>
-				{#if !call}<Button type="submit">Open the browser</Button>{/if}
+				<Button variant="outline" onclick={cancel}>{t('Cancel')}</Button>
+				{#if !call}<Button type="submit">{t('Open the browser')}</Button>{/if}
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>

@@ -14,6 +14,7 @@
 	import { visibleName } from '#lib/domain/names.ts';
 	import { flatten, indexOf, keyAction, scrollToRow, typeAhead, visibleRange, type Action, type Row } from '#lib/domain/tree.ts';
 	import { cn } from '#lib/utils.js';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let { project, files, label }: { project: Project; files: ProjectFiles; label: string } = $props();
 
@@ -118,9 +119,9 @@
 		if (action) run(action);
 	}
 
-	const RETRY = 'Press Enter to try again.';
+	const retry = $derived(t('Press Enter to try again.'));
 	const title = (row: Row) =>
-		row.kind === 'entry' ? visibleName(row.path) : row.kind === 'error' ? `${row.text} ${RETRY}` : row.text;
+		row.kind === 'entry' ? visibleName(row.path) : row.kind === 'error' ? `${row.text} ${retry}` : row.text;
 </script>
 
 <ContextMenu.Root>
@@ -180,7 +181,7 @@
 							{:else}
 								<span class="size-3.5 shrink-0"></span>
 								<span class={cn('min-w-0 truncate italic', row.kind === 'error' ? 'text-destructive' : 'text-muted-foreground')}>
-									{row.text}{#if row.kind === 'error'}&nbsp;{RETRY}{/if}
+									{row.text}{#if row.kind === 'error'}&nbsp;{retry}{/if}
 								</span>
 							{/if}
 						</div>

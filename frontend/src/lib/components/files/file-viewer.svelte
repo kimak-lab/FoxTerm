@@ -24,6 +24,7 @@
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { fontFamily } from '#lib/infra/themes.ts';
 	import { cutShort, notesOf, shownOf, sizeText, stillRevealed } from '#lib/domain/viewer.ts';
+	import { t, tm } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		project: Project;
@@ -75,7 +76,7 @@
 	const total = $derived(counts(language.problems ?? []));
 	const serverName = $derived(server?.name ?? '');
 	/** Why the server has stopped, or did not answer. */
-	const failure = $derived(supported ? language.failure || (server?.state === 'failed' ? server.error : '') : '');
+	const failure = $derived(supported ? language.failure || (server?.state === 'failed' ? tm(server.error) : '') : '');
 	const waiting = $derived(supported && (language.slow || server?.state === 'starting'));
 
 	// The errors are asked for when a file is shown, when it changes, and when the server asks for it.
@@ -274,7 +275,7 @@
 								// The mouse only passes over the text: nothing is said about what did not work.
 								if (byKey && result) {
 									if ('error' in result) language.answer = { text: result.error };
-									else if (!result.text) language.answer = { text: 'There is no information about this place.' };
+									else if (!result.text) language.answer = { text: t('There is no information about this place.') };
 								}
 								return result && 'text' in result ? result.text : '';
 							},
@@ -297,7 +298,7 @@
 	});
 </script>
 
-<section bind:this={section} aria-label="Content of {visibleName(path)}" tabindex="-1" class="flex h-full min-h-0 flex-col outline-hidden">
+<section bind:this={section} aria-label={t('Content of {path}', { path: visibleName(path) })} tabindex="-1" class="flex h-full min-h-0 flex-col outline-hidden">
 	<header class="flex h-8 shrink-0 items-center gap-1 border-b pr-1 pl-2 text-xs">
 		<span class="min-w-0 flex-1 truncate" title={visibleName(path)}><FileName name={path} /></span>
 		{#if supported}
@@ -305,14 +306,14 @@
 				<Button
 					variant="ghost"
 					size="icon-xs"
-					aria-label="Stop waiting for {serverName}"
-					title="Waiting for {serverName}. The first load of a project can take a while. Click to stop waiting."
+					aria-label={t('Stop waiting for {server}', { server: serverName })}
+					title={t('Waiting for {server}. The first load of a project can take a while. Click to stop waiting.', { server: serverName })}
 					onclick={dismiss}
 				>
 					<LoaderIcon class="animate-spin" />
 				</Button>
 			{:else if waiting}
-				<span class="flex size-6 shrink-0 items-center justify-center" title="Waiting for {serverName}. The first load of a project can take a while.">
+				<span class="flex size-6 shrink-0 items-center justify-center" title={t('Waiting for {server}. The first load of a project can take a while.', { server: serverName })}>
 					<LoaderIcon class="size-3 animate-spin" aria-hidden="true" />
 				</span>
 			{/if}
@@ -321,8 +322,8 @@
 					variant="ghost"
 					size="xs"
 					class="gap-1 px-1 tabular-nums"
-					aria-label="{total.text}. Show the list of errors and warnings"
-					title="{total.text} (F8 goes to the next one)"
+					aria-label={t('{total}. Show the list of errors and warnings', { total: total.text })}
+					title={t('{total} (F8 goes to the next one)', { total: total.text })}
 					onclick={() => viewer?.showProblems()}
 				>
 					{#if total.errors}<CircleXIcon class="text-destructive" />{total.errors}{/if}
@@ -333,8 +334,8 @@
 			<Button
 				variant="ghost"
 				size="icon-xs"
-				aria-label="Go to definition"
-				title="Go to definition of what is at the cursor (F12, or Ctrl+click)"
+				aria-label={t('Go to definition')}
+				title={t('Go to definition of what is at the cursor (F12, or Ctrl+click)')}
 				onclick={() => {
 					if (!viewer) return;
 					viewer.view.focus();
@@ -346,53 +347,53 @@
 			<Button
 				variant="ghost"
 				size="icon-xs"
-				aria-label="Show information"
-				title="Information about what is at the cursor (Ctrl+I)"
+				aria-label={t('Show information')}
+				title={t('Information about what is at the cursor (Ctrl+I)')}
 				onclick={() => viewer?.describe()}
 			>
 				<InfoIcon />
 			</Button>
 		{/if}
 		{#if shown === 'text'}
-			<Button variant="ghost" size="icon-xs" aria-label="Find in file" title="Find in file (Ctrl+F)" onclick={search}>
+			<Button variant="ghost" size="icon-xs" aria-label={t('Find in file')} title={t('Find in file (Ctrl+F)')} onclick={search}>
 				<SearchIcon />
 			</Button>
 		{/if}
 		<OpenInButton {project} what="file" place={() => ({ path, folder: false, ...viewer?.place() })} />
-		<Button variant="ghost" size="icon-xs" aria-label="Close file" title="Close file" onclick={onclose}><XIcon /></Button>
+		<Button variant="ghost" size="icon-xs" aria-label={t('Close file')} title={t('Close file')} onclick={onclose}><XIcon /></Button>
 	</header>
 	{#if error}
 		<Empty.Root class="p-3">
 			<Empty.Header>
 				<Empty.Description class="text-destructive wrap-anywhere" role="alert">{error}</Empty.Description>
 			</Empty.Header>
-			<Empty.Content><Button variant="outline" size="sm" onclick={again}>Try again</Button></Empty.Content>
+			<Empty.Content><Button variant="outline" size="sm" onclick={again}>{t('Try again')}</Button></Empty.Content>
 		</Empty.Root>
 	{:else if !file}
-		<p class="text-muted-foreground p-3 text-xs italic" role="status">Loading…</p>
+		<p class="text-muted-foreground p-3 text-xs italic" role="status">{t('Loading…')}</p>
 	{:else if shown === 'covered'}
 		<Empty.Root class="p-3">
 			<Empty.Header>
-				<Empty.Title class="wrap-anywhere">{name} may contain secrets.</Empty.Title>
+				<Empty.Title class="wrap-anywhere">{t('{name} may contain secrets.', { name })}</Empty.Title>
 				<Empty.Description>
 					{#if coveredAgain}
 						<!-- A failed read is taken for a file that was gone, and it can be the connection that failed. -->
-						It {files.computer ? 'may have' : 'has'} been replaced since you showed it.
+						{files.computer ? t('It may have been replaced since you showed it.') : t('It has been replaced since you showed it.')}
 					{/if}
-					Its content is not read until you press Show. This is only a guess from the name: other files can hold secrets too.
+					{t('Its content is not read until you press Show. This is only a guess from the name: other files can hold secrets too.')}
 				</Empty.Description>
 			</Empty.Header>
-			<Empty.Content><Button size="sm" onclick={reveal}>Show</Button></Empty.Content>
+			<Empty.Content><Button size="sm" onclick={reveal}>{t('Show')}</Button></Empty.Content>
 		</Empty.Root>
 	{:else if shown === 'binary'}
 		<Empty.Root class="p-3">
 			<Empty.Header>
-				<Empty.Description>This is a binary file of {sizeText(file.size)}. Only text can be shown.</Empty.Description>
+				<Empty.Description>{t('This is a binary file of {size}. Only text can be shown.', { size: sizeText(file.size) })}</Empty.Description>
 			</Empty.Header>
 		</Empty.Root>
 	{:else if shown === 'empty'}
 		<Empty.Root class="p-3">
-			<Empty.Header><Empty.Description>This file is empty.</Empty.Description></Empty.Header>
+			<Empty.Header><Empty.Description>{t('This file is empty.')}</Empty.Description></Empty.Header>
 		</Empty.Root>
 	{:else}
 		{#each notesOf(file) as note (note)}
@@ -405,14 +406,14 @@
 			{@attach show}
 		></div>
 	{/if}
-	<p class="sr-only" role="status">{waiting ? `Waiting for ${serverName}.` : ''}</p>
+	<p class="sr-only" role="status">{waiting ? t('Waiting for {server}.', { server: serverName }) : ''}</p>
 	{#if failure}
 		<div class="bg-destructive/10 flex shrink-0 items-center gap-2 border-t px-2 py-1 text-xs">
 			<p class="max-h-20 min-w-0 flex-1 overflow-y-auto wrap-anywhere" role="status">
 				<!-- It can quote the project, so its hidden characters are marked. -->
 				<FileName name={failure.replace(/\s+/g, ' ')} class="whitespace-pre-wrap" />
 			</p>
-			<Button variant="outline" size="xs" onclick={retry}>Try again</Button>
+			<Button variant="outline" size="xs" onclick={retry}>{t('Try again')}</Button>
 		</div>
 	{/if}
 	{#if language.answer}
@@ -435,17 +436,17 @@
 					<p class="text-muted-foreground"><FileName name={outside} class="whitespace-pre-wrap" /></p>
 				{/each}
 			</div>
-			<Button variant="ghost" size="icon-xs" aria-label="Dismiss" title="Dismiss" onclick={dismiss}><XIcon /></Button>
+			<Button variant="ghost" size="icon-xs" aria-label={t('Dismiss')} title={t('Dismiss')} onclick={dismiss}><XIcon /></Button>
 		</div>
 	{/if}
 	{#if problem}
 		<!-- Below the text, so that its lines stay where they are. -->
 		<div class="bg-destructive/10 flex shrink-0 items-center gap-2 border-t px-2 py-1 text-xs">
 			<p class="min-w-0 flex-1 wrap-anywhere" role="status">
-				{#if shown === 'text'}This is the content from before.{/if}
+				{#if shown === 'text'}{t('This is the content from before.')}{/if}
 				{problem}
 			</p>
-			<Button variant="outline" size="xs" onclick={again}>Try again</Button>
+			<Button variant="outline" size="xs" onclick={again}>{t('Try again')}</Button>
 		</div>
 	{/if}
 </section>

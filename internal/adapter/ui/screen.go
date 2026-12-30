@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -9,6 +8,7 @@ import (
 	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/adapter/webguard"
+	"foxterm/internal/domain/locale"
 )
 
 // screenStream is the stream that a window with the screen of another computer opens. Only such a window
@@ -24,6 +24,7 @@ type screenWindows struct {
 	computers *client.Computers
 	others    *client.OrgComputers // of members of organizations, or nil
 	dark      func() bool
+	lang      func() locale.Lang
 }
 
 // guardWindows makes the rules for windows hold for every one, also for those that open later: they have to
@@ -59,7 +60,7 @@ func (s *screenWindows) open(id string) error {
 	}
 	s.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             screenWindow + id,
-		Title:            fmt.Sprintf("Screen of %s", c.State().Name),
+		Title:            locale.T(langOf(s.lang), "Screen of %s", c.State().Name),
 		Width:            1280,
 		Height:           800,
 		MinWidth:         480,
@@ -113,20 +114,21 @@ func (s *screenWindows) keepOnly(there map[string]bool) {
 }
 
 // screenMenu is the text of the item of the tray that stops sharing the screen, or "" if nothing is shared.
-func screenMenu(s *host.ScreenSharing) string {
+func screenMenu(lang locale.Lang, s *host.ScreenSharing) string {
 	if s == nil {
 		return ""
 	}
-	what := "screen"
+	// Whole sentences, because the words are not in the same order in every language.
+	alone, one, several := "Stop sharing the screen", "Stop sharing the screen with %s", "Stop sharing the screen with %d others"
 	if s.Kind == "window" {
-		what = "window"
+		alone, one, several = "Stop sharing the window", "Stop sharing the window with %s", "Stop sharing the window with %d others"
 	}
 	switch n := len(s.Viewers); n {
 	case 0:
-		return fmt.Sprintf("Stop sharing the %s", what)
+		return locale.T(lang, alone)
 	case 1:
-		return fmt.Sprintf("Stop sharing the %s with %s", what, s.Viewers[0].Name)
+		return locale.T(lang, one, s.Viewers[0].Name)
 	default:
-		return fmt.Sprintf("Stop sharing the %s with %d others", what, n)
+		return locale.T(lang, several, n)
 	}
 }

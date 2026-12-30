@@ -1,12 +1,13 @@
 package ui
 
 import (
-	"fmt"
 	"runtime"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"foxterm/internal/domain/locale"
 )
 
 // newMainWindow makes the window with the terminals. It is the first one, so the rules for all windows are set here.
@@ -34,6 +35,14 @@ func (a *App) openWindow() {
 	prefs.app, prefs.window, prefs.manager, prefs.remote = a.app, window, parts.Manager, parts.Host.Set
 	parts.Browsers.Use(prefs.selectBrowser, prefs.findBrowsers, parts.Manager.Projects)
 	prefs.changed = func() { a.app.Event.Emit("settings", prefs.Get()) }
+	prefs.translated = func() {
+		// The tray is made after the window.
+		if a.tray != nil {
+			a.tray.translate(prefs.lang())
+			wake(a.remoteChanged) // for the item that stops sharing the screen
+			wake(a.changed)       // for the title of the window
+		}
+	}
 	prefs.notifying = func(on bool) {
 		if !on {
 			a.notices.withdrawTest()
@@ -82,9 +91,9 @@ func (a *App) openWindow() {
 	})
 }
 
-func windowTitle(waiting int) string {
+func windowTitle(lang locale.Lang, waiting int) string {
 	if waiting == 0 {
 		return title
 	}
-	return fmt.Sprintf("(%d waiting for you) %s", waiting, title)
+	return locale.T(lang, "(%d waiting for you) %s", waiting, title)
 }

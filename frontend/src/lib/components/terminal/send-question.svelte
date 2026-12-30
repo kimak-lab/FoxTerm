@@ -4,6 +4,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
+	import { formatNumber, t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		/** What an agent on another computer wants to send. */
@@ -18,7 +19,6 @@
 	const uid = $props.id();
 	const text = $derived(question.text);
 	const lines = $derived(text.split('\n').length);
-	const length = $derived(lines > 1 ? `${lines} lines` : `${text.length.toLocaleString('en')} characters`);
 
 	let shown = $state<HTMLElement>();
 	let height = $state(0);
@@ -48,10 +48,10 @@
 <!-- The terminal keeps some room, because the user may have to clear its input. -->
 <div class="flex max-h-3/5 min-h-0 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-amber-500/10 px-3 py-1.5 text-xs">
 	<div class="flex shrink-0 flex-wrap items-center gap-2">
-		<p id="{uid}-title" class="min-w-0 flex-1 basis-40 wrap-anywhere" role="status">An agent on {question.from} wants to send this:</p>
+		<p id="{uid}-title" class="min-w-0 flex-1 basis-40 wrap-anywhere" role="status">{t('An agent on {computer} wants to send this:', { computer: question.from })}</p>
 		<div class="ml-auto flex gap-2">
-			<Button variant="outline" size="xs" disabled={busy} onclick={() => onanswer({ ok: false, shown: false, empty: false })}>Don't send</Button>
-			<Button size="xs" disabled={busy || !looked || (question.leftover && !empty)} onclick={send}>Send</Button>
+			<Button variant="outline" size="xs" disabled={busy} onclick={() => onanswer({ ok: false, shown: false, empty: false })}>{t("Don't send")}</Button>
+			<Button size="xs" disabled={busy || !looked || (question.leftover && !empty)} onclick={send}>{t('Send')}</Button>
 		</div>
 	</div>
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -70,18 +70,22 @@
 			bind:offsetHeight={height}>{text}</pre>
 	</div>
 	<p class="text-muted-foreground shrink-0">
-		{#if height > visible}<span class="text-foreground font-medium">Scroll to see all {length}.</span>{/if}
-		{question.leftover ? 'This text is not in the terminal yet.' : 'Only this text is sent. It is not in the terminal yet.'}
+		{#if height > visible}
+			<span class="text-foreground font-medium">
+				{lines > 1 ? t('Scroll to see all {count} lines.', { count: lines }) : t('Scroll to see all {count} characters.', { count: formatNumber(text.length) })}
+			</span>
+		{/if}
+		{question.leftover ? t('This text is not in the terminal yet.') : t('Only this text is sent. It is not in the terminal yet.')}
 	</p>
 	{#if question.leftover}
 		<div class="grid shrink-0 gap-1.5">
 			<p class="flex gap-1.5" role="status">
 				<WarningIcon class="mt-px size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-				Something else was typed in this terminal. It would be sent as well, so clear it first.
+				{t('Something else was typed in this terminal. It would be sent as well, so clear it first.')}
 			</p>
 			<div class="flex items-center gap-2 pb-0.5">
 				<Checkbox id="{uid}-empty" class="bg-background" bind:checked={empty} />
-				<Label for="{uid}-empty" class="text-xs font-normal">The input of the terminal is empty</Label>
+				<Label for="{uid}-empty" class="text-xs font-normal">{t('The input of the terminal is empty')}</Label>
 			</div>
 		</div>
 	{/if}

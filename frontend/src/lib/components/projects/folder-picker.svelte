@@ -6,6 +6,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		computer: Computer;
@@ -46,14 +47,14 @@
 <Dialog.Root open onOpenChange={(open) => !open && onclose()}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>Choose a folder on {computer.name}</Dialog.Title>
-			<Dialog.Description class="wrap-anywhere">{folder ? folder.path : 'Loading…'}</Dialog.Description>
+			<Dialog.Title>{t('Choose a folder on {computer}', { computer: computer.name })}</Dialog.Title>
+			<Dialog.Description class="wrap-anywhere">{folder ? folder.path : t('Loading…')}</Dialog.Description>
 		</Dialog.Header>
 		{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
-		<ul bind:this={list} class="h-72 overflow-y-auto rounded-lg border p-1" aria-label="Folders">
+		<ul bind:this={list} class="h-72 overflow-y-auto rounded-lg border p-1" aria-label={t('Folders')}>
 			{#if folder?.parent}
 				<li>
-					<Button variant="ghost" size="sm" class="w-full justify-start" onclick={() => show(folder!.parent)}><UpIcon /> Up</Button>
+					<Button variant="ghost" size="sm" class="w-full justify-start" onclick={() => show(folder!.parent)}><UpIcon /> {t('Up')}</Button>
 				</li>
 			{/if}
 			{#each folder?.folders ?? [] as name (name)}
@@ -63,13 +64,13 @@
 					</Button>
 				</li>
 			{:else}
-				{#if folder}<li class="text-muted-foreground px-2 py-1 text-sm">No folders in here</li>{/if}
+				{#if folder}<li class="text-muted-foreground px-2 py-1 text-sm">{t('No folders in here')}</li>{/if}
 			{/each}
-			{#if folder?.more}<li class="text-muted-foreground px-2 py-1 text-xs">There are more. Type the path of the folder instead.</li>{/if}
+			{#if folder?.more}<li class="text-muted-foreground px-2 py-1 text-xs">{t('There are more. Type the path of the folder instead.')}</li>{/if}
 		</ul>
 		<Dialog.Footer>
-			<Button variant="outline" onclick={onclose}>Cancel</Button>
-			<Button disabled={!folder || (folder.path === '/' && computer.os === 'windows')} onclick={() => onchoose(folder!.path)}>Choose this folder</Button>
+			<Button variant="outline" onclick={onclose}>{t('Cancel')}</Button>
+			<Button disabled={!folder || (folder.path === '/' && computer.os === 'windows')} onclick={() => onchoose(folder!.path)}>{t('Choose this folder')}</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

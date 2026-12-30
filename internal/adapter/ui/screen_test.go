@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"foxterm/internal/adapter/remote/host"
+	"foxterm/internal/domain/locale"
 )
 
 func TestScreenMenu(t *testing.T) {
@@ -14,7 +15,7 @@ func TestScreenMenu(t *testing.T) {
 		"Stop sharing the screen with Laptop":   {Kind: "screen", Viewers: []host.ScreenWatcher{one}},
 		"Stop sharing the screen with 2 others": {Kind: "screen", Viewers: []host.ScreenWatcher{one, one}},
 	} {
-		if got := screenMenu(s); got != want {
+		if got := screenMenu(locale.English, s); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
 	}

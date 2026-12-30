@@ -3,6 +3,7 @@
  * only changes what this window shows: it never types, and it sends no size.
  */
 import { who, type Someone } from '#lib/domain/people.ts';
+import { t, tn } from './i18n/index.ts';
 
 /** How long after the last key the user still counts as typing, as long as others see it. */
 export const TYPING_MS = 2000;
@@ -39,16 +40,16 @@ export function viewOf<T extends { id: string }, P extends { id: string; termina
 }
 
 /** What the window says while it follows. */
-export const followingText = (name: string, seen: boolean) => (seen ? `Following ${name}` : `${name} is somewhere you cannot see`);
+export const followingText = (name: string, seen: boolean) => (seen ? t('Following {name}', { name }) : t('{name} is somewhere you cannot see', { name }));
 
 /** Why following has ended by itself. person is what is known of the followed one now. */
 export const endedText = (name: string, person: Someone | undefined) =>
 	person
-		? `Stopped following ${name}: the two views would follow each other.`
-		: `Stopped following ${name}: they are no longer connected.`;
+		? t('Stopped following {name}: the two views would follow each other.', { name })
+		: t('Stopped following {name}: they are no longer connected.', { name });
 
 /** "Rani follows you", "Rani and Budi follow you", or "" if nobody does. */
 export function followersText(list: readonly Someone[]) {
 	if (!list.length) return '';
-	return `${who(list)} ${list.length > 1 ? 'follow' : 'follows'} you`;
+	return tn(list.length, '{names} follows you', '{names} follow you', { names: who(list) });
 }

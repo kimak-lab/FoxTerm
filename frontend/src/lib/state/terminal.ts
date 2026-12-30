@@ -17,6 +17,7 @@ import { darkTheme, fontFamily, lightTheme } from '#lib/infra/themes.ts';
 import { settings } from '#lib/state/settings.svelte.ts';
 import { TypingQueue } from '#lib/domain/typing.ts';
 import { OutputOrder, type Output } from '#lib/domain/updates.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 function look(): ITerminalOptions {
 	const { font, fontSize, scrollback } = settings.current;
@@ -287,6 +288,8 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	/** The terminal is one of somebody else, who does not let the user type. Nothing that is typed leaves this window, and
 	 * the size is theirs. This can change while the terminal is shown. */
 	let viewOnly = untrack(() => !projects.mayType(id));
+	// What screen readers call the field that takes the typing. xterm reads it when a terminal is made.
+	Terminal.strings.promptLabel = untrack(() => t('Terminal input'));
 	const term = new Terminal({
 		// A change of settings must not remount the terminal.
 		...untrack(look),

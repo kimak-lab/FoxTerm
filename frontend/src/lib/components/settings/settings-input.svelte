@@ -3,6 +3,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		id: string;
@@ -32,7 +33,7 @@
 			return;
 		}
 		if (numeric && !/^\d+$/.test(text)) {
-			error = 'Enter a whole number.';
+			error = t('Enter a whole number.');
 			return;
 		}
 		try {

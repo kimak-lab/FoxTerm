@@ -5,6 +5,7 @@
 
 import type { Text } from '@codemirror/state';
 import { HIDDEN_CHARS } from '#lib/domain/viewer.ts';
+import { t, tn } from './i18n/index.ts';
 
 /** A place in a file. Both are counted from 1, and the column in UTF-16 code units. */
 export interface Position {
@@ -47,17 +48,14 @@ export const severityOf = (severity: string) =>
 export function counts(problems: readonly Problem[]): { errors: number; warnings: number; notes: number; text: string } {
 	const count = (...kinds: string[]) => problems.filter((p) => kinds.includes(severityOf(p.severity))).length;
 	const [errors, warnings, notes] = [count('error'), count('warning'), count('info', 'hint')];
-	const text = (
-		[
-			[errors, 'error'],
-			[warnings, 'warning'],
-			[notes, 'note']
-		] as const
-	)
-		.filter(([n]) => n)
-		.map(([n, word]) => `${n} ${word}${n === 1 ? '' : 's'}`)
+	const text = [
+		errors && tn(errors, '{count} error', '{count} errors'),
+		warnings && tn(warnings, '{count} warning', '{count} warnings'),
+		notes && tn(notes, '{count} note', '{count} notes')
+	]
+		.filter(Boolean)
 		.join(', ');
-	return { errors, warnings, notes, text: text || 'No errors or warnings' };
+	return { errors, warnings, notes, text: text || t('No errors or warnings') };
 }
 
 /** The server that is asked about a file, by the ending of its name. */

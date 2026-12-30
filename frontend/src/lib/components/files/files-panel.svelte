@@ -23,6 +23,7 @@
 	import type { Computer, Info, Project } from '#lib/domain/types.ts';
 	import { wholeProject } from '#lib/domain/editors.ts';
 	import { cn } from '#lib/utils.js';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		project: Project;
@@ -132,18 +133,18 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section
 	bind:this={section}
-	aria-label="Files of {project.name}{computer ? ` on ${computer.name}` : ''}"
+	aria-label={computer ? t('Files of {project} on {computer}', { project: project.name, computer: computer.name }) : t('Files of {project}', { project: project.name })}
 	tabindex="-1"
 	class={cn('bg-background flex h-full min-h-0 flex-col outline-hidden', files.maximized && 'absolute inset-0 z-30')}
 	{onkeydown}
 >
 	<Tabs.Root value="files" class="min-h-0 flex-1 gap-0">
 		<header class="bg-card flex h-9 shrink-0 items-center gap-1 border-b px-1">
-			<Tabs.List aria-label="Views of the files panel">
-				<Tabs.Trigger value="files" class="text-xs">Files</Tabs.Trigger>
+			<Tabs.List aria-label={t('Views of the files panel')}>
+				<Tabs.Trigger value="files" class="text-xs">{t('Files')}</Tabs.Trigger>
 			</Tabs.List>
 			{#if computer}
-				<span class="text-muted-foreground min-w-0 truncate text-xs" title="The files are on {computer.name}">on {computer.name}</span>
+				<span class="text-muted-foreground min-w-0 truncate text-xs" title={t('The files are on {computer}', { computer: computer.name })}>{t('on {computer}', { computer: computer.name })}</span>
 			{/if}
 			<div class="ml-auto"></div>
 			<!-- Also while the other computer is not connected: the editor has a connection of its own. -->
@@ -154,15 +155,15 @@
 					variant="ghost"
 					size="icon-xs"
 					class="aria-disabled:opacity-50"
-					aria-label="Reload files"
+					aria-label={t('Reload files')}
 					aria-disabled={away}
-					title={away ? `${computer.name} is not connected` : `Read the files from ${computer.name} again`}
+					title={away ? t('{computer} is not connected', { computer: computer.name }) : t('Read the files from {computer} again', { computer: computer.name })}
 					onclick={() => !away && files.reload()}
 				>
 					<ReloadIcon />
 				</Button>
 			{:else}
-				<Button variant="ghost" size="icon-xs" aria-label="Go to file" title="Go to file (Ctrl+P)" onclick={() => (findingIn = files)}>
+				<Button variant="ghost" size="icon-xs" aria-label={t('Go to file')} title={t('Go to file (Ctrl+P)')} onclick={() => (findingIn = files)}>
 					<FileSearchIcon />
 				</Button>
 				<Button
@@ -170,8 +171,10 @@
 					variant="ghost"
 					size="icon-xs"
 					class={cn(languageOn && 'text-primary bg-accent')}
-					aria-label="Language support, {languageOn ? 'on' : 'off'}"
-					title="Language support: go to definition, information, and errors ({languageOn ? 'on' : 'off'})"
+					aria-label={languageOn ? t('Language support, on') : t('Language support, off')}
+					title={languageOn
+						? t('Language support: go to definition, information, and errors (on)')
+						: t('Language support: go to definition, information, and errors (off)')}
 					onclick={() => (languageOf = language)}
 				>
 					<LanguageIcon />
@@ -180,21 +183,21 @@
 			<Button
 				variant="ghost"
 				size="icon-xs"
-				aria-label={files.maximized ? 'Restore files panel' : 'Maximize files panel'}
-				title={files.maximized ? 'Back to the terminals' : 'Maximize'}
+				aria-label={files.maximized ? t('Restore files panel') : t('Maximize files panel')}
+				title={files.maximized ? t('Back to the terminals') : t('Maximize')}
 				onclick={() => (files.maximized = !files.maximized)}
 			>
 				{#if files.maximized}<MinimizeIcon />{:else}<MaximizeIcon />{/if}
 			</Button>
-			<Button variant="ghost" size="icon-xs" aria-label="Close files panel" title="Close files panel" onclick={onclose}><XIcon /></Button>
+			<Button variant="ghost" size="icon-xs" aria-label={t('Close files panel')} title={t('Close files panel')} onclick={onclose}><XIcon /></Button>
 		</header>
 		{#if away && computer}
 			<p class="shrink-0 border-b bg-amber-500/10 px-2 py-1 text-xs wrap-anywhere" role="status">
-				{computer.name} is not connected. What is shown was read before, and nothing is read until it is connected again.
+				{t('{computer} is not connected. What is shown was read before, and nothing is read until it is connected again.', { computer: computer.name })}
 			</p>
 		{:else if stale}
 			<p class="bg-destructive/10 shrink-0 border-b px-2 py-1 text-xs wrap-anywhere" role="status">
-				This is what was read before. {stale}
+				{t('This is what was read before.')} {stale}
 			</p>
 		{/if}
 		<!-- The tree takes the focus, so its container is not a stop of its own. -->
@@ -210,10 +213,10 @@
 								if (files.file !== undefined) filesPanel.treeSize = size;
 							}}
 						>
-							<FileTree {project} {files} label="Files of {project.name}" />
+							<FileTree {project} {files} label={t('Files of {project}', { project: project.name })} />
 						</Resizable.Pane>
 						{#if files.file !== undefined}
-							<Resizable.Handle withHandle aria-label="Resize the file tree" />
+							<Resizable.Handle withHandle aria-label={t('Resize the file tree')} />
 							<Resizable.Pane order={1} defaultSize={100 - filesPanel.treeSize} minSize={25}>
 								{#key files.file}
 									<FileViewer bind:this={viewer} {project} {files} path={files.file} {server} onclose={closeFile} />

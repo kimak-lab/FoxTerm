@@ -1,4 +1,5 @@
 import type { Editor, Settings } from './types.ts';
+import { t } from './i18n/index.ts';
 
 // The editors that a project can be opened in, also one of another computer.
 
@@ -23,12 +24,13 @@ export const installed = (list: readonly Editor[]) => list.filter((e) => e.path)
 export const lastUsed = (list: readonly Editor[], last: Settings['editors']['last'], computer: string) =>
 	installed(list).find((e) => e.id === last?.[computer]);
 
-/** Where the editor finds the project, for one of another computer. */
-export const over = (computer?: string) => (computer ? `, on ${computer}` : '');
-
-/** Says what a button does. */
-export const openLabel = (editor: Pick<Editor, 'name'>, computer?: string) => `Open in ${editor.name}${over(computer)}`;
+/** Says what a button does, also where the editor finds a project of another computer. */
+export const openLabel = (editor: Pick<Editor, 'name'>, computer?: string) =>
+	computer ? t('Open in {editor}, on {computer}', { editor: editor.name, computer }) : t('Open in {editor}', { editor: editor.name });
 
 /** What the user must know before editors can open projects of another computer. */
 export const editorsWarning = (computer: string) =>
-	`While an editor is connected, other programs on this computer, including agents, may be able to use it to run commands on ${computer}. FoxTerm also adds a line to the ssh settings of your user, because the editors find the computer there. Editors must be allowed for this device on ${computer} too.`;
+	t(
+		'While an editor is connected, other programs on this computer, including agents, may be able to use it to run commands on {computer}. FoxTerm also adds a line to the ssh settings of your user, because the editors find the computer there. Editors must be allowed for this device on {computer} too.',
+		{ computer }
+	);

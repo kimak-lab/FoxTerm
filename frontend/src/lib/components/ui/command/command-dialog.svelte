@@ -4,13 +4,14 @@
 	import Command from "./command.svelte";
 	import type { Command as CommandPrimitive, Dialog as DialogPrimitive } from "bits-ui";
 	import type { Snippet } from "svelte";
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	let {
 		open = $bindable(false),
 		ref = $bindable(null),
 		value = $bindable(""),
-		title = "Command Palette",
-		description = "Search for a command to run...",
+		title,
+		description,
 		showCloseButton = false,
 		portalProps,
 		children,
@@ -29,8 +30,8 @@
 
 <Dialog.Root bind:open {...restProps}>
 	<Dialog.Header class="sr-only">
-		<Dialog.Title>{title}</Dialog.Title>
-		<Dialog.Description>{description}</Dialog.Description>
+		<Dialog.Title>{title ?? t('Command Palette')}</Dialog.Title>
+		<Dialog.Description>{description ?? t('Search for a command to run...')}</Dialog.Description>
 	</Dialog.Header>
 	<Dialog.Content
 		class={cn("rounded-xl! top-1/3 translate-y-0 overflow-hidden p-0", className)}

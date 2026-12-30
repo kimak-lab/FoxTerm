@@ -11,7 +11,8 @@
 	import { errorText } from '#lib/domain/errors.ts';
 	import { keyOf } from '#lib/domain/focus.ts';
 	import { hostOf } from '#lib/domain/organizations.ts';
-	import { candidates, DEFAULT_DURATION, defaultDuration, durationLabel, durationsUnder, expiry, hasLeft, looseModes, policyText, projectRoleLabel, projectRoleText, rolesUnder, sameGuest, sameName, shareState, type ProjectRole, watchedBy, wayLabel } from '#lib/domain/sharing.ts';
+	import { candidates, DEFAULT_DURATION, defaultDuration, durationLabel, durationsUnder, expiry, hasLeft, looseModes, policyText, projectRoleLabel, projectRoleName, projectRoleText, rolesUnder, sameGuest, sameName, shareState, type ProjectRole, watchedBy, wayLabel } from '#lib/domain/sharing.ts';
+	import { formatDateTime, t } from '#lib/domain/i18n/index.ts';
 	import { permissionModes } from '#lib/state/labels.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
@@ -46,7 +47,7 @@
 	const org = $derived(possible.find((m) => keyOf(m) === chosen) ?? home ?? organizations.focus ?? possible[0]);
 	const orgKey = $derived(org && keyOf(org));
 	const people = $derived([
-		...(groups ?? []).map((g) => ({ value: `group ${g.id}`, label: `${g.name} (group of ${g.members?.length ?? 0})` })),
+		...(groups ?? []).map((g) => ({ value: `group ${g.id}`, label: t('{name} (group of {count})', { name: g.name, count: g.members?.length ?? 0 }) })),
 		...(members ?? []).map((m) => ({ value: m.id, label: m.email ? `${m.name} (${m.email})` : m.name }))
 	]);
 	const group = $derived(groups?.find((g) => person === `group ${g.id}`));
@@ -60,8 +61,7 @@
 	const ready = $derived(!!(group || member) && (chosenRole !== 'full' || sameName(typed, member?.name ?? '')));
 	const loose = $derived(looseModes(modes));
 
-	const date = (at: string) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-	const modeLabel = (m: SessionMode) => permissionModes[m.kind]?.find((o) => o.value === m.mode)?.label ?? m.mode;
+	const modeLabel = (m: SessionMode) => permissionModes(m.kind)?.find((o) => o.value === m.mode)?.label ?? m.mode;
 	const nameOf = (s: Share) => (s.email ? `${s.name} (${s.email})` : s.name);
 	const orgOf = (s: Share) => organizations.memberships.find((m) => m.account === s.account && m.org === s.org)?.name;
 
@@ -115,7 +115,7 @@
 
 	function share(e: SubmitEvent) {
 		e.preventDefault();
-		if (!ready || !org) return void (error = 'Choose a person or a group.');
+		if (!ready || !org) return void (error = t('Choose a person or a group.'));
 		const who = group ? { member: '', group: group.id, name: group.name, email: '' } : { member: member!.id, group: '', name: member!.name, email: member!.email };
 		void attempt(async () => {
 			await OrganizationsService.Share({
@@ -149,67 +149,77 @@
 <Dialog.Root open onOpenChange={(open) => !open && onclose()}>
 	<Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-lg">
 		<Dialog.Header>
-			<Dialog.Title class="pr-8 wrap-anywhere">Share {project.name}</Dialog.Title>
+			<Dialog.Title class="pr-8 wrap-anywhere">{t('Share {name}', { name: project.name })}</Dialog.Title>
 			<Dialog.Description>
-				Let members of your organization see the terminals of this project, from the same network or VPN, or over the internet if you have allowed that in Settings &gt; Organizations.
+				{t('Let members of your organization see the terminals of this project, from the same network or VPN, or over the internet if you have allowed that in Settings > Organizations.')}
 			</Dialog.Description>
 		</Dialog.Header>
 
 		{#if !settings.current.remoteAccess}
+			{const [before, after] = $derived(t('Nobody can connect yet: turn on {switch} in Settings > Remote access.').split('{switch}'))}
 			<p class="rounded-lg border border-amber-500/70 px-3 py-2 text-sm">
-				Nobody can connect yet: turn on <strong class="font-medium">Let your other computers connect</strong> in Settings &gt; Remote access.
+				{before}<strong class="font-medium">{t('Let your other computers connect')}</strong>{after}
 			</p>
 		{/if}
 
 		{#if shares.length}
-			<ul class="grid gap-2" aria-label="{project.name} is shared with">
+			<ul class="grid gap-2" aria-label={t('{name} is shared with', { name: project.name })}>
 				{#each shares as s (`${s.account} ${s.org} ${s.member} ${s.group}`)}
 					{const watched = $derived(watchedBy(s, organizations.guests, project.terminals ?? []))}
 					{const left = $derived(hasLeft(s, org, members, groups))}
 					{const connections = $derived(organizations.guests.filter((g) => sameGuest(g, s)))}
 					<li class="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
 						<div class="min-w-0 flex-1 basis-48">
-							<p class="font-medium wrap-anywhere">{nameOf(s)}{s.group ? ' (group)' : ''}</p>
+							<p class="font-medium wrap-anywhere">{nameOf(s)}{s.group ? ` ${t('(group)')}` : ''}</p>
 							<p class="text-muted-foreground wrap-anywhere">
-								{orgOf(s) ? `${orgOf(s)} · ` : ''}{shareState(s, left, date(s.until))}
+								{orgOf(s) ? `${orgOf(s)} · ` : ''}{shareState(s, left, formatDateTime(s.until))}
 							</p>
-							{#if s.now !== s.role && !s.over && !left}<p class="wrap-anywhere">You chose {projectRoleLabel[s.role as string as ProjectRole] ?? s.role}. The policy of {orgOf(s) ?? 'the organization'} allows less.</p>{/if}
-							{#if s.moved && !left}<p class="wrap-anywhere">The project was in another folder then, so this is off. Share it again if they may see this one too.</p>{/if}
-							{#each connections.filter((g) => g.relayed) as g (g.device)}<p class="wrap-anywhere">Code of {g.computer || 'their computer'}: <span class="font-mono select-text">{g.code}</span></p>{/each}
-							{#if watched.length}<p class="wrap-anywhere">Watching {watched.join(', ')}</p>{/if}
+							{#if s.now !== s.role && !s.over && !left}
+								<p class="wrap-anywhere">
+									{orgOf(s)
+										? t('You chose {role}. The policy of {organization} allows less.', { role: projectRoleName(s.role as string), organization: orgOf(s) ?? '' })
+										: t('You chose {role}. The policy of the organization allows less.', { role: projectRoleName(s.role as string) })}
+								</p>
+							{/if}
+							{#if s.moved && !left}<p class="wrap-anywhere">{t('The project was in another folder then, so this is off. Share it again if they may see this one too.')}</p>{/if}
+							{#each connections.filter((g) => g.relayed) as g (g.device)}<p class="wrap-anywhere">{g.computer ? t('Code of {computer}:', { computer: g.computer }) : t('Code of their computer:')} <span class="font-mono select-text">{g.code}</span></p>{/each}
+							{#if watched.length}<p class="wrap-anywhere">{t('Watching {names}', { names: watched.join(', ') })}</p>{/if}
 						</div>
 						{#if connections.length && !s.over && !s.moved}<Badge variant="secondary">{wayLabel(connections.find((g) => g.relayed && !g.direct) ?? connections.find((g) => g.relayed) ?? connections[0])}</Badge>{/if}
-						<Button variant="outline" size="sm" disabled={busy} aria-label={s.over || left ? `Remove ${s.name}` : `Stop sharing with ${s.name}`} onclick={() => stop(s)}>{s.over || left ? 'Remove' : 'Stop'}</Button>
+						<Button variant="outline" size="sm" disabled={busy} aria-label={s.over || left ? t('Remove {name}', { name: s.name }) : t('Stop sharing with {name}', { name: s.name })} onclick={() => stop(s)}>{s.over || left ? t('Remove') : t('Stop')}</Button>
 					</li>
 				{/each}
 			</ul>
-			<p class="text-muted-foreground text-xs">Stopping works at once. What somebody has already seen or copied cannot be taken back.</p>
+			<p class="text-muted-foreground text-xs">{t('Stopping works at once. What somebody has already seen or copied cannot be taken back.')}</p>
 		{/if}
 
 		{#if org}
 			<form class="grid gap-4" onsubmit={share}>
 				{#if orgs.length > 1}
 					<Field.Field>
-						<Field.Label for="{uid}-org">Organization</Field.Label>
+						<Field.Label for="{uid}-org">{t('Organization')}</Field.Label>
 						<Select.Root type="single" items={orgs} bind:value={() => orgKey ?? '', (v) => (chosen = v)}>
 							<Select.Trigger id="{uid}-org" class="w-full"><Select.Value /></Select.Trigger>
 							<Select.Content>
 								{#each orgs as o (o.value)}<Select.Item {...o} />{/each}
 							</Select.Content>
 						</Select.Root>
-						<Field.Description>{project.name} belongs to this organization after you share it.</Field.Description>
+						<Field.Description>{t('{name} belongs to this organization after you share it.', { name: project.name })}</Field.Description>
 					</Field.Field>
 				{:else if organizations.memberships.length > 1}
+					{const [before, after] = $derived(
+						t('{name} belongs to {organization}. To share it with another organization, move it there first, with {menu} in its menu.', { name: project.name, organization: org.name }).split('{menu}')
+					)}
 					<p class="text-muted-foreground text-sm wrap-anywhere">
-						{project.name} belongs to {org.name}. To share it with another organization, move it there first, with <strong class="font-medium">Organization</strong> in its menu.
+						{before}<strong class="font-medium">{t('Organization')}</strong>{after}
 					</p>
 				{/if}
 				<div class="grid gap-4 sm:grid-cols-[1fr_8rem]">
 					<Field.Field>
-						<Field.Label for="{uid}-person">Person or group</Field.Label>
+						<Field.Label for="{uid}-person">{t('Person or group')}</Field.Label>
 						<Select.Root type="single" items={people} bind:value={() => person, (v) => ((person = v), (typed = ''))} disabled={!people.length}>
 							<Select.Trigger id="{uid}-person" class="w-full min-w-0">
-								<Select.Value placeholder={unknown ? 'The members are not known' : !members ? 'Loading…' : people.length ? 'Choose a person or a group' : `Nobody else is in ${org.name} yet`} />
+								<Select.Value placeholder={unknown ? t('The members are not known') : !members ? t('Loading…') : people.length ? t('Choose a person or a group') : t('Nobody else is in {organization} yet', { organization: org.name })} />
 							</Select.Trigger>
 							<Select.Content>
 								{#each people as p (p.value)}<Select.Item {...p} />{/each}
@@ -217,7 +227,7 @@
 						</Select.Root>
 					</Field.Field>
 					<Field.Field>
-						<Field.Label for="{uid}-days">For</Field.Label>
+						<Field.Label for="{uid}-days">{t('For|duration')}</Field.Label>
 						<Select.Root type="single" items={durations} bind:value={() => String(chosenDays), (v) => (days = v)}>
 							<Select.Trigger id="{uid}-days" class="w-full"><Select.Value /></Select.Trigger>
 							<Select.Content>
@@ -227,37 +237,37 @@
 					</Field.Field>
 				</div>
 				<Field.Set>
-					<Field.Legend variant="label">What they can do</Field.Legend>
+					<Field.Legend variant="label">{t('What they can do')}</Field.Legend>
 					<RadioGroup.Root bind:value={() => chosenRole, chooseRole}>
 						{#each roles as r (r)}
 							<Field.Field orientation="horizontal">
 								<RadioGroup.Item value={r} id="{uid}-{r}" aria-describedby="{uid}-{r}-help" />
 								<Field.Content>
-									<Field.Label for="{uid}-{r}">{projectRoleLabel[r]}</Field.Label>
-									<Field.Description id="{uid}-{r}-help">{projectRoleText[r]}</Field.Description>
+									<Field.Label for="{uid}-{r}">{t(projectRoleLabel[r])}</Field.Label>
+									<Field.Description id="{uid}-{r}-help">{t(projectRoleText[r])}</Field.Description>
 								</Field.Content>
 							</Field.Field>
 						{/each}
 					</RadioGroup.Root>
 				</Field.Set>
-				{#if rules}<p class="text-muted-foreground text-sm wrap-anywhere">Policy of {org.name}: {rules}.</p>{/if}
+				{#if rules}<p class="text-muted-foreground text-sm wrap-anywhere">{t('Policy of {name}: {rules}.', { name: org.name, rules })}</p>{/if}
 				{#if chosenRole === 'full' && member}
+					{const [before, after] = $derived(t('Type {name} to give full access').split('{name}'))}
 					<div class="border-destructive/60 grid gap-2 rounded-lg border px-3 py-2 text-sm">
 						<p>
-							{member.name} will be able to run any command on this computer as you: read and delete your files, use your keys and logins, and install programs. You
-							let in each of their computers after you have compared a code.
+							{t('{name} will be able to run any command on this computer as you: read and delete your files, use your keys and logins, and install programs. You let in each of their computers after you have compared a code.', { name: member.name })}
 						</p>
 						<Field.Field>
-							<Field.Label for="{uid}-typed"><span>Type <strong class="font-semibold">{member.name}</strong> to give full access</span></Field.Label>
+							<Field.Label for="{uid}-typed"><span>{before}<strong class="font-semibold">{member.name}</strong>{after}</span></Field.Label>
 							<Input id="{uid}-typed" bind:value={typed} autocomplete="off" spellcheck="false" />
 						</Field.Field>
 					</div>
 				{/if}
 				<div class="bg-muted/50 grid gap-1 rounded-lg border px-3 py-2 text-sm">
-					{#if group}<p>This also counts for everybody who is added to {group.name} later. Whoever is taken out loses it.</p>{/if}
-					<p>They see everything that is on the screen of its terminals from now on, also passwords and keys that a program prints, and also in terminals and shells that you open later.</p>
+					{#if group}<p>{t('This also counts for everybody who is added to {name} later. Whoever is taken out loses it.', { name: group.name })}</p>{/if}
+					<p>{t('They see everything that is on the screen of its terminals from now on, also passwords and keys that a program prints, and also in terminals and shells that you open later.')}</p>
 					{#if loose.length}
-						<p>These act without asking you each time:</p>
+						<p>{t('These act without asking you each time:')}</p>
 						<ul class="text-muted-foreground list-disc pl-5">
 							{#each loose as m (m.terminal)}<li class="wrap-anywhere">{m.terminal}: {modeLabel(m)}</li>{/each}
 						</ul>
@@ -265,14 +275,14 @@
 				</div>
 				{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
 				<Dialog.Footer>
-					<Button variant="outline" onclick={onclose}>Close</Button>
-					<Button type="submit" disabled={busy || !ready}>Share</Button>
+					<Button variant="outline" onclick={onclose}>{t('Close')}</Button>
+					<Button type="submit" disabled={busy || !ready}>{t('Share')}</Button>
 				</Dialog.Footer>
 			</form>
 		{:else}
 			{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
-			<p class="rounded-lg border px-3 py-2 text-sm">You are not in an organization yet. Join one, or sign in to a server, in Settings &gt; Organizations.</p>
-			<Dialog.Footer><Button variant="outline" onclick={onclose}>Close</Button></Dialog.Footer>
+			<p class="rounded-lg border px-3 py-2 text-sm">{t('You are not in an organization yet. Join one, or sign in to a server, in Settings > Organizations.')}</p>
+			<Dialog.Footer><Button variant="outline" onclick={onclose}>{t('Close')}</Button></Dialog.Footer>
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>

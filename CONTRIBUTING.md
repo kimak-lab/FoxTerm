@@ -171,6 +171,20 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 - Never change `build/release.pub` or its copies in `install.sh`, `install.ps1`, and the README. Installed apps only accept updates signed with that key.
 - If you add, remove, or upgrade a dependency that ends up in the binary, update [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Its license must allow use in an Apache 2.0 project.
 
+## Languages
+
+The app is in English and Indonesian. English is the text in the code, and each other language is a catalog that is looked up with it. What agents, other computers, the command line, logs, and FoxTerm Server write stays English.
+
+| Where the text is | What to do | What fails without it |
+|---|---|---|
+| The page | Write it as `t('…')`, `t('{name} is here', { name })`, or `tn(count, one, other)` from `lib/domain/i18n`, and add it to the catalog of that part in `lib/domain/i18n/id` | `npm run check`, and `test/i18n.test.mjs` |
+| An error or a message that Go writes | Write it in English as before, and add the format, such as `Cannot read %s: %w`, to `lib/domain/i18n/messages.id.json`. The page shows it with `errorText` or `tm` | `internal/locale_test.go` |
+| What Go shows by itself: notifications, the tray, file pickers | Write it as `locale.T(lang, "…")`, and add it to `internal/domain/locale/id.go` | `internal/locale_test.go` |
+
+Put a whole sentence into one text, because other languages order words differently. Do not call `t` once and keep the result: the user can change the language while the app runs. Keep the English text as the key, and translate it where it is shown.
+
+A new language needs a value in `internal/domain/locale`, its catalogs, and a button in Settings > General.
+
 ## Pull requests
 
 - Keep each pull request to one change, and explain why it is needed.

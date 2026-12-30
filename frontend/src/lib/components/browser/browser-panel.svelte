@@ -17,6 +17,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { cn } from '#lib/utils.js';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		/** The computer of the project on display, if it is another one. */
@@ -41,19 +42,19 @@
 	let profiles = $state.raw<Profile[]>();
 	let profilesError = $state('');
 	/** The name of the profile to make, if there is none yet. */
-	let name = $state('Preview');
+	let name = $state(t('Preview'));
 	let busy = $state(false);
 
 	const items = $derived(
-		profiles?.map((p) => ({ value: p.id, label: p.kind === Kind.ForAgents ? `${p.name} (for agents)` : p.name })) ?? []
+		profiles?.map((p) => ({ value: p.id, label: p.kind === Kind.ForAgents ? t('{name} (for agents)', { name: p.name }) : p.name })) ?? []
 	);
 	const page = $derived(panel.state);
 	const tabs = $derived(page?.tabs ?? []);
-	const tab = $derived(tabs.find((t) => t.id === page?.tab));
+	const tab = $derived(tabs.find((one) => one.id === page?.tab));
 	const dialog = $derived(page?.dialog);
 	const shown = $derived(shownAddress(tab?.address));
 
-	const label = (t: { title: string; address: string }) => t.title || shownAddress(t.address) || 'New tab';
+	const label = (of: { title: string; address: string }) => of.title || shownAddress(of.address) || t('New tab');
 
 	async function loadProfiles() {
 		try {
@@ -315,14 +316,14 @@
 
 <section
 	bind:this={section}
-	aria-label="Browser preview"
+	aria-label={t('Browser preview')}
 	class={cn('bg-background flex h-full min-h-0 min-w-0 flex-col', panel.maximized && 'absolute inset-0 z-30')}
 >
 	<header class="bg-card flex h-9 shrink-0 items-center gap-1 border-b px-1">
-		<h3 class="sr-only">Browser</h3>
+		<h3 class="sr-only">{t('Browser')}</h3>
 		{#if profiles?.length}
 			<Select.Root type="single" {items} value={panel.profile} onValueChange={(id) => panel.show(id)}>
-				<Select.Trigger size="sm" class="max-w-48 min-w-0 text-xs" aria-label="Browser profile">
+				<Select.Trigger size="sm" class="max-w-48 min-w-0 text-xs" aria-label={t('Browser profile')}>
 					<Select.Value />
 				</Select.Trigger>
 				<Select.Content>
@@ -336,23 +337,23 @@
 		<Button
 			variant="ghost"
 			size="xs"
-			aria-label="Open in window"
+			aria-label={t('Open in window')}
 			aria-disabled={!panel.profile}
-			title="Open this page in a window of the browser, for what the panel cannot show. What is not saved in the page is lost."
+			title={t('Open this page in a window of the browser, for what the panel cannot show. What is not saved in the page is lost.')}
 			onclick={() => panel.profile && openInWindow()}
 		>
-			<WindowIcon /> <span class="truncate">Open in window</span>
+			<WindowIcon /> <span class="truncate">{t('Open in window')}</span>
 		</Button>
 		<Button
 			variant="ghost"
 			size="icon-xs"
-			aria-label={panel.maximized ? 'Restore browser panel' : 'Maximize browser panel'}
-			title={panel.maximized ? 'Back to the terminals' : 'Maximize'}
+			aria-label={panel.maximized ? t('Restore browser panel') : t('Maximize browser panel')}
+			title={panel.maximized ? t('Back to the terminals') : t('Maximize')}
 			onclick={() => (panel.maximized = !panel.maximized)}
 		>
 			{#if panel.maximized}<MinimizeIcon />{:else}<MaximizeIcon />{/if}
 		</Button>
-		<Button variant="ghost" size="icon-xs" aria-label="Close browser panel" title="Close browser panel" onclick={onclose}><XIcon /></Button>
+		<Button variant="ghost" size="icon-xs" aria-label={t('Close browser panel')} title={t('Close browser panel')} onclick={onclose}><XIcon /></Button>
 	</header>
 
 	<div class="flex h-9 shrink-0 items-center gap-0.5 border-b px-1">
@@ -361,8 +362,8 @@
 			variant="ghost"
 			size="icon-xs"
 			class="aria-disabled:opacity-50"
-			aria-label="Back"
-			title="Back"
+			aria-label={t('Back')}
+			title={t('Back')}
 			aria-disabled={!page?.canBack}
 			onclick={() => history('back', page?.canBack)}><BackIcon /></Button
 		>
@@ -370,8 +371,8 @@
 			variant="ghost"
 			size="icon-xs"
 			class="aria-disabled:opacity-50"
-			aria-label="Forward"
-			title="Forward"
+			aria-label={t('Forward')}
+			title={t('Forward')}
 			aria-disabled={!page?.canForward}
 			onclick={() => history('forward', page?.canForward)}><ForwardIcon /></Button
 		>
@@ -379,8 +380,8 @@
 			variant="ghost"
 			size="icon-xs"
 			class="aria-disabled:opacity-50"
-			aria-label={page?.loading ? 'Stop loading' : 'Reload'}
-			title={page?.loading ? 'Stop loading' : 'Reload'}
+			aria-label={page?.loading ? t('Stop loading') : t('Reload')}
+			title={page?.loading ? t('Stop loading') : t('Reload')}
 			aria-disabled={!page}
 			onclick={() => panel.send({ type: page?.loading ? 'stop' : 'reload' })}
 		>
@@ -391,7 +392,7 @@
 				bind:ref={address}
 				bind:value={() => typed ?? shown, (v) => (typed = v)}
 				class="h-7 text-xs"
-				aria-label="Address"
+				aria-label={t('Address')}
 				inputmode="url"
 				spellcheck="false"
 				autocomplete="off"
@@ -413,20 +414,20 @@
 	</div>
 
 	{#if tabs.length > 1}
-		<ul class="flex shrink-0 gap-1 overflow-x-auto border-b px-1 py-0.5" aria-label="Tabs of the browser">
-			{#each tabs as t (t.id)}
-				<li class={cn('flex shrink-0 items-center rounded-md border', t.id === page?.tab ? 'bg-accent' : 'border-transparent')}>
+		<ul class="flex shrink-0 gap-1 overflow-x-auto border-b px-1 py-0.5" aria-label={t('Tabs of the browser')}>
+			{#each tabs as one (one.id)}
+				<li class={cn('flex shrink-0 items-center rounded-md border', one.id === page?.tab ? 'bg-accent' : 'border-transparent')}>
 					<Button
 						variant="ghost"
 						size="xs"
 						class="max-w-40"
-						aria-current={t.id === page?.tab ? 'page' : undefined}
-						title={label(t)}
-						onclick={() => panel.send({ type: 'tab', tab: t.id })}
+						aria-current={one.id === page?.tab ? 'page' : undefined}
+						title={label(one)}
+						onclick={() => panel.send({ type: 'tab', tab: one.id })}
 					>
-						<span class="truncate">{label(t)}</span>
+						<span class="truncate">{label(one)}</span>
 					</Button>
-					<Button variant="ghost" size="icon-xs" aria-label="Close tab {label(t)}" title="Close tab" onclick={() => closeTab(t.id)}><XIcon /></Button>
+					<Button variant="ghost" size="icon-xs" aria-label={t('Close tab {name}', { name: label(one) })} title={t('Close tab')} onclick={() => closeTab(one.id)}><XIcon /></Button>
 				</li>
 			{/each}
 		</ul>
@@ -434,7 +435,8 @@
 
 	{#if page?.shared || page?.agent}
 		<p class="shrink-0 border-b border-blue-500/50 bg-blue-500/10 px-2 py-1 text-xs wrap-anywhere" role="status">
-			{page.agent ? `${page.agent} is using this browser.` : 'Agents have used this browser.'} They can see this page and what you type in it.
+			{page.agent ? t('{agent} is using this browser.', { agent: page.agent }) : t('Agents have used this browser.')}
+			{t('They can see this page and what you type in it.')}
 		</p>
 	{/if}
 
@@ -445,7 +447,7 @@
 			bind:this={canvas}
 			class={cn('block max-h-full max-w-full', !(panel.drawn && page) && 'invisible')}
 			role="img"
-			aria-label="Picture of the web page{tab ? ` ${label(tab)}` : ''}"
+			aria-label={tab ? t('Picture of the web page {name}', { name: label(tab) }) : t('Picture of the web page')}
 			{onmousedown}
 			onmousemove={(e) => !held && mouse(e, 'move', 'none')}
 			oncontextmenu={(e) => e.preventDefault()}
@@ -456,7 +458,7 @@
 			<textarea
 				bind:this={keyboard}
 				class="peer pointer-events-none absolute top-0 left-0 h-4 w-px resize-none overflow-hidden opacity-0"
-				aria-label="Keyboard of the web page. Keys, also Tab, go to the page. Press F6 to leave."
+				aria-label={t('Keyboard of the web page. Keys, also Tab, go to the page. Press F6 to leave.')}
 				aria-describedby="{uid}-hint"
 				spellcheck="false"
 				autocomplete="off"
@@ -489,17 +491,17 @@
 					class="bg-popover flex max-h-full w-full max-w-sm flex-col gap-2 rounded-md border p-3 text-sm shadow-md"
 				>
 					<p id="{uid}-dialog-title" class="font-medium">
-						{dialog.kind === 'beforeunload' ? 'The web page asks before you leave it' : 'The web page says'}
+						{dialog.kind === 'beforeunload' ? t('The web page asks before you leave it') : t('The web page says')}
 					</p>
 					<div id="{uid}-dialog-text" class="min-h-0 overflow-y-auto wrap-anywhere whitespace-pre-wrap">{dialog.message}</div>
 					{#if dialog.kind === 'prompt'}
-						<p class="text-muted-foreground text-xs">The panel cannot type an answer to this. Use Open in window for that.</p>
+						<p class="text-muted-foreground text-xs">{t('The panel cannot type an answer to this. Use Open in window for that.')}</p>
 					{/if}
 					<div class="flex shrink-0 justify-end gap-2">
 						{#if dialog.kind !== 'alert'}
-							<Button variant="outline" size="sm" onclick={() => answer(false)}>{dialog.kind === 'beforeunload' ? 'Stay' : 'Cancel'}</Button>
+							<Button variant="outline" size="sm" onclick={() => answer(false)}>{dialog.kind === 'beforeunload' ? t('Stay') : t('Cancel')}</Button>
 						{/if}
-						<Button size="sm" onclick={() => answer(true)}>{dialog.kind === 'beforeunload' ? 'Leave' : 'OK'}</Button>
+						<Button size="sm" onclick={() => answer(true)}>{dialog.kind === 'beforeunload' ? t('Leave') : 'OK'}</Button>
 					</div>
 				</div>
 			</div>
@@ -507,35 +509,35 @@
 			<p class="text-destructive absolute inset-0 overflow-y-auto p-3 text-sm wrap-anywhere" role="alert">{profilesError}</p>
 		{:else if profiles && !profiles.length}
 			<form class="absolute inset-0 flex flex-col items-start gap-2 overflow-y-auto p-3 text-sm" onsubmit={createProfile}>
-				<label for="{uid}-name">Name of your first browser profile</label>
+				<label for="{uid}-name">{t('Name of your first browser profile')}</label>
 				<Input id="{uid}-name" bind:value={name} spellcheck="false" autocomplete="off" class="max-w-60" />
 				<p class="text-muted-foreground">
-					A profile keeps its own logins. To see what agents do, choose a profile for agents, made in Settings &gt; Browser.
+					{t('A profile keeps its own logins. To see what agents do, choose a profile for agents, made in Settings > Browser.')}
 				</p>
 				{#if profilesError}<p class="text-destructive wrap-anywhere" role="alert">{profilesError}</p>{/if}
-				<Button type="submit" size="sm" aria-disabled={busy}>Create profile</Button>
+				<Button type="submit" size="sm" aria-disabled={busy}>{t('Create profile')}</Button>
 			</form>
 		{:else if panel.closed}
 			<div class="absolute inset-0 flex flex-col items-center justify-center gap-2 overflow-y-auto p-3 text-center text-sm">
 				<p class="wrap-anywhere" role="status">{panel.closed}</p>
-				<Button variant="outline" size="sm" onclick={() => panel.load()}>Show it here again</Button>
+				<Button variant="outline" size="sm" onclick={() => panel.load()}>{t('Show it here again')}</Button>
 			</div>
 		{:else if !(panel.drawn && page) || page.background || !page.tab}
 			<p class="text-muted-foreground pointer-events-none absolute inset-x-0 top-0 bg-inherit p-3 text-center text-sm" role="status">
-				{page?.background ? 'The browser does not draw this tab, because another one is in front.' : 'Waiting for the browser…'}
+				{page?.background ? t('The browser does not draw this tab, because another one is in front.') : t('Waiting for the browser…')}
 			</p>
 		{/if}
 
 		{#if panel.notice}
 			<div class="bg-popover absolute inset-x-1 bottom-1 flex items-start gap-2 rounded-md border py-1 pr-1 pl-2 text-xs shadow-md" role="alert">
 				<p class="max-h-24 min-w-0 flex-1 overflow-y-auto py-0.5 wrap-anywhere">{panel.notice}</p>
-				<Button variant="ghost" size="icon-xs" aria-label="Dismiss notice" title="Dismiss" onclick={() => (panel.notice = '')}><XIcon /></Button>
+				<Button variant="ghost" size="icon-xs" aria-label={t('Dismiss notice')} title={t('Dismiss')} onclick={() => (panel.notice = '')}><XIcon /></Button>
 			</div>
 		{/if}
 	</div>
 
 	<p id="{uid}-hint" class="text-muted-foreground shrink-0 border-t px-2 py-0.5 text-[0.7rem] leading-tight">
-		F6 or Ctrl+L takes the keyboard out of the page. Lists, file and date pickers need Open in window.
-		{#if computer}Here, localhost is this computer and not {computer.name}.{/if}
+		{t('F6 or Ctrl+L takes the keyboard out of the page. Lists, file and date pickers need Open in window.')}
+		{#if computer}{t('Here, localhost is this computer and not {computer}.', { computer: computer.name })}{/if}
 	</p>
 </section>

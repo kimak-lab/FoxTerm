@@ -18,6 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"foxterm/internal/adapter/remote/client"
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
@@ -141,6 +142,8 @@ type notifier struct {
 	desktop desktop
 	// choices returns what the user wants a notification to have.
 	choices func() settings.Notifications
+	// lang returns the language to write them in. It can be nil, for English.
+	lang func() locale.Lang
 	// organization returns the name of the one that a project belongs to, or "". It can be nil.
 	organization func(projectID string) string
 	// wake tells the goroutine that there is something to do, and done that it has ended.
@@ -196,7 +199,7 @@ func (n *notifier) Send(x notify.Notification) {
 		x.Session.Project, x.Session.Name = notices.Shorten(x.Session.Project, notices.NameLength), notices.Shorten(x.Session.Name, notices.NameLength)
 	}
 	choices := n.choices()
-	m := &message{id: x.ID, title: notices.Plain(x.Title()), body: notices.Plain(x.Body()), sound: choices.Sound}
+	m := &message{id: x.ID, title: notices.Plain(x.Title(langOf(n.lang))), body: notices.Plain(x.Body(langOf(n.lang))), sound: choices.Sound}
 	if x.Count == 1 && n.organization != nil {
 		// The window may show another one now.
 		if name := n.organization(x.Session.ProjectID); name != "" {
@@ -283,7 +286,7 @@ func (n *notifier) sendTest(ctx context.Context) error {
 	}
 	n.testID = rand.Text()
 	n.results[n.testID] = result
-	n.put(n.testID, &message{id: n.testID, title: "Test notification", body: "FoxTerm can show notifications.", sound: sound})
+	n.put(n.testID, &message{id: n.testID, title: locale.T(langOf(n.lang), "Test notification"), body: locale.T(langOf(n.lang), "FoxTerm can show notifications."), sound: sound})
 	n.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(ctx, testWait)

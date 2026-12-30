@@ -1,5 +1,6 @@
 /** What is said about control of a terminal, which only matters between different persons. */
 import type { Control, Person } from '#lib/domain/types.ts';
+import { t } from './i18n/index.ts';
 
 export type { Control };
 
@@ -11,13 +12,14 @@ export interface News {
 }
 
 /** Only the owner of the computer that runs the terminal has no name. */
-export const personName = (p: Person | undefined) => p?.name || 'The owner';
+export const personName = (p: Person | undefined) => p?.name || t('The owner');
 
 /** What is shown with a terminal that someone has control of. */
 export function controlText(c: Control) {
-	if (c.request) return `${personName(c.asker)} asks for control.`;
-	if (c.yours) return 'You have control.';
-	return `${personName(c.holder)} has control.${c.asked ? ' You have asked for it.' : ''}`;
+	if (c.request) return t('{name} asks for control.', { name: personName(c.asker) });
+	if (c.yours) return t('You have control.');
+	const name = personName(c.holder);
+	return c.asked ? t('{name} has control. You have asked for it.', { name }) : t('{name} has control.', { name });
 }
 
 /** What the user can do about it. */
@@ -29,17 +31,18 @@ export function controlChoice(c: Control): 'answer' | 'take' | 'ask' | undefined
 
 /** What has just happened to the user. Empty for a kind of a newer version. */
 export function newsText(n: News) {
+	const name = personName(n.by);
 	switch (n.kind) {
 		case 'taken':
-			return `${personName(n.by)} took control.`;
+			return t('{name} took control.', { name });
 		case 'given':
-			return `${personName(n.by)} gave you control.`;
+			return t('{name} gave you control.', { name });
 		case 'kept':
-			return `${personName(n.by)} keeps control.`;
+			return t('{name} keeps control.', { name });
 		case 'free':
-			return `${personName(n.by)} no longer has control. You can type.`;
+			return t('{name} no longer has control. You can type.', { name });
 		case 'send-asked':
-			return `${personName(n.by)} asks you to send the shared draft.`;
+			return t('{name} asks you to send the shared draft.', { name });
 		default:
 			return '';
 	}

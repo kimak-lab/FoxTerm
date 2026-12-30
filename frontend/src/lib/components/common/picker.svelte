@@ -7,6 +7,7 @@
 	import type { Catalog, Option } from '#lib/state/catalog.svelte.ts';
 	import { fontFamily } from '#lib/infra/themes.ts';
 	import { cn } from '#lib/utils.js';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		id: string;
@@ -60,7 +61,7 @@
 		<Command.Root value={value || defaultLabel} {filter}>
 			<Command.Input placeholder={searchLabel} aria-label={searchLabel} />
 			<Command.List class="mt-1">
-				<Command.Empty>{catalog.loading ? 'Loading…' : 'Nothing found.'}</Command.Empty>
+				<Command.Empty>{catalog.loading ? t('Loading…') : t('Nothing found.')}</Command.Empty>
 				{#each options as o (o.value)}
 					<Command.Item
 						value={o.value || defaultLabel}
@@ -78,10 +79,10 @@
 			{#if catalog.error}
 				<div class="flex items-start gap-2 border-t p-2 text-xs">
 					<p class="text-destructive min-w-0 flex-1 wrap-anywhere" role="alert">{catalog.error}</p>
-					<Button variant="outline" size="xs" onclick={() => catalog.reload()}>Try again</Button>
+					<Button variant="outline" size="xs" onclick={() => catalog.reload()}>{t('Try again')}</Button>
 				</div>
 			{:else if catalog.loading}
-				<p class="text-muted-foreground border-t p-2 text-xs" role="status">Loading…</p>
+				<p class="text-muted-foreground border-t p-2 text-xs" role="status">{t('Loading…')}</p>
 			{/if}
 		</Command.Root>
 	</Popover.Content>

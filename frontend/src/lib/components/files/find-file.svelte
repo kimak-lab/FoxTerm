@@ -7,6 +7,7 @@
 	import { findFiles, prepare, type Candidate } from '#lib/domain/find.ts';
 	import { visibleName } from '#lib/domain/names.ts';
 	import { errorText } from '#lib/domain/errors.ts';
+	import { formatNumber, t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		projectId: string;
@@ -82,19 +83,19 @@
 		}}
 	>
 		<Dialog.Header class="sr-only">
-			<Dialog.Title>Go to file</Dialog.Title>
-			<Dialog.Description>Find a file of {projectName} by its name or path.</Dialog.Description>
+			<Dialog.Title>{t('Go to file')}</Dialog.Title>
+			<Dialog.Description>{t('Find a file of {project} by its name or path.', { project: projectName })}</Dialog.Description>
 		</Dialog.Header>
 		<!-- The matches are ranked here, not by the component. -->
-		<Command.Root shouldFilter={false} bind:value label="Files of {projectName}">
-			<Command.Input bind:value={query} placeholder="Type a part of a name or path" aria-label="Name of the file" />
+		<Command.Root shouldFilter={false} bind:value label={t('Files of {project}', { project: projectName })}>
+			<Command.Input bind:value={query} placeholder={t('Type a part of a name or path')} aria-label={t('Name of the file')} />
 			<Command.List class="mt-1 max-h-[min(24rem,60vh)]">
 				{#if error}
 					<p class="text-destructive p-3 text-xs wrap-anywhere" role="alert">{error}</p>
 				{:else if !found}
-					<p class="text-muted-foreground p-3 text-xs italic" role="status">Looking for the files of the project…</p>
+					<p class="text-muted-foreground p-3 text-xs italic" role="status">{t('Looking for the files of the project…')}</p>
 				{:else if !found.paths.length}
-					<p class="text-muted-foreground p-3 text-xs" role="status">{candidates?.length ? 'No file matches.' : 'No files found.'}</p>
+					<p class="text-muted-foreground p-3 text-xs" role="status">{candidates?.length ? t('No file matches.') : t('No files found.')}</p>
 				{/if}
 				{#each found?.paths ?? [] as path (path)}
 					{const slash = path.lastIndexOf('/')}
@@ -109,10 +110,10 @@
 			{#if truncated || (found && found.total > found.paths.length)}
 				<div class="text-muted-foreground border-t px-2 py-1 text-xs" role="status">
 					{#if found && found.total > found.paths.length}
-						<p>The first {found.paths.length} of {found.total.toLocaleString('en-US')} files. Type more to narrow them down.</p>
+						<p>{t('The first {shown} of {total} files. Type more to narrow them down.', { shown: found.paths.length, total: formatNumber(found.total) })}</p>
 					{/if}
 					{#if truncated}
-						<p class="text-amber-700 dark:text-amber-300">This project is too large to search in full, so some of its files are not found here.</p>
+						<p class="text-amber-700 dark:text-amber-300">{t('This project is too large to search in full, so some of its files are not found here.')}</p>
 					{/if}
 				</div>
 			{/if}

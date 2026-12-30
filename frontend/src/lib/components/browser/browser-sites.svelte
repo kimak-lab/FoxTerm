@@ -8,6 +8,7 @@
 	import { errorText } from '#lib/domain/errors.ts';
 	import Confirm from '#lib/components/common/confirm.svelte';
 	import type { Question } from '#lib/domain/question.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	const uid = $props.id();
 
@@ -43,7 +44,7 @@
 		try {
 			const added = await BrowserService.BanSite(site);
 			site = '';
-			done = `Agents can no longer open ${added}.`;
+			done = t('Agents can no longer open {site}.', { site: added });
 		} catch (e) {
 			error = errorText(e);
 		} finally {
@@ -58,7 +59,7 @@
 		error = done = '';
 		try {
 			await BrowserService.UnbanSite(name);
-			done = `Agents can open ${name} again.`;
+			done = t('Agents can open {site} again.', { site: name });
 		} catch (e) {
 			error = errorText(e);
 		} finally {
@@ -74,10 +75,11 @@
 	function askReset() {
 		error = done = '';
 		question = {
-			title: 'Start a new list of banned sites?',
-			description:
-				'The sites that you banned before cannot be read any more. With a new list, agents get the browser again and can open every website that you do not add to it.',
-			action: 'Start a new list',
+			title: t('Start a new list of banned sites?'),
+			description: t(
+				'The sites that you banned before cannot be read any more. With a new list, agents get the browser again and can open every website that you do not add to it.'
+			),
+			action: t('Start a new list'),
 			run: async () => {
 				try {
 					await BrowserService.ResetBannedSites();
@@ -93,24 +95,23 @@
 
 {#if banned || error}
 	<Field.Set class="min-w-0">
-		<Field.Legend>Sites that agents may not open</Field.Legend>
+		<Field.Legend>{t('Sites that agents may not open')}</Field.Legend>
 		<Field.Description>
-			Agents can open every website except these, with every profile for agents. A site counts with its subdomains, on every port. localhost, or
-			127.0.0.1, means this computer. Only the name or address as you enter it is covered, not another one that leads to the same server.
+			{t('Agents can open every website except these, with every profile for agents. A site counts with its subdomains, on every port. localhost, or 127.0.0.1, means this computer. Only the name or address as you enter it is covered, not another one that leads to the same server.')}
 		</Field.Description>
 		<div class="grid gap-3">
 			{#if banned?.lost}
 				<div class="bg-destructive/10 grid justify-items-start gap-2 rounded-lg px-3 py-2">
 					<p class="text-destructive text-sm" role="alert">
-						The list of banned sites is damaged, or was changed outside FoxTerm. No agent gets a browser until you start a new list.
+						{t('The list of banned sites is damaged, or was changed outside FoxTerm. No agent gets a browser until you start a new list.')}
 					</p>
-					<Button variant="outline" size="sm" onclick={askReset}>Start a new list…</Button>
+					<Button variant="outline" size="sm" onclick={askReset}>{t('Start a new list…')}</Button>
 				</div>
 			{/if}
 			{#if banned}
 				<form onsubmit={add} class="flex flex-wrap items-end gap-2">
 					<Field.Field class="min-w-0 flex-1 basis-48">
-						<Field.Label for="{uid}-site">Site</Field.Label>
+						<Field.Label for="{uid}-site">{t('Site')}</Field.Label>
 						<Input
 							bind:ref={input}
 							id="{uid}-site"
@@ -124,28 +125,25 @@
 						/>
 					</Field.Field>
 					<!-- Not disabled while saving, which would take the focus away. -->
-					<Button type="submit" variant="outline" disabled={!site.trim()}>Add site</Button>
+					<Button type="submit" variant="outline" disabled={!site.trim()}>{t('Add site')}</Button>
 				</form>
 			{/if}
 			{#if error}<Field.Error id="{uid}-error" class="wrap-anywhere">{error}</Field.Error>{/if}
 			<p class="sr-only" role="status">{done}</p>
 			{#if banned?.sites?.length}
-				<ul bind:this={list} class="divide-y rounded-lg border" aria-label="Sites that agents may not open">
+				<ul bind:this={list} class="divide-y rounded-lg border" aria-label={t('Sites that agents may not open')}>
 					{#each banned.sites as name, i (name)}
 						<li class="flex items-center gap-3 px-3 py-1.5">
 							<span class="min-w-0 flex-1 text-sm wrap-anywhere">{name}</span>
-							<Button variant="ghost" size="sm" aria-label="Remove {name} from the banned sites" onclick={() => remove(name, i)}>Remove</Button>
+							<Button variant="ghost" size="sm" aria-label={t('Remove {site} from the banned sites', { site: name })} onclick={() => remove(name, i)}>{t('Remove')}</Button>
 						</li>
 					{/each}
 				</ul>
 			{:else if banned && !banned.lost}
-				<p class="text-muted-foreground text-sm">No site is banned.</p>
+				<p class="text-muted-foreground text-sm">{t('No site is banned.')}</p>
 			{/if}
 			<Field.Description>
-				A change closes the browsers that agents are using, and holds from their next action. Windows that you open yourself are not restricted,
-				except ones that open in a browser that agents started. While the list has a site, that browser connects to websites directly, not through
-				the proxy of this computer, and without WebRTC over UDP, which calls and some games use. Also, each time it starts, the service workers and
-				the HTTP cache of the profile are deleted; its logins stay.
+				{t('A change closes the browsers that agents are using, and holds from their next action. Windows that you open yourself are not restricted, except ones that open in a browser that agents started. While the list has a site, that browser connects to websites directly, not through the proxy of this computer, and without WebRTC over UDP, which calls and some games use. Also, each time it starts, the service workers and the HTTP cache of the profile are deleted; its logins stay.')}
 			</Field.Description>
 		</div>
 	</Field.Set>

@@ -3,6 +3,7 @@ import { BrowserService } from '#lib/infra/backend.ts';
 import type { BrowserUse, Info, Project } from '#lib/domain/types.ts';
 import { errorText } from '#lib/domain/errors.ts';
 import { projects } from '#lib/state/projects.svelte.ts';
+import { t } from '#lib/domain/i18n/index.ts';
 
 export type { BrowserUse };
 
@@ -54,7 +55,7 @@ class BrowserUses {
 	/** The uses by terminals of the project. */
 	in(project: Project): Required<TerminalUse>[] {
 		return this.#list.flatMap((u) => {
-			const info = project.terminals?.find((t) => t.id === u.terminal);
+			const info = project.terminals?.find((terminal) => terminal.id === u.terminal);
 			return info ? [{ ...u, info }] : [];
 		});
 	}
@@ -62,7 +63,7 @@ class BrowserUses {
 	/** The use of the profile, if an agent is using it. */
 	ofProfile(profileId: string): TerminalUse | undefined {
 		const use = this.#list.find((u) => u.profile === profileId);
-		return use && { ...use, info: projects.local.flatMap((p) => p.terminals ?? []).find((t) => t.id === use.terminal) };
+		return use && { ...use, info: projects.local.flatMap((p) => p.terminals ?? []).find((info) => info.id === use.terminal) };
 	}
 
 	/** Cuts off every agent that has the browser of the profile. */
@@ -70,7 +71,7 @@ class BrowserUses {
 		this.announcement = this.error = '';
 		try {
 			await BrowserService.Stop(use.profile);
-			this.announcement = `Stopped the browser of ${use.info?.name ?? 'the agent'}.`;
+			this.announcement = t('Stopped the browser of {name}.', { name: use.info?.name ?? t('the agent') });
 		} catch (e) {
 			this.error = errorText(e);
 		}
@@ -80,8 +81,8 @@ class BrowserUses {
 export const browserUses = new BrowserUses();
 
 /** Said where the user can open a page in a browser that agents control. */
-export const watchedWarning = 'Agents control the browser of this profile now. They can see the page you open and what you type in it.';
+export const watchedWarning = () => t('Agents control the browser of this profile now. They can see the page you open and what you type in it.');
 
 /** What the Stop button does, as its tooltip says. */
-export const stopTitle =
-	'Cut off every session that has this browser profile, and close the browser. To give a session the browser again, end it and open it again.';
+export const stopTitle = () =>
+	t('Cut off every session that has this browser profile, and close the browser. To give a session the browser again, end it and open it again.');

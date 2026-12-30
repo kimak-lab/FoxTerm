@@ -6,6 +6,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { hostOf } from '#lib/domain/organizations.ts';
+	import { t } from '#lib/domain/i18n/index.ts';
 
 	/** A server that the user is signed in to without being in an organization there, and what they can do about it. */
 	let { account }: { account: Account } = $props();
@@ -61,38 +62,42 @@
 			<h2 class="truncate font-medium">{host}</h2>
 			<p class="text-muted-foreground wrap-anywhere">{account.person.email || account.person.name}</p>
 		</div>
-		<Button variant="outline" size="sm" aria-label="Sign out of {host}" disabled={busy} onclick={() => attempt(() => OrganizationsService.SignOut(account.id))}>Sign out</Button>
+		<Button variant="outline" size="sm" aria-label={t('Sign out of {server}', { server: host })} disabled={busy} onclick={() => attempt(() => OrganizationsService.SignOut(account.id))}>{t('Sign out')}</Button>
 	</div>
 	{#if error}<p class="text-destructive wrap-anywhere" role="alert">{error}</p>{/if}
 	{#if joined}
-		<p role="status">You are in. FoxTerm opens in a moment.</p>
+		<p role="status">{t('You are in. FoxTerm opens in a moment.')}</p>
 	{:else if result === 'waiting'}
 		<p role="status">
-			The login provider has not confirmed your email address, so an Owner or Admin has to let you in. Tell them that you are waiting.
+			{t('The login provider has not confirmed your email address, so an Owner or Admin has to let you in. Tell them that you are waiting.')}
 		</p>
 	{:else if view && (claimable || view.me.operator)}
 		<form class="grid gap-3" onsubmit={found}>
 			{#if claimable}
-				<p>Nobody runs this server yet. If you have installed it, make the first organization here. Otherwise, ask whoever has.</p>
+				<p>{t('Nobody runs this server yet. If you have installed it, make the first organization here. Otherwise, ask whoever has.')}</p>
 				<Field.Field>
-					<Field.Label for="{uid}-code">Code from the log of the server</Field.Label>
+					<Field.Label for="{uid}-code">{t('Code from the log of the server')}</Field.Label>
 					<Input id="{uid}-code" class="font-mono" bind:value={code} required spellcheck="false" autocomplete="off" />
 				</Field.Field>
 			{:else}
-				<p>You run this server, and are in no organization there. Make one, or join one with an invitation.</p>
+				<p>{t('You run this server, and are in no organization there. Make one, or join one with an invitation.')}</p>
 			{/if}
 			<Field.Field>
-				<Field.Label for="{uid}-name">Name of your organization</Field.Label>
+				<Field.Label for="{uid}-name">{t('Name of your organization')}</Field.Label>
 				<Input id="{uid}-name" bind:value={name} required maxlength={100} autocomplete="off" />
-				<Field.Description>You become its Owner, and can invite others.</Field.Description>
+				<Field.Description>{t('You become its Owner, and can invite others.')}</Field.Description>
 			</Field.Field>
-			<Button type="submit" class="justify-self-start" disabled={busy}>Create organization</Button>
+			<Button type="submit" class="justify-self-start" disabled={busy}>{t('Create organization')}</Button>
 		</form>
 	{:else if view}
-		<p>You are in no organization here. Ask an Owner or Admin to invite {account.person.email || 'you'}, then sign out and sign in again.</p>
+		<p>
+			{account.person.email
+				? t('You are in no organization here. Ask an Owner or Admin to invite {email}, then sign out and sign in again.', { email: account.person.email })
+				: t('You are in no organization here. Ask an Owner or Admin to invite you, then sign out and sign in again.')}
+		</p>
 	{:else if error}
-		<Button variant="outline" size="sm" class="justify-self-start" disabled={busy} onclick={() => attempt(load)}>Try again</Button>
+		<Button variant="outline" size="sm" class="justify-self-start" disabled={busy} onclick={() => attempt(load)}>{t('Try again')}</Button>
 	{:else}
-		<p class="text-muted-foreground" role="status">Loading…</p>
+		<p class="text-muted-foreground" role="status">{t('Loading…')}</p>
 	{/if}
 </section>

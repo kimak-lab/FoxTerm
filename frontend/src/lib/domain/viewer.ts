@@ -4,6 +4,7 @@
  */
 
 import { STRAY_EMOJI_PARTS } from '#lib/domain/names.ts';
+import { formatNumber, t, tn } from './i18n/index.ts';
 
 /** What Go tells about a file, as far as it matters here. */
 export interface FileFacts {
@@ -40,7 +41,7 @@ export const stillRevealed = (seen: string, file: FileFacts, wasGone: boolean): 
 export const cutShort = (before: string, after: string): boolean => after.length < before.length && before.startsWith(after);
 
 export function sizeText(bytes: number): string {
-	if (bytes < 1024) return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`;
+	if (bytes < 1024) return tn(bytes, '{count} byte', '{count} bytes');
 	const units = ['KB', 'MB', 'GB', 'TB'];
 	let value = bytes / 1024;
 	let unit = 0;
@@ -48,14 +49,14 @@ export function sizeText(bytes: number): string {
 		value /= 1024;
 		unit++;
 	}
-	return `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)} ${units[unit]}`;
+	return `${value < 10 ? formatNumber(Math.round(value * 10) / 10) : Math.round(value)} ${units[unit]}`;
 }
 
 /** What the user has to know about the text that is shown. */
 export function notesOf(file: FileFacts): string[] {
 	const notes: string[] = [];
-	if (file.truncated) notes.push(`Only the first 2 MB of this file are shown. The whole file has ${sizeText(file.size)}.`);
-	if (file.replaced) notes.push('This file is not UTF-8. What cannot be read is shown as \uFFFD.');
+	if (file.truncated) notes.push(t('Only the first 2 MB of this file are shown. The whole file has {size}.', { size: sizeText(file.size) }));
+	if (file.replaced) notes.push(t('This file is not UTF-8. What cannot be read is shown as �.'));
 	return notes;
 }
 

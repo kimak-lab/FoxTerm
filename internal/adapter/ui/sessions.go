@@ -12,6 +12,7 @@ import (
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/domain/files"
+	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/usecase/sessions"
@@ -20,6 +21,8 @@ import (
 // SessionService is the API used by the UI. The IDs of projects, terminals, and viewers also tell
 // which computer they belong to.
 type SessionService struct {
+	// lang is the language of the dialogs.
+	lang      func() locale.Lang
 	manager   *sessions.Manager
 	terminals *client.Terminals
 	visible   *notify.Visible
@@ -405,7 +408,7 @@ func (s *SessionService) PickFolder(current string) (string, error) {
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		CanCreateDirectories(true).
-		SetTitle("Choose a project folder").
+		SetTitle(locale.T(langOf(s.lang), "Choose a project folder")).
 		SetDirectory(current).
 		PromptForSingleSelection()
 }

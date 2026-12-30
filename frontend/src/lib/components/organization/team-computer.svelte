@@ -16,6 +16,7 @@
 	import { shell } from '#lib/state/shell.svelte.ts';
 	import { cn } from '#lib/utils.js';
 	import MatchCode from './match-code.svelte';
+	import { t, tm } from '#lib/domain/i18n/index.ts';
 
 	/** What somebody else shares, with only what they let the user do there. */
 	interface Props {
@@ -32,20 +33,20 @@
 	const name = $derived(teamName(c));
 </script>
 
-<Sidebar.Group role="group" aria-label="Shared by {name}" class="border-t">
+<Sidebar.Group role="group" aria-label={t('Shared by {name}', { name })} class="border-t">
 	<div class="flex items-center gap-1 pl-2 text-xs">
 		<UserIcon class="text-muted-foreground size-3.5 shrink-0" />
-		<h2 class="min-w-0 truncate font-medium" title="{c.email ? `${name} (${c.email})` : name}, in {c.organization}">{name}</h2>
+		<h2 class="min-w-0 truncate font-medium" title={t('{name}, in {organization}', { name: c.email ? `${name} (${c.email})` : name, organization: c.organization })}>{name}</h2>
 		<span class={cn('ml-1 min-w-0 flex-1 truncate', online ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')} role="status">
-			{connectionLabel[c.checking ? Connection.Connecting : c.status]}
+			{connectionLabel(c.checking ? Connection.Connecting : c.status)}
 		</span>
 		{#if c.screen.watch}
 			<Button
 				variant="ghost"
 				size="icon-xs"
 				disabled={!online}
-				aria-label="Open screen of {name}"
-				title={c.screen.control ? 'Open screen' : 'Watch the screen'}
+				aria-label={t('Open screen of {name}', { name })}
+				title={c.screen.control ? t('Open screen') : t('Watch the screen')}
 				onclick={() => shell.attempt(() => OrganizationsService.OpenScreen(c.id))}
 			>
 				<ScreenIcon />
@@ -60,26 +61,29 @@
 		<div class="mx-2 my-1 grid gap-1.5 rounded-lg border px-2 py-2 text-xs" role="status">
 			<p>
 				{#if checking.confirm}
-					{c.relayed ? 'This is the first time over the internet.' : 'You get more here than this computer has had before.'} Call {c.person || 'the owner'}, or ask in another way that you trust, whether their FoxTerm shows the same code:
+					{c.relayed ? t('This is the first time over the internet.') : t('You get more here than this computer has had before.')}
+					{c.person
+						? t('Call {name}, or ask in another way that you trust, whether their FoxTerm shows the same code:', { name: c.person })
+						: t('Call the owner, or ask in another way that you trust, whether their FoxTerm shows the same code:')}
 				{:else}
-					{c.person || 'The owner'} has to let this computer in. Their FoxTerm shows the same code:
+					{c.person ? t('{name} has to let this computer in. Their FoxTerm shows the same code:', { name: c.person }) : t('The owner has to let this computer in. Their FoxTerm shows the same code:')}
 				{/if}
 			</p>
 			<MatchCode code={checking.code} class="text-lg" />
 			{#if checking.confirm}
-				<Button variant="outline" size="xs" class="justify-self-start" onclick={() => shell.attempt(() => OrganizationsService.ConfirmCode(c.id, checking.code))}>The codes are the same</Button>
+				<Button variant="outline" size="xs" class="justify-self-start" onclick={() => shell.attempt(() => OrganizationsService.ConfirmCode(c.id, checking.code))}>{t('The codes are the same')}</Button>
 			{:else}
-				<p class="text-muted-foreground">Waiting for {c.person || 'the owner'}…</p>
+				<p class="text-muted-foreground">{c.person ? t('Waiting for {name}…', { name: c.person }) : t('Waiting for the owner…')}</p>
 			{/if}
 		</div>
 	{:else if !online && c.message}
 		<div class="grid gap-1.5 px-2 pt-1 pb-2 text-xs">
-			<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={c.message}>{c.message}</p>
+			<p class="text-muted-foreground line-clamp-6 whitespace-pre-line wrap-anywhere" title={tm(c.message)}>{tm(c.message)}</p>
 			<div class="flex gap-1.5">
 				{#if c.otherKey}
-					<Button variant="outline" size="xs" onclick={() => shell.askTrust(c)}>Trust the new key…</Button>
+					<Button variant="outline" size="xs" onclick={() => shell.askTrust(c)}>{t('Trust the new key…')}</Button>
 				{:else}
-					<Button variant="outline" size="xs" onclick={() => shell.attempt(() => OrganizationsService.RetryComputer(c.id))}>Connect now</Button>
+					<Button variant="outline" size="xs" onclick={() => shell.attempt(() => OrganizationsService.RetryComputer(c.id))}>{t('Connect now')}</Button>
 				{/if}
 			</div>
 		</div>
@@ -93,23 +97,23 @@
 					<span class="truncate">{p.name}</span><span class="sr-only">, {projectRoleName(role)}</span>
 				</Sidebar.MenuButton>
 				{#if role === 'full' && online}
-					<Sidebar.MenuAction aria-label="New terminal in {p.name}" title="New terminal" onclick={() => onnew(p)}><PlusIcon /></Sidebar.MenuAction>
+					<Sidebar.MenuAction aria-label={t('New terminal in {name}', { name: p.name })} title={t('New terminal')} onclick={() => onnew(p)}><PlusIcon /></Sidebar.MenuAction>
 				{/if}
 				<Sidebar.MenuSub class="mr-0 pr-0">
-					{#each p.terminals ?? [] as t (t.id)}
+					{#each p.terminals ?? [] as info (info.id)}
 						<Sidebar.MenuSubItem>
-							<Sidebar.MenuSubButton size="sm" isActive={!settingsOpen && p.id === projects.project?.id && t.name === projects.current?.name}>
+							<Sidebar.MenuSubButton size="sm" isActive={!settingsOpen && p.id === projects.project?.id && info.name === projects.current?.name}>
 								{#snippet child({ props })}
-									<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => onselect(t)}>
-										<KindIcon kind={t.kind} named />
-										<span class="truncate">{t.name}</span>
-										<span class={cn('ml-auto shrink-0', statusColor(t))}>{statusLabel[t.status]}</span>
+									<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => onselect(info)}>
+										<KindIcon kind={info.kind} named />
+										<span class="truncate">{info.name}</span>
+										<span class={cn('ml-auto shrink-0', statusColor(info))}>{statusLabel(info.status)}</span>
 									</button>
 								{/snippet}
 							</Sidebar.MenuSubButton>
 						</Sidebar.MenuSubItem>
 					{:else}
-						<li class="text-muted-foreground px-2 py-1 text-xs">No terminals yet</li>
+						<li class="text-muted-foreground px-2 py-1 text-xs">{t('No terminals yet')}</li>
 					{/each}
 				</Sidebar.MenuSub>
 			</Sidebar.MenuItem>

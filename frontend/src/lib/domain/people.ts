@@ -1,5 +1,6 @@
 /** How others who are connected are shown: their names, initials, colors, and where they are. */
 import type { Someone } from '#lib/domain/types.ts';
+import { t, tn } from './i18n/index.ts';
 
 export type { Someone };
 
@@ -58,16 +59,18 @@ export const atTerminal = (list: readonly Someone[], id: string) =>
 
 /** Who else has a project on display or types in one of its terminals. */
 export const inProject = (list: readonly Someone[], project: { id: string; terminals?: readonly { id: string }[] | null }) =>
-	others(list).filter((p) => p.project === project.id || project.terminals?.some((t) => t.id === p.typing));
+	others(list).filter((p) => p.project === project.id || project.terminals?.some((terminal) => terminal.id === p.typing));
 
 /** "Rani", "Rani and Budi", or "3 people". */
-export const who = (list: readonly Someone[]) =>
-	list.length > 2 ? `${list.length} people` : list.map(nameOf).join(' and ');
+export const who = (list: readonly Someone[]) => {
+	if (list.length > 2) return t('{count} people', { count: list.length });
+	return list.length === 2 ? t('{first} and {second}', { first: nameOf(list[0]), second: nameOf(list[1]) }) : list.map(nameOf).join('');
+};
 
 /** What is said about those who type in a terminal. Empty if nobody does. */
 export function typingText(list: readonly Someone[], terminalId: string) {
 	const typing = others(list).filter((p) => p.typing === terminalId);
-	return typing.length ? `${who(typing)} ${typing.length > 1 ? 'are' : 'is'} typing` : '';
+	return typing.length ? tn(typing.length, '{names} is typing', '{names} are typing', { names: who(typing) }) : '';
 }
 
 /** Where a person is, in the words of this window. */
@@ -76,11 +79,11 @@ export function whereabouts(
 	projects: readonly { id: string; name: string; terminals?: readonly { id: string; name: string }[] | null }[]
 ) {
 	for (const project of projects) {
-		const typing = project.terminals?.find((t) => t.id === p.typing);
-		if (typing) return `Typing in ${project.name} · ${typing.name}`;
+		const typing = project.terminals?.find((terminal) => terminal.id === p.typing);
+		if (typing) return t('Typing in {project} · {terminal}', { project: project.name, terminal: typing.name });
 	}
 	const project = projects.find((q) => q.id === p.project);
-	if (!project) return 'Location not shown';
-	const terminal = project.terminals?.find((t) => t.id === p.terminal);
+	if (!project) return t('Location not shown');
+	const terminal = project.terminals?.find((terminal) => terminal.id === p.terminal);
 	return terminal ? `${project.name} · ${terminal.name}` : project.name;
 }

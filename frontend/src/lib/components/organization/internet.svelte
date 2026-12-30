@@ -8,6 +8,7 @@
 	import { shortName } from '#lib/domain/sharing.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
+	import { formatDate, t, tm } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		account: string;
@@ -28,16 +29,16 @@
 		!info?.on && !info?.own
 			? ''
 			: !settings.current.remoteAccess
-				? 'Off for now, because remote access is off. Turn it on in Settings > Remote access.'
+				? t('Off for now, because remote access is off. Turn it on in Settings > Remote access.')
 				: info.online
 					? info.on
-						? 'Members can reach this computer from anywhere.'
-						: 'Your own computers can reach this one from anywhere.'
+						? t('Members can reach this computer from anywhere.')
+						: t('Your own computers can reach this one from anywhere.')
 					: info.problem
-						? `Not connected to the relay: ${info.problem}`
+						? t('Not connected to the relay: {problem}', { problem: tm(info.problem) })
 						: info.own || organizations.shared.length
-							? 'Connecting to the relay…'
-							: 'This computer connects to the relay once you share something.'
+							? t('Connecting to the relay…')
+							: t('This computer connects to the relay once you share something.')
 	);
 
 	$effect(() => {
@@ -65,14 +66,13 @@
 
 {#if info && (offered || info.on || info.own || approved.length)}
 	<div class="grid gap-4">
-		<p class="text-muted-foreground">How others reach this computer. These choices only apply here, not to other members.</p>
+		<p class="text-muted-foreground">{t('How others reach this computer. These choices only apply here, not to other members.')}</p>
 		{#if offered || info.on}
 		<Field.Field orientation="horizontal">
 			<Field.Content>
-				<Field.Label for="{uid}-on">Allow over the internet</Field.Label>
+				<Field.Label for="{uid}-on">{t('Allow over the internet')}</Field.Label>
 				<Field.Description>
-					Let the people that you share with connect without a VPN, through the relay of the server. It cannot read what it carries. You let in each new computer
-					here, after you have compared a code.
+					{t('Let the people that you share with connect without a VPN, through the relay of the server. It cannot read what it carries. You let in each new computer here, after you have compared a code.')}
 				</Field.Description>
 			</Field.Content>
 			<Switch id="{uid}-on" disabled={busy} bind:checked={() => !!info?.on, (on) => attempt(() => OrganizationsService.SetInternet(account, org, on))} />
@@ -81,10 +81,9 @@
 		{#if offered}
 		<Field.Field orientation="horizontal">
 			<Field.Content>
-				<Field.Label for="{uid}-direct">Leave the relay if possible</Field.Label>
+				<Field.Label for="{uid}-direct">{t('Leave the relay if possible')}</Field.Label>
 				<Field.Description>
-					After a computer was let in, both try to connect directly, which is faster. Then each learns the internet address of the other. This also counts for the
-					computers that others share with you.
+					{t('After a computer was let in, both try to connect directly, which is faster. Then each learns the internet address of the other. This also counts for the computers that others share with you.')}
 				</Field.Description>
 			</Field.Content>
 			<Switch id="{uid}-direct" disabled={busy} bind:checked={() => !!info?.direct, (on) => attempt(() => OrganizationsService.SetDirect(account, org, on))} />
@@ -93,10 +92,9 @@
 		{#if offered || info.own}
 		<Field.Field orientation="horizontal">
 			<Field.Content>
-				<Field.Label for="{uid}-own">Your own computers too</Field.Label>
+				<Field.Label for="{uid}-own">{t('Your own computers too')}</Field.Label>
 				<Field.Description>
-					Your other computers reach this one without a VPN as well, with everything that they can do in the same network. Add them there first: a new one cannot be added
-					over the internet. Both have to be in this organization.
+					{t('Your other computers reach this one without a VPN as well, with everything that they can do in the same network. Add them there first: a new one cannot be added over the internet. Both have to be in this organization.')}
 				</Field.Description>
 			</Field.Content>
 			<Switch id="{uid}-own" disabled={busy} bind:checked={() => !!info?.own, (on) => attempt(() => OrganizationsService.SetOwn(account, org, on))} />
@@ -104,19 +102,19 @@
 		{/if}
 		{#if status}<p class="text-sm wrap-anywhere" role="status">{status}</p>{/if}
 		{#if approved.length}
-			<ul class="grid gap-2" aria-label="Computers that you have let in">
+			<ul class="grid gap-2" aria-label={t('Computers that you have let in')}>
 				{#each approved as a (`${a.member} ${a.device}`)}
 					<li class="flex items-center gap-3 text-sm">
 						<div class="min-w-0 flex-1">
-							<p class="wrap-anywhere">{a.computer || 'A computer'} <span class="text-muted-foreground">of {shortName(a.name)}</span></p>
-							<p class="text-muted-foreground">let in on {new Date(a.added).toLocaleDateString([], { dateStyle: 'medium' })}</p>
+							<p class="wrap-anywhere">{a.computer || t('A computer')} <span class="text-muted-foreground">{t('of {name}', { name: shortName(a.name) })}</span></p>
+							<p class="text-muted-foreground">{t('let in on {date}', { date: formatDate(a.added) })}</p>
 						</div>
 						<Button
 							variant="outline"
 							size="sm"
 							disabled={busy}
-							aria-label="Remove {a.computer} of {shortName(a.name)}"
-							onclick={() => attempt(() => OrganizationsService.Disapprove(account, org, a.member, a.device))}>Remove</Button
+							aria-label={t('Remove {computer} of {name}', { computer: a.computer, name: shortName(a.name) })}
+							onclick={() => attempt(() => OrganizationsService.Disapprove(account, org, a.member, a.device))}>{t('Remove')}</Button
 						>
 					</li>
 				{/each}
@@ -125,9 +123,9 @@
 		{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
 	</div>
 {:else if info}
-	<p class="text-muted-foreground">The server of this organization has no relay. Others reach this computer only in the same network or over a VPN.</p>
+	<p class="text-muted-foreground">{t('The server of this organization has no relay. Others reach this computer only in the same network or over a VPN.')}</p>
 {:else if error}
 	<p class="text-destructive wrap-anywhere" role="alert">{error}</p>
 {:else}
-	<p class="text-muted-foreground" role="status">Loading…</p>
+	<p class="text-muted-foreground" role="status">{t('Loading…')}</p>
 {/if}

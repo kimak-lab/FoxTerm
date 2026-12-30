@@ -17,6 +17,7 @@ export { Status as Connection } from '../../../bindings/foxterm/internal/adapter
 export { AgentMode, Role as ShareRole } from '../../../bindings/foxterm/internal/domain/access';
 export { Install, Kind as BrowserKind } from '../../../bindings/foxterm/internal/domain/browser';
 export { Extension, Kind as ScreenKind } from '../../../bindings/foxterm/internal/domain/screen';
+export { Lang } from '../../../bindings/foxterm/internal/domain/locale';
 export { Kind, Status } from '../../../bindings/foxterm/internal/domain/session';
 export { OtherSessions, Theme } from '../../../bindings/foxterm/internal/domain/settings';
 export { Reason as LockReason } from '../../../bindings/foxterm/internal/usecase/orgs';

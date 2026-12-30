@@ -197,10 +197,11 @@ func (a *App) Open(parts Parts) error {
 	a.parts = parts
 	a.people = &presence{host: parts.Host, computers: parts.Computers, others: parts.OrgComputers}
 	a.notices = newNotifier(wailsDesktop{notifications.New()}, func() settings.Notifications { return a.prefs.get().Notifications })
+	a.notices.lang = a.prefs.lang
 	a.notices.organization = func(projectID string) string {
 		return organizationOf(parts.Guests, parts.Organizations.Memberships, projectID)
 	}
-	a.screens = &screenWindows{computers: parts.Computers, others: parts.OrgComputers, dark: func() bool { return a.prefs.Get().Dark }}
+	a.screens = &screenWindows{computers: parts.Computers, others: parts.OrgComputers, dark: func() bool { return a.prefs.Get().Dark }, lang: a.prefs.lang}
 	updates := &UpdateService{version: a.cfg.Version, updatable: a.cfg.Updatable, enabled: func() bool { return a.prefs.get().CheckUpdates }}
 	a.app = application.New(application.Options{
 		Name:        title,
@@ -208,6 +209,7 @@ func (a *App) Open(parts Parts) error {
 		Icon:        a.cfg.Icon,
 		Services: []application.Service{
 			application.NewService(&SessionService{
+				lang:    a.prefs.lang,
 				manager: parts.Manager, terminals: parts.Terminals, visible: a.visible, looked: a.looked, presence: a.people,
 				watcher: parts.Watcher, find: parts.FindFiles,
 			}),
@@ -217,7 +219,7 @@ func (a *App) Open(parts Parts) error {
 			application.NewService(&RemoteAccessService{host: parts.Host}),
 			application.NewService(&RemoteComputersService{computers: parts.Computers, screens: a.screens, gate: parts.Gate}),
 			application.NewService(&OrganizationsService{
-				orgs: parts.Organizations, door: parts.Door, guests: parts.Guests, computers: parts.OrgComputers, host: parts.Host, relays: parts.Relays, screens: a.screens, projects: parts.Manager.Projects, modes: parts.Manager.Modes,
+				lang: a.prefs.lang, orgs: parts.Organizations, door: parts.Door, guests: parts.Guests, computers: parts.OrgComputers, host: parts.Host, relays: parts.Relays, screens: a.screens, projects: parts.Manager.Projects, modes: parts.Manager.Modes,
 			}),
 			application.NewService(&NotificationService{notifier: a.notices}),
 			application.NewService(&BrowserService{
