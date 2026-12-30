@@ -118,7 +118,7 @@
 					<div class="min-w-0 flex-1">
 						<p class="wrap-anywhere">{o.name}</p>
 						<!-- The commands of the server need it. -->
-						<p class="text-muted-foreground font-mono text-xs wrap-anywhere select-text">{o.id}</p>
+						<p class="text-muted-foreground font-mono text-xs wrap-anywhere">ID: <span class="select-text">{o.id}</span></p>
 						{#if o.relayed}<p class="text-muted-foreground text-xs">Over the internet this month: {traffic(o.relayed)}{o.relayLimit ? ` of ${traffic(o.relayLimit)}` : ''}</p>{/if}
 					</div>
 					{#if o.restored}
