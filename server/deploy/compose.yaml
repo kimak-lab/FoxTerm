@@ -79,12 +79,21 @@ services:
     profiles: [relay]
     command: [relay]
     restart: unless-stopped
+    # Only for a server behind Traefik, see the guide: Traefik passes the check of the certificate on to the relay. The
+    # relay then has FOXTERM_RELAY_TLS=auto, while the API has no FOXTERM_TLS.
+    labels:
+      traefik.enable: "${FOXTERM_RELAY_TRAEFIK:-false}"
+      traefik.tcp.routers.foxterm-relay.entrypoints: websecure
+      traefik.tcp.routers.foxterm-relay.rule: "HostSNI(`${FOXTERM_RELAY_HOST:-relay.invalid}`)"
+      traefik.tcp.routers.foxterm-relay.tls.passthrough: "true"
+      traefik.tcp.routers.foxterm-relay.service: foxterm-relay
+      traefik.tcp.services.foxterm-relay.loadbalancer.server.port: "443"
     environment:
       FOXTERM_RELAY_URL:
       FOXTERM_RELAY_SECRET:
       FOXTERM_RELAY_MBIT:
       FOXTERM_RELAY_API: unix:/run/foxterm-relay/api.sock
-      FOXTERM_TLS:
+      FOXTERM_TLS: ${FOXTERM_RELAY_TLS:-${FOXTERM_TLS:-}}
       FOXTERM_ACME_DIRECTORY:
       FOXTERM_TLS_CERT:
       FOXTERM_TLS_KEY:

@@ -122,6 +122,24 @@ Two computers whose routers allow it leave the relay after a moment and send to 
 
 The relay ends a connection within a few seconds after somebody was removed. If it cannot ask the API for 30 seconds, it ends all of them.
 
+### Behind Traefik
+
+The relay cannot be behind a reverse proxy that ends HTTPS. With Traefik on the same computer, it can have a name and a certificate of its own, and Traefik passes on only the check of that certificate:
+
+1. Make a second name for this computer, such as `relay.example.com`, and open port 8443 for TCP **and** UDP.
+2. Put the service `relay` in the network of Traefik, which needs the entry point `websecure` on port 443 and its Docker provider.
+3. Add to `.env`, and run `docker compose up -d`:
+
+   ```
+   FOXTERM_RELAY_URL=https://relay.example.com:8443
+   COMPOSE_PROFILES=relay
+   FOXTERM_RELAY_TLS=auto
+   FOXTERM_RELAY_TRAEFIK=true
+   FOXTERM_RELAY_HOST=relay.example.com
+   ```
+
+If Traefik gets certificates with the TLS challenge itself, turn on `allowACMEByPass` for the entry point `websecure`.
+
 ## Backups
 
 There are three parts. Keep the third one away from the other two: with all of them, somebody could make certificates for your organizations.
