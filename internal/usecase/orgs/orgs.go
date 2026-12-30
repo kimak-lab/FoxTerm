@@ -588,6 +588,18 @@ func (s *Service) Ticket(ctx context.Context, account, organization, host string
 	return get[api.Ticket](ctx, s, account, "POST", org.Path(api.PathTicket, organization), api.TicketRequest{Host: host})
 }
 
+// IsNotFound reports whether a server has answered that there is no such thing.
+func IsNotFound(err error) bool { return code(err) == api.CodeNotFound }
+
+// About asks the server of an account what it can do.
+func (s *Service) About(ctx context.Context, account string) (api.Server, error) {
+	a, ok, err := s.find(func(a org.Account) bool { return a.ID == account })
+	if err != nil || !ok {
+		return api.Server{}, errors.Join(err, errors.New("You are not signed in to this server anymore."))
+	}
+	return s.cfg.Server.About(ctx, a.Address)
+}
+
 // Key returns the key of this computer for an account. It has to prove each use of a ticket.
 func (s *Service) Key(account string) (ed25519.PrivateKey, error) {
 	if err := s.cfg.Refuse(); err != nil {

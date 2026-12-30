@@ -38,8 +38,9 @@ type internet struct {
 	On []Place `json:"on"`
 	// Relayed are the organizations where connections always stay on the relay.
 	Relayed []Place `json:"relayed,omitempty"`
-	// Own are the organizations whose relay the other computers of the user may take to this one, see SetOwn.
-	Own      []Place    `json:"own,omitempty"`
+	// NotOwn are the organizations whose relay the other computers of the user may not take to this one, see SetOwn. Versions
+	// before 0.16 had a list of those that may, which is not read anymore.
+	NotOwn   []Place    `json:"notOwn,omitempty"`
 	Approved []Approval `json:"approved"`
 }
 
@@ -62,9 +63,9 @@ func (s *Store) changeInternet(takes bool, fn func(*internet) error) error {
 		return errors.New("Nothing can be shared from this FoxTerm.")
 	}
 	s.mu.Lock()
-	next := internet{On: slices.Clone(s.internet.On), Relayed: slices.Clone(s.internet.Relayed), Own: slices.Clone(s.internet.Own), Approved: slices.Clone(s.internet.Approved)}
+	next := internet{On: slices.Clone(s.internet.On), Relayed: slices.Clone(s.internet.Relayed), NotOwn: slices.Clone(s.internet.NotOwn), Approved: slices.Clone(s.internet.Approved)}
 	err := fn(&next)
-	same := err == nil && slices.Equal(next.On, s.internet.On) && slices.Equal(next.Relayed, s.internet.Relayed) && slices.Equal(next.Own, s.internet.Own) && slices.Equal(next.Approved, s.internet.Approved)
+	same := err == nil && slices.Equal(next.On, s.internet.On) && slices.Equal(next.Relayed, s.internet.Relayed) && slices.Equal(next.NotOwn, s.internet.NotOwn) && slices.Equal(next.Approved, s.internet.Approved)
 	if err == nil && (!same || s.internetUnsaved) {
 		if err = write(s.cfg.Internet, next); err == nil || takes {
 			s.internet, s.internetUnsaved = next, err != nil
@@ -99,18 +100,15 @@ func (s *Store) Internet(p Place) bool {
 	return slices.Contains(s.internet.On, p)
 }
 
-// SetOwn lets the other computers of the user connect through the relay of an organization, or not. Only the ones that were
-// approved in the same network can: the relay carries that connection, and neither it nor the organization decides about it.
+// SetOwn lets the other computers of the user connect through the relay of an organization, or not. That is on until the user
+// turns it off. A computer that is not in the list of devices yet gets into it if the organization says that it belongs to the
+// same member. After that, the organization can only take it out again.
 func (s *Store) SetOwn(p Place, on bool) error {
 	return s.changeInternet(!on, func(next *internet) error {
-		next.Own = slices.DeleteFunc(next.Own, func(o Place) bool { return o == p })
+		next.NotOwn = slices.DeleteFunc(next.NotOwn, func(o Place) bool { return o == p })
 		if !on {
-			return nil
+			next.NotOwn = append(next.NotOwn, p)
 		}
-		if !slices.ContainsFunc(s.known, func(o organization) bool { return o.is(p.Account, p.Org) }) {
-			return errUnknownYet
-		}
-		next.Own = append(next.Own, p)
 		return nil
 	})
 }
@@ -119,7 +117,20 @@ func (s *Store) SetOwn(p Place, on bool) error {
 func (s *Store) Own(p Place) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Contains(s.internet.Own, p) && s.goodLocked(p)
+	return s.ownLocked(p)
+}
+
+func (s *Store) ownLocked(p Place) bool {
+	return s.cfg.Internet != nil && !slices.Contains(s.internet.NotOwn, p) && s.goodLocked(p)
+}
+
+// Gone reports whether a computer that an organization has said is the user's is not anymore: it or the member was removed, or
+// this computer has left the organization. While a new key waits for the user, nobody can say that, and so nothing is gone.
+func (s *Store) Gone(v access.Via) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.known, func(o organization) bool { return o.is(v.Account, v.Org) })
+	return i < 0 || s.known[i].revokes(Visitor{Guest: v.Guest, Generation: revocation.All, Device: v.Device})
 }
 
 func (s *Store) goodLocked(p Place) bool {
@@ -157,8 +168,8 @@ func (s *Store) OnInternet() []Place {
 			return g.Account == p.Account && g.Org == p.Org && s.screenCountsLocked(g)
 		})
 	})
-	for _, p := range s.internet.Own {
-		if !slices.Contains(out, p) {
+	for _, o := range s.known {
+		if p := (Place{o.Account, o.Org}); s.ownLocked(p) && !slices.Contains(out, p) {
 			out = append(out, p)
 		}
 	}
@@ -234,7 +245,7 @@ func (s *Store) forgetInternet(gone func(account, org string) bool) error {
 	return s.changeInternet(true, func(next *internet) error {
 		next.On = slices.DeleteFunc(next.On, func(p Place) bool { return gone(p.Account, p.Org) })
 		next.Relayed = slices.DeleteFunc(next.Relayed, func(p Place) bool { return gone(p.Account, p.Org) })
-		next.Own = slices.DeleteFunc(next.Own, func(p Place) bool { return gone(p.Account, p.Org) })
+		next.NotOwn = slices.DeleteFunc(next.NotOwn, func(p Place) bool { return gone(p.Account, p.Org) })
 		next.Approved = slices.DeleteFunc(next.Approved, func(a Approval) bool { return gone(a.Account, a.Org) })
 		return nil
 	})

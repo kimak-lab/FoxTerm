@@ -7,6 +7,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import OwnComputers from '#lib/components/remote/own-computers.svelte';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { t, tm } from '#lib/domain/i18n/index.ts';
 
@@ -63,21 +64,29 @@
 <Dialog.Root open onOpenChange={(open) => !open && onclose()}>
 	<Dialog.Content
 		class="sm:max-w-md"
-		onOpenAutoFocus={(e) => {
-			// Not the link, which comes first.
-			e.preventDefault();
-			document.getElementById('address')?.focus();
-		}}
 		onInteractOutside={(e) => call && e.preventDefault()}
 	>
-		<form onsubmit={submit} class="grid gap-4">
+		<div class="grid gap-4">
 			<Dialog.Header>
 				<Dialog.Title>{t('Add computer')}</Dialog.Title>
 				<Dialog.Description>
-					{t('Use the terminals of another computer of yours. On that computer, open Settings > Remote access in FoxTerm, turn it on, and choose Add a device.')}
+					{t('Use the terminals of another computer of yours.')}
 					<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>{t('How to set it up')}</button>
 				</Dialog.Description>
 			</Dialog.Header>
+			<OwnComputers
+				disabled={!!call}
+				onadded={(id) => {
+					onadded(id);
+					onclose();
+				}}
+			/>
+		</div>
+		<form onsubmit={submit} class="grid gap-4 border-t pt-4" aria-labelledby="by-address">
+			<div class="grid gap-1">
+				<h3 id="by-address" class="text-sm font-medium">{t('Add by address')}</h3>
+				<p class="text-muted-foreground text-sm">{t('In your local network or a VPN. On the other computer, open Settings > Remote access, and choose Add a device.')}</p>
+			</div>
 			{#if call}
 				<div class="grid gap-1 rounded-lg border px-4 py-3 text-sm" role="status">
 					{#if code}

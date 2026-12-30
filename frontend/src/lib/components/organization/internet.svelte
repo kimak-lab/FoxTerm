@@ -26,17 +26,15 @@
 
 	const approved = $derived(info?.approved ?? []);
 	const status = $derived(
-		!info?.on && !info?.own
+		!info?.on
 			? ''
 			: !settings.current.remoteAccess
 				? t('Off for now, because remote access is off. Turn it on in Settings > Remote access.')
 				: info.online
-					? info.on
-						? t('Members can reach this computer from anywhere.')
-						: t('Your own computers can reach this one from anywhere.')
+					? t('Members can reach this computer from anywhere.')
 					: info.problem
 						? t('Not connected to the relay: {problem}', { problem: tm(info.problem) })
-						: info.own || organizations.shared.length
+						: organizations.shared.length
 							? t('Connecting to the relay…')
 							: t('This computer connects to the relay once you share something.')
 	);
@@ -64,9 +62,9 @@
 	}
 </script>
 
-{#if info && (offered || info.on || info.own || approved.length)}
+{#if info && (offered || info.on || approved.length)}
 	<div class="grid gap-4">
-		<p class="text-muted-foreground">{t('How others reach this computer. These choices only apply here, not to other members.')}</p>
+		<p class="text-muted-foreground">{t('How others reach this computer. These choices only apply here, not to other members. For your own computers, see Settings > Remote access.')}</p>
 		{#if offered || info.on}
 		<Field.Field orientation="horizontal">
 			<Field.Content>
@@ -87,17 +85,6 @@
 				</Field.Description>
 			</Field.Content>
 			<Switch id="{uid}-direct" disabled={busy} bind:checked={() => !!info?.direct, (on) => attempt(() => OrganizationsService.SetDirect(account, org, on))} />
-		</Field.Field>
-		{/if}
-		{#if offered || info.own}
-		<Field.Field orientation="horizontal">
-			<Field.Content>
-				<Field.Label for="{uid}-own">{t('Your own computers too')}</Field.Label>
-				<Field.Description>
-					{t('Your other computers reach this one without a VPN as well, with everything that they can do in the same network. Add them there first: a new one cannot be added over the internet. Both have to be in this organization.')}
-				</Field.Description>
-			</Field.Content>
-			<Switch id="{uid}-own" disabled={busy} bind:checked={() => !!info?.own, (on) => attempt(() => OrganizationsService.SetOwn(account, org, on))} />
 		</Field.Field>
 		{/if}
 		{#if status}<p class="text-sm wrap-anywhere" role="status">{status}</p>{/if}

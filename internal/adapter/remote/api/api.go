@@ -55,6 +55,10 @@ const (
 	FeatureDraftSend = "draft-send"
 	// FeatureDirect means that a host can try to connect without the relay, see Direct.
 	FeatureDirect = "direct"
+	// FeatureOwnJoin means that a host takes OwnJoin. A client says with it that its connection is only for that.
+	FeatureOwnJoin = "own-join"
+	// FeatureNearby means that a host answers Nearby.
+	FeatureNearby = "nearby"
 	// FeatureComments means that the app knows the operations for comments. A client must not send them to
 	// a host without it. A host sends the event CommentsChanged only to a client that has asked for it.
 	FeatureComments = "comments"
@@ -307,6 +311,10 @@ const (
 	EnrollClosed  Code = "enroll-closed"
 	EnrollBusy    Code = "enroll-busy"
 	EnrollRefused Code = "enroll-refused"
+	// OwnRefused means that the host does not take this computer for one of its owner, and OwnBlocked that the owner has removed
+	// it there.
+	OwnRefused Code = "own-refused"
+	OwnBlocked Code = "own-blocked"
 	// NotShared, Removed, and ClockWrong are only for guests: nothing is shared with them, the organization has removed
 	// them, or a clock is wrong.
 	NotShared  Code = "not-shared"
@@ -938,4 +946,32 @@ const Direct = "direct"
 // Places are the addresses of a computer on the internet, each with a port that was opened only for this.
 type Places struct {
 	Addresses []string `json:"addresses"`
+}
+
+// OwnJoin has OwnJoinArgs, and is answered with OwnJoined. It is the only request on a connection with the certificates of an
+// organization, through its relay: a computer of the owner gets into the list of devices with it, without a code. The
+// certificates say that both belong to the same member, and each side shows that its other key belongs to the same computer.
+const OwnJoin = "own-join"
+
+type OwnJoinArgs struct {
+	// Key is the one that the client connects with from then on, and Proof is from wire.Conn.Vouch.
+	Key   []byte `json:"key"`
+	Proof []byte `json:"proof"`
+	Name  string `json:"name"`
+}
+
+type OwnJoined struct {
+	// Key is the one of the host.
+	Key   []byte `json:"key"`
+	Proof []byte `json:"proof"`
+}
+
+// Nearby has no arguments, and is answered with NearbyPlaces: where the host can be reached without a relay. A client must not
+// send it to a host without FeatureNearby.
+const Nearby = "nearby"
+
+// NearbyPlaces are the addresses of a host in local networks and VPNs, and its port.
+type NearbyPlaces struct {
+	Addresses []string `json:"addresses"`
+	Port      int      `json:"port"`
 }

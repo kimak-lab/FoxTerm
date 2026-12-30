@@ -54,6 +54,8 @@ type Sharing struct {
 	// computer, and accept waits for the connection. It is nil if connections always stay on the relay.
 	// It is also for the other computers of the owner.
 	Hole func(ctx context.Context, p guests.Place, from []string) (mine []string, accept func(context.Context) (net.Conn, error), err error)
+	// OnOwn is called when a computer of the owner has got into the list of devices by itself, see ownjoin.go.
+	OnOwn func(access.Device)
 	// OnScreen is called when a guest starts to watch the screen.
 	OnScreen func(GuestConnection)
 	// NoScreens reports whether the relay of an organization does not carry screens. It can be nil.
@@ -192,8 +194,17 @@ func (s *Server) serveGuest(ctx context.Context, raw net.Conn, tls *wire.Conn, k
 	if fromRelay && from == nil && why == nil && s.cfg.Sharing.Hole != nil && s.cfg.Sharing.Store.Direct(place(visitor.Guest)) {
 		hello.Features = append(hello.Features, api.FeatureDirect)
 	}
+	if fromRelay && from == nil {
+		hello.Features = append(hello.Features, api.FeatureOwnJoin)
+	}
 	_, theirs, err := wire.Welcome(tls, hello)
 	if err != nil {
+		return
+	}
+	if slices.Contains(theirs.Features, api.FeatureOwnJoin) {
+		if fromRelay && from == nil {
+			s.joinOwn(tls, k)
+		}
 		return
 	}
 	if why == nil {
@@ -369,6 +380,7 @@ func (s *Server) allGuests() []*guestConn {
 // GuestsChanged ends what guests may not see anymore. Call it after every change of Sharing.Store.
 func (s *Server) GuestsChanged() {
 	s.recheckAsking()
+	s.expel()
 	s.checkOwn()
 	s.drafts.check("") // also of guests who have left
 	for _, g := range s.allGuests() {

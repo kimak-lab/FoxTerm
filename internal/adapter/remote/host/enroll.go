@@ -146,7 +146,7 @@ func (s *Server) enroll(c *conn, name string) error {
 		return nil
 	}
 	if c.relay != nil {
-		return errEnrollClosed // only in the same network, also for a device that was in the list a moment ago
+		return errEnrollClosed // with a code only in the same network, see ownjoin.go for the other way
 	}
 	r := &request{id: rand.Text(), conn: c, name: access.CleanName(name), answer: make(chan error, 1)}
 	s.mu.Lock()

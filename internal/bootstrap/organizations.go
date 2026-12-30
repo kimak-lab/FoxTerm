@@ -178,7 +178,7 @@ func (t *team) gate() *host.Sharing {
 	if t.guests == nil {
 		return nil
 	}
-	return &host.Sharing{Store: t.guests, OnMeet: t.window.GuestMet, OnAsk: t.window.GuestAsks, OnScreen: t.window.GuestSeesScreen, NoScreens: t.ways.noScreens, Hole: t.ways.digForGuest, OnEvent: t.orgs.Happened, Cert: func(organization string) (ed25519.PrivateKey, []byte, error) {
+	return &host.Sharing{Store: t.guests, OnMeet: t.window.GuestMet, OnAsk: t.window.GuestAsks, OnOwn: t.window.OwnJoined, OnScreen: t.window.GuestSeesScreen, NoScreens: t.ways.noScreens, Hole: t.ways.digForGuest, OnEvent: t.orgs.Happened, Cert: func(organization string) (ed25519.PrivateKey, []byte, error) {
 		return t.orgs.Certificate("", organization, cert.Host)
 	}}
 }
@@ -307,7 +307,7 @@ func ownHosts(list []orgs.Membership) []client.OrgHost {
 	for _, m := range list {
 		for _, h := range m.Hosts {
 			if h.Own && h.Member == m.Member {
-				out = append(out, client.OrgHost{Account: m.Account, Org: m.Org, Member: h.Member, Device: h.Device})
+				out = append(out, client.OrgHost{Account: m.Account, Org: m.Org, Organization: m.Name, Name: h.Name, Member: h.Member, Device: h.Device})
 			}
 		}
 	}
@@ -319,7 +319,9 @@ func (t *team) internet() *client.Internet {
 	if t.guests == nil {
 		return nil
 	}
-	return &client.Internet{Open: t.ways.toHost, Hole: t.ways.digToHost, Direct: t.guests.Direct, Hosts: func() []client.OrgHost {
+	return &client.Internet{Addrs: local.Addrs, Open: t.ways.toHost, Identify: t.guests.Identify, Cert: func(account, organization string) (ed25519.PrivateKey, []byte, error) {
+		return t.orgs.Certificate(account, organization, cert.Client)
+	}, Hole: t.ways.digToHost, Direct: t.guests.Direct, Hosts: func() []client.OrgHost {
 		list, err := t.orgs.Memberships()
 		if err != nil {
 			return nil

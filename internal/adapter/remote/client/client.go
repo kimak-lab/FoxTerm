@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -45,6 +46,8 @@ type Config struct {
 	// App is the version of this app.
 	App  string
 	Open Open
+	// OpenNear connects to an address of Host.Nearby. Without it, that is done like in Dial.
+	OpenNear func(context.Context, netip.AddrPort) (net.Conn, error)
 	// OnOutput is called in order for each viewer.
 	OnOutput func(session.Output)
 	// OnChange is called when State has changed.
@@ -69,6 +72,8 @@ type Config struct {
 	guest *asGuest
 	// own is how a computer of the user is reached over the internet, or nil, see ownrelay.go.
 	own *ownWay
+	// onWhere is told when Device or Nearby of Host have changed. It can be nil.
+	onWhere func(Host)
 }
 
 // Status is the state of the connection.
@@ -461,6 +466,9 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	c.signalScreen()
 	if slices.Contains(hello.Features, api.FeaturePresence) {
 		go c.present(l)
+	}
+	if cfg.guest == nil && slices.Contains(hello.Features, api.FeatureNearby) {
+		go c.learnNearby(ctx, l)
 	}
 	for _, w := range watches {
 		go func() {
@@ -956,6 +964,8 @@ func Pair(ctx context.Context, cfg Config, deviceName string, onCode func(code s
 		}
 		return Host{}, err
 	}
-	host.ID, host.Key = strings.ToLower(rand.Text()[:10]), conn.Peer
+	host.ID, host.Key = newHostID(), conn.Peer
 	return host, nil
 }
+
+func newHostID() string { return strings.ToLower(rand.Text()[:10]) }

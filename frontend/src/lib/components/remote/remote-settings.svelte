@@ -11,6 +11,7 @@
 	import { Switch } from '#lib/components/ui/switch/index.js';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
+	import OverInternet from '#lib/components/remote/over-internet.svelte';
 	import AgentAccess from '#lib/components/remote/agent-access.svelte';
 	import Confirm from '#lib/components/common/confirm.svelte';
 	import type { Question } from '#lib/domain/question.ts';
@@ -29,6 +30,7 @@
 	let agentsOn = $state<string>();
 
 	const devices = $derived(access?.devices ?? []);
+	const blocked = $derived(access?.blocked ?? []);
 	const agentsDevice = $derived(devices.find((d) => d.id === agentsOn));
 	const request = $derived(access?.enrolment?.request);
 	const requestId = $derived(request?.id);
@@ -84,8 +86,8 @@
 
 	function connection(d: DeviceInfo) {
 		const list = access?.connections?.filter((c) => c.deviceId === d.id) ?? [];
-		if (!list.length) return t('Approved on {date}', { date: formatDateTime(d.added) });
-		return t('Connected from {addresses} since {time}', { addresses: [...new Set(list.map((c) => c.address))].join(', '), time: formatTime(list[0].since) });
+		if (!list.length) return d.own ? t('Let in with your account on {date}', { date: formatDateTime(d.added) }) : t('Approved on {date}', { date: formatDateTime(d.added) });
+		return t('Connected from {addresses} since {time}', { addresses: [...new Set(list.map((c) => (c.relayed ? t('the internet') : c.address)))].join(', '), time: formatTime(list[0].since) });
 	}
 
 	const portsOf = (d: DeviceInfo) => access?.ports?.filter((p) => p.deviceId === d.id) ?? [];
@@ -134,7 +136,7 @@
 		question = {
 			title: t('Remove {name}?', { name: d.name }),
 			description:
-				t('It is disconnected right away and cannot connect again. What it has already seen or copied cannot be taken back.'),
+				t('It is disconnected right away and cannot connect again, also not with your account. What it has already seen or copied cannot be taken back. If somebody else has it, sign it out in the organization too.'),
 			action: t('Remove device'),
 			run: () => RemoteAccessService.RemoveDevice(d.id)
 		};
@@ -144,7 +146,7 @@
 		question = {
 			title: t('Replace the key of this computer?'),
 			description:
-				t('All devices are disconnected and removed. Each of them has to remove this computer and add it again. Do this if someone else may have copied the files of FoxTerm.'),
+				t('All devices are disconnected and removed, and none comes back by itself. Allow each of them again here, or add it with a code, and then remove this computer there and add it again. Do this if someone else may have copied the files of FoxTerm.'),
 			action: t('Replace key'),
 			run: () => RemoteAccessService.ReplaceKey()
 		};
@@ -160,25 +162,26 @@
 			<Field.Content>
 				<Field.Label for="remote-access">{t('Let your other computers connect')}</Field.Label>
 				<Field.Description>
-					{t('From your local network or a VPN, on the port below. A computer that you approve can do everything that you can do here: type, answer permission dialogs, and open shells. While this is on, closing the window only hides it.')}
+					{t('From your local network, a VPN, or over the internet. A computer that is in the list below can do everything that you can do here: type, answer permission dialogs, and open shells. While this is on, closing the window only hides it.')}
 					<button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(GUIDE)}>{t('How to set it up')}</button>
 				</Field.Description>
 			</Field.Content>
 			<Switch id="remote-access" disabled={busy} bind:checked={() => settings.current.remoteAccess, turn} />
 		</Field.Field>
+		<OverInternet />
 		<SettingsInput
 			id="remote-port"
 			label={t('Port')}
 			numeric
 			class="w-28"
 			value={settings.current.remotePort}
-			description={t('UDP, and TCP for networks that block UDP. A firewall on this computer must let both in. If you change it, add this computer again on the others, with the new port.')}
+			description={t('For the local network and VPNs: UDP, and TCP for networks that block UDP. A firewall on this computer must let both in. If you change it, add this computer again on the others, with the new port.')}
 			onsave={(port) => settings.save(() => ({ remotePort: Number(port) }))}
 		/>
 	</Field.Group>
 </Field.Set>
 
-{#if access?.on || devices.length}
+{#if access?.on || devices.length || blocked.length}
 	<Field.Set>
 		<Field.Legend>{t('Devices')}</Field.Legend>
 		<div class="grid gap-3">
@@ -262,6 +265,26 @@
 			{/if}
 		</div>
 	</Field.Set>
+
+	{#if blocked.length}
+		<Field.Set>
+			<Field.Legend>{t('Removed devices')}</Field.Legend>
+			<p class="text-muted-foreground text-sm">{t('They are not let in, also not with your account.')}</p>
+			<ul class="grid gap-2" aria-label={t('Removed devices')}>
+				{#each blocked as b (b.id)}
+					<li class="flex items-center gap-3 text-sm">
+						<div class="min-w-0 flex-1">
+							<p class="truncate">{b.name}</p>
+							<p class="text-muted-foreground">{t('Removed on {date}', { date: formatDateTime(b.at) })}</p>
+						</div>
+						<Button variant="outline" size="sm" disabled={busy} aria-label={t('Allow {name} again', { name: b.name })} onclick={() => attempt(() => RemoteAccessService.AllowAgain(b.id))}>
+							{t('Allow again')}
+						</Button>
+					</li>
+				{/each}
+			</ul>
+		</Field.Set>
+	{/if}
 
 	{#if access?.on}<ScreenSharing stopped={access.screenStopped} clipboard={access.screenClipboard} />{/if}
 

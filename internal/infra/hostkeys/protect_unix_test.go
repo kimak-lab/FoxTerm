@@ -56,7 +56,7 @@ func TestOnlyTheOwnerCanRead(t *testing.T) {
 		}
 		return err
 	})
-	if err != nil || n != 6 {
+	if err != nil || n != 7 { // with the list of removed devices
 		t.Error(n, err)
 	}
 }

@@ -22,8 +22,13 @@ type Host struct {
 	// ID is made on this computer. The IDs of its projects and terminals start with it.
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Address is the name or the IP address of the computer, with its port if that is not the usual one.
+	// Address is the name or the IP address of the computer, with its port if that is not the usual one. It is empty for one
+	// that was added without it, see AddOwn.
 	Address string `json:"address"`
+	// Device is the one that an organization knows the computer by, if it was reached that way. It is only a hint: Key decides.
+	Device string `json:"device,omitempty"`
+	// Nearby are the addresses with ports that the computer had in local networks and VPNs when it was last connected.
+	Nearby []string `json:"nearby,omitempty"`
 	// Editors lets editors here open projects of it. The user of it must allow that too.
 	Editors bool `json:"editors,omitzero"`
 	// Key is the one that the computer had when it was added.
@@ -67,7 +72,7 @@ func OpenHosts(folder Folder) (*Hosts, error) {
 		return nil, fmt.Errorf("the list of computers is corrupt: %w", err)
 	}
 	h.list = slices.DeleteFunc(h.list, func(o Host) bool {
-		return len(o.Key) != ed25519.PublicKeySize || o.ID == "" || o.Address == ""
+		return len(o.Key) != ed25519.PublicKeySize || o.ID == "" || o.Address == "" && o.Device == ""
 	})
 	for i, o := range h.list {
 		h.list[i].Address = withoutSSH(o.Address)
@@ -111,6 +116,19 @@ func (h *Hosts) Put(host Host) error {
 	} else {
 		next = append(next, host)
 	}
+	return h.saveLocked(next)
+}
+
+// where changes only where a computer is, and nothing if it was removed meanwhile.
+func (h *Hosts) where(id, device string, nearby []string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	next := slices.Clone(h.list)
+	i := slices.IndexFunc(next, func(o Host) bool { return o.ID == id })
+	if i < 0 {
+		return nil
+	}
+	next[i].Device, next[i].Nearby = device, nearby
 	return h.saveLocked(next)
 }
 

@@ -269,8 +269,10 @@ type Internet struct {
 	Own bool `json:"own"`
 	// Online means that this computer is connected to the relay, and Problem says why not. Both are empty while there is
 	// no reason to be: remote access is off, or nothing is shared.
-	Online   bool              `json:"online"`
-	Problem  string            `json:"problem"`
+	Online  bool   `json:"online"`
+	Problem string `json:"problem"`
+	// NoRelay means that the server of the organization has none.
+	NoRelay  bool              `json:"noRelay"`
 	Approved []guests.Approval `json:"approved"`
 }
 
@@ -282,7 +284,7 @@ func (s *OrganizationsService) Internet(account, org string) Internet {
 	out.On, out.Direct, out.Own, out.Approved = s.guests.Internet(out.Place), s.guests.Direct(out.Place), s.guests.Own(out.Place), s.guests.Approvals(out.Place)
 	for _, r := range s.relays.State() {
 		if r.Place == out.Place {
-			out.Online, out.Problem = r.Online, r.Problem
+			out.Online, out.Problem, out.NoRelay = r.Online, r.Problem, r.NoRelay
 		}
 	}
 	return out
@@ -296,7 +298,7 @@ func (s *OrganizationsService) SetInternet(account, org string, on bool) error {
 	return s.guests.SetInternet(guests.Place{Account: account, Org: org}, on)
 }
 
-// SetOwn lets the other computers of the user connect over the internet, or not. Each has to be approved here already.
+// SetOwn lets the other computers of the user connect over the internet, or not. New ones get in by themselves that way.
 func (s *OrganizationsService) SetOwn(account, org string, on bool) error {
 	if s.guests == nil {
 		return errNotSharing
@@ -529,6 +531,19 @@ func (a *App) GuestMet(g host.GuestConnection) {
 		}
 	}
 	a.notices.queue("guest-"+g.Device, guestMessage(a.prefs.lang(), g, names, types, a.prefs.get().Notifications.Sound))
+}
+
+// OwnJoined tells the user that another computer got in with their account, whatever else they want to be told about: it may
+// be somebody else who has it.
+func (a *App) OwnJoined(d access.Device) {
+	if a.notices == nil {
+		return
+	}
+	lang := a.prefs.lang()
+	id := "own-" + d.ID
+	a.notices.queue(id, &message{id: id, sound: a.prefs.get().Notifications.Sound,
+		title: notices.Plain(locale.T(lang, "%s can use this computer now", notices.Shorten(d.Name, 2*notices.NameLength))),
+		body:  locale.T(lang, "It is signed in with your account. If that was not you, remove it in Settings > Remote access, and sign it out in the organization.")})
 }
 
 // GuestSeesScreen tells the user each time that somebody else starts to watch the screen, whatever else they want to be told

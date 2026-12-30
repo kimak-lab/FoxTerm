@@ -2,9 +2,12 @@ package client
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"net"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -12,18 +15,25 @@ import (
 	"foxterm/internal/adapter/remote/api"
 	"foxterm/internal/adapter/remote/wire"
 	"foxterm/internal/usecase/guests"
+	"foxterm/protocol/cert"
 )
 
 // Internet is how this computer reaches the other ones of its user over the internet: through the relay of an organization that
 // the user has joined on both. The relay only carries the connection. That it is the right computer shows its key, which this one
-// knows since the user has approved it there in the same network.
+// knows since it was added, see Add and AddOwn.
 type Internet struct {
+	// Addrs returns the addresses of this computer, which are not those of another one. It can be nil.
+	Addrs func() ([]netip.Addr, error)
 	// Hosts returns the user's computers that allow this, as the servers say. None of it is trusted, and which one is which only
 	// shows once one has answered.
 	Hosts func() []OrgHost
 	Open  func(ctx context.Context, h OrgHost) (net.Conn, error)
 	// Hole is OrgConfig.Hole, or nil.
 	Hole func(ctx context.Context, h OrgHost) (mine []string, dial func(ctx context.Context, to []string) (net.Conn, error), close func(), err error)
+	// Cert returns the key and the certificate of this computer in an organization, and Identify says whom one belongs to. They
+	// are only for adding a computer, see AddOwn.
+	Cert     func(account, org string) (ed25519.PrivateKey, []byte, error)
+	Identify func(org string, shown []*x509.Certificate, side cert.Side) (guests.Visitor, error)
 	// Direct reports whether the user lets connections leave the relay.
 	Direct func(guests.Place) bool
 }
@@ -51,10 +61,10 @@ type ownWay struct {
 // way says how a connection goes.
 type way struct{ relayed, direct bool }
 
-// hosts returns whom to ask, the most likely first. sure means that the first was the right one before.
-func (w *ownWay) hosts() (list []OrgHost, sure bool) {
+// hosts returns whom to ask, the most likely first.
+func (w *ownWay) hosts() (list []OrgHost) {
 	if w == nil || w.internet == nil {
-		return nil, false
+		return nil
 	}
 	w.mu.Lock()
 	last := w.last
@@ -62,9 +72,8 @@ func (w *ownWay) hosts() (list []OrgHost, sure bool) {
 	list = slices.Clone(w.internet.Hosts())
 	if i := slices.IndexFunc(list, func(h OrgHost) bool { return last != "" && h.Device == last }); i >= 0 {
 		list[0], list[i] = list[i], list[0]
-		sure = true
 	}
-	return list[:min(len(list), maxOwnTried)], sure
+	return list[:min(len(list), maxOwnTried)]
 }
 
 type ownResult struct {
@@ -75,8 +84,7 @@ type ownResult struct {
 
 // dialOwn is dial for a computer of the user: at its address, and through a relay if that does not answer soon.
 func dialOwn(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Conn, hello wire.Hello, how way, err error) {
-	hosts, sure := cfg.own.hosts()
-	r := raceOwn(ctx, cfg, accept, hosts, sure)
+	r := raceOwn(ctx, cfg, accept, cfg.own.hosts())
 	if r.err != nil {
 		return nil, hello, how, r.err
 	}
@@ -100,8 +108,8 @@ func dialOwn(ctx context.Context, cfg Config, accept wire.Accept) (conn *wire.Co
 }
 
 // raceOwn returns the first connection that has proved to be with the right computer. The host does nothing with another one,
-// because that does not greet.
-func raceOwn(ctx context.Context, cfg Config, accept wire.Accept, hosts []OrgHost, sure bool) ownResult {
+// because that does not greet. The local network and a VPN have a moment before the relay: they are faster.
+func raceOwn(ctx context.Context, cfg Config, accept wire.Accept, hosts []OrgHost) ownResult {
 	if len(hosts) == 0 {
 		return byAddress(ctx, cfg, accept)
 	}
@@ -111,7 +119,7 @@ func raceOwn(ctx context.Context, cfg Config, accept wire.Accept, hosts []OrgHos
 	started := make(chan struct{})
 	var once sync.Once
 	start := func() { once.Do(func() { close(started) }) }
-	if sure {
+	if cfg.Host.Address == "" && len(cfg.Host.Nearby) == 0 {
 		start()
 	}
 	later := time.AfterFunc(relayAfter, start)
@@ -160,7 +168,49 @@ func whyNoOwn(a, b error) error {
 	return errNoOwnAnswer
 }
 
+// byAddress tries the address that the user has entered, and the ones that the computer had before.
 func byAddress(ctx context.Context, cfg Config, accept wire.Accept) ownResult {
+	if cfg.Host.Address == "" {
+		conn, err := dialNear(ctx, cfg)
+		return ownResult{conn: conn, err: err}
+	} else if len(cfg.Host.Nearby) == 0 {
+		return byEntered(ctx, cfg, accept)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	entered, nearby := make(chan ownResult, 1), make(chan ownResult, 1)
+	go func() { entered <- byEntered(ctx, cfg, accept) }()
+	go func() {
+		conn, err := dialNear(ctx, cfg)
+		nearby <- ownResult{conn: conn, err: err}
+	}()
+	late := func(other <-chan ownResult) {
+		cancel()
+		if o := <-other; o.err == nil {
+			o.conn.NetConn().Close()
+		}
+	}
+	select {
+	case r := <-entered:
+		if r.err == nil {
+			go late(nearby)
+			return r
+		}
+		defer cancel()
+		if n := <-nearby; n.err == nil {
+			return n
+		}
+		return r // only this one says what the user can do something about
+	case n := <-nearby:
+		if n.err == nil {
+			go late(entered)
+			return n
+		}
+		defer cancel()
+		return <-entered
+	}
+}
+
+func byEntered(ctx context.Context, cfg Config, accept wire.Accept) ownResult {
 	raw, err := cfg.Open(ctx, cfg.Host.Address)
 	if err != nil {
 		return ownResult{err: err}

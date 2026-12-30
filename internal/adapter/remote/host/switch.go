@@ -232,7 +232,8 @@ func (w *Switch) set(on bool, port int) error {
 	}
 	next := New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange,
 		OnPresence: w.cfg.OnPresence, OnControl: w.cfg.OnControl, OnNews: w.cfg.OnNews, Identify: w.cfg.Identify, drafts: w.drafts,
-		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, Editors: w.cfg.Editors, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs, Sharing: w.cfg.Sharing})
+		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, Editors: w.cfg.Editors, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs, Port: port, Sharing: w.cfg.Sharing})
+	next.expel() // what has changed while it was off
 	// Before the old port is closed, which stays if this one cannot be used.
 	opened, err := w.cfg.Listen(port, next.Admit)
 	if err != nil {
@@ -246,6 +247,7 @@ func (w *Switch) set(on bool, port int) error {
 	w.server, w.listener, w.port = next, opened, port
 	next.SetWindow(w.window)
 	w.mu.Unlock()
+	next.expel() // what has changed since, of which only w.server is told
 	go next.Serve(opened)
 	if l, ok := opened.(interface{ Guests() net.Listener }); ok && w.cfg.Sharing != nil {
 		go next.ServeGuests(l.Guests())
@@ -411,6 +413,8 @@ type SwitchState struct {
 	// Problem says why it is not on although the settings say so.
 	Problem string       `json:"problem"`
 	Devices []DeviceInfo `json:"devices"`
+	// Blocked are the computers that were removed and cannot get in by themselves again.
+	Blocked []BlockedInfo `json:"blocked"`
 	// ScreenStopped means that the user has stopped sharing the screen, so that no device can open it.
 	ScreenStopped bool `json:"screenStopped"`
 	// ScreenClipboard means that whoever has control of the screen can copy and paste between the computers.
@@ -427,19 +431,31 @@ type DeviceInfo struct {
 	Agents AgentAccess `json:"agents"`
 	// Editors tells whether editors on the device may open projects of this computer.
 	Editors bool `json:"editors"`
+	// Own means that it got in by itself, because an organization says that it belongs to the owner.
+	Own bool `json:"own"`
+}
+
+// BlockedInfo is a computer that the owner has removed.
+type BlockedInfo struct {
+	ID   string    `json:"id"`
+	Name string    `json:"name"`
+	At   time.Time `json:"at"`
 }
 
 // State also has the devices while remote access is off, so that one can be removed before it is
 // turned on again.
 func (w *Switch) State() (SwitchState, error) {
-	out := SwitchState{Devices: []DeviceInfo{}, State: State{Connections: []Connection{}, Ports: []ActivePort{}, Editors: []ActiveEditor{}}}
+	out := SwitchState{Devices: []DeviceInfo{}, Blocked: []BlockedInfo{}, State: State{Connections: []Connection{}, Ports: []ActivePort{}, Editors: []ActiveEditor{}}}
 	store, err := w.open(false)
 	if err != nil {
 		return out, err
 	}
 	if store != nil {
 		for _, d := range store.Devices() {
-			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added, Agents: agentAccess(w.cfg.Manager, d), Editors: d.Editors})
+			out.Devices = append(out.Devices, DeviceInfo{ID: d.ID, Name: d.Name, Added: d.Added, Agents: agentAccess(w.cfg.Manager, d), Editors: d.Editors, Own: d.Via != nil})
+		}
+		for _, b := range store.Blocked() {
+			out.Blocked = append(out.Blocked, BlockedInfo{ID: b.ID, Name: b.Name, At: b.At})
 		}
 		out.ScreenStopped, out.ScreenClipboard = store.ScreenStopped(), store.ScreenClipboard()
 	}

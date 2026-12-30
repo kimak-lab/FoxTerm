@@ -393,22 +393,23 @@ func (s *Store) Version(account, org string) (epoch, number int64) {
 func (s *Store) Forget(account string, keep ...string) error {
 	gone := func(a, org string) bool { return a == account && !slices.Contains(keep, org) }
 	// The grants go first: without them, the rest gives no access. Each counts also if it cannot be written.
-	if err := errors.Join(
+	// What is left on the disk then is taken by Only.
+	failed := errors.Join(
 		s.Take(func(g access.Grant) bool { return gone(g.Account, g.Org) }),
 		s.TakeScreen(func(g access.ScreenGrant) bool { return gone(g.Account, g.Org) }),
-	); err != nil {
-		return err
-	}
-	if err := errors.Join(s.forgetInternet(gone), s.forgetHomes(gone)); err != nil {
-		return err
-	}
+		s.forgetInternet(gone), s.forgetHomes(gone))
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	next := slices.DeleteFunc(slices.Clone(s.known), func(o organization) bool { return gone(o.Account, o.Org) })
-	if len(next) == len(s.known) {
-		return nil
+	left := len(next) != len(s.known)
+	var err error
+	if left {
+		err = s.keepLocked(next)
 	}
-	return s.keepLocked(next)
+	s.mu.Unlock()
+	if left {
+		s.cfg.OnChange() // the computers of the user that came in through it, see Gone
+	}
+	return errors.Join(failed, err)
 }
 
 // Only ends everything with other accounts than these. One can be left if the app was killed while the user signed out, and
@@ -425,7 +426,7 @@ func (s *Store) Only(accounts ...string) error {
 	for _, g := range s.screens {
 		gone = append(gone, g.Account)
 	}
-	for _, p := range slices.Concat(s.internet.On, s.internet.Own) {
+	for _, p := range slices.Concat(s.internet.On, s.internet.NotOwn) {
 		gone = append(gone, p.Account)
 	}
 	for _, a := range s.internet.Approved {

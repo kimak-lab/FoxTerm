@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"slices"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ type Store struct {
 	mu      sync.Mutex
 	key     ed25519.PrivateKey
 	devices []access.Device
+	blocked []access.Blocked // see own.go
 	screen  screenChoice
 	// screenSaved is false if the file does not have what screen says. screenHolds counts HoldScreen.
 	screenSaved bool
@@ -55,18 +57,21 @@ func Open(vault access.Vault) (*Store, error) {
 		}
 	}
 	body, err := vault.Devices().Read()
-	if errors.Is(err, fs.ErrNotExist) {
-		return s, nil
-	} else if err != nil {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
 	// Unlike for the settings, there is no safe guess for a list that cannot be read.
-	if err := json.Unmarshal(body, &s.devices); err != nil {
-		return nil, fmt.Errorf("the list of devices is corrupt: %w", err)
+	if err == nil {
+		if err := json.Unmarshal(body, &s.devices); err != nil {
+			return nil, fmt.Errorf("the list of devices is corrupt: %w", err)
+		}
 	}
 	s.devices = slices.DeleteFunc(s.devices, func(d access.Device) bool {
 		return len(d.Key) != ed25519.PublicKeySize || d.ID != access.DeviceID(d.Key)
 	})
+	if err := s.loadBlocked(); err != nil {
+		return nil, err
+	}
 	return s, nil
 }
 
@@ -228,7 +233,7 @@ func (s *Store) SetEditors(id string, on bool) error {
 	})
 }
 
-// Add approves a device under the name that the owner chose.
+// Add approves a device under the name that the owner chose. One that was removed is not blocked anymore.
 func (s *Store) Add(key ed25519.PublicKey, name string) (access.Device, error) {
 	if len(key) != ed25519.PublicKeySize {
 		return access.Device{}, errors.New("not a key")
@@ -237,25 +242,29 @@ func (s *Store) Add(key ed25519.PublicKey, name string) (access.Device, error) {
 		return access.Device{}, errors.New("Enter a name for the device.")
 	}
 	d := access.Device{ID: access.DeviceID(key), Name: name, Role: access.Owner, Key: key, Added: time.Now().UTC().Truncate(time.Second)}
-	return d, s.change(func(list []access.Device) ([]access.Device, error) {
+	err := s.change(func(list []access.Device) ([]access.Device, error) {
 		if slices.ContainsFunc(list, func(o access.Device) bool { return o.ID != d.ID && o.Name == name }) {
 			return nil, fmt.Errorf("Another device is already called %q.", name)
 		}
 		return append(slices.DeleteFunc(list, func(o access.Device) bool { return o.ID == d.ID }), d), nil
 	})
+	if err == nil {
+		if err := s.Unblock(d.ID); err != nil {
+			log.Printf("cannot save that a device is not blocked anymore: %v", err) // it is in the list, which is what counts
+		}
+	}
+	return d, err
 }
 
-// Remove takes all rights from a device.
+// Remove takes all rights from a device, and from every other one that is the same computer, and blocks it.
 func (s *Store) Remove(id string) error {
-	return s.change(func(list []access.Device) ([]access.Device, error) {
-		return slices.DeleteFunc(list, func(d access.Device) bool { return d.ID == id }), nil
-	})
+	return s.block(func(d access.Device) bool { return d.ID == id })
 }
 
 // ReplaceKey gives this computer a new key and removes all devices, so that they have to be approved
-// again.
+// again. None gets in by itself: the owner does this if somebody may have the files of FoxTerm.
 func (s *Store) ReplaceKey() error {
-	if err := s.change(func([]access.Device) ([]access.Device, error) { return nil, nil }); err != nil {
+	if err := s.block(func(access.Device) bool { return true }); err != nil {
 		return err
 	}
 	key, err := s.vault.ReplaceKey()

@@ -11,6 +11,7 @@ import (
 
 	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/adapter/remote/h3"
+	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/orgs"
 	"foxterm/protocol/api"
@@ -163,5 +164,12 @@ func (t *tickets) noScreens(p guests.Place) bool {
 
 // asHost is how this computer waits for others.
 func (t *tickets) asHost(ctx context.Context, p guests.Place, path, join string) (net.Conn, error) {
-	return t.dial(ctx, p, "", path, join)
+	c, err := t.dial(ctx, p, "", path, join)
+	if err != nil && orgs.IsNotFound(err) {
+		// The server says this also while it does not know yet what this computer shares.
+		if about, e := t.orgs.About(ctx, p.Account); e == nil && !about.Relay {
+			return nil, host.ErrNoRelay
+		}
+	}
+	return c, err
 }

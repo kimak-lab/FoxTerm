@@ -42,7 +42,11 @@ func (c *Client) CheckEditors(ctx context.Context) error {
 
 // OpenEditor connects for an editor. again tells that the editor connects by itself.
 func (c *Client) OpenEditor(ctx context.Context, id editor.ID, again bool) (*EditorLink, error) {
-	conn, hello, err := dial(withHello(ctx, api.EditorHello(c.cfg.App)), c.cfg, wire.Pin(c.cfg.Host.Key))
+	cfg := c.cfg
+	c.mu.Lock()
+	cfg.Host = c.host // with where it is now
+	c.mu.Unlock()
+	conn, hello, err := dial(withHello(ctx, api.EditorHello(cfg.App)), cfg, wire.Pin(cfg.Host.Key))
 	if err != nil {
 		return nil, err
 	}

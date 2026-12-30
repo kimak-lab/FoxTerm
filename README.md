@@ -194,7 +194,7 @@ The panel also shows [files of another computer](docs/remote-access.md#read-file
 
 ### Remote access
 
-FoxTerm can show the projects and terminals of another computer of yours. They connect over HTTP/3, and need no ssh server. Turn on **Settings > Remote access** on that computer, then choose **Add computer** in the sidebar of this one. Both must be in the same local network or VPN. [The guide](docs/remote-access.md) explains how to set it up, and what it does and does not protect.
+FoxTerm can show the projects and terminals of another computer of yours. They connect over HTTP/3, and need no ssh server. Turn on **Settings > Remote access** on that computer, then choose **Add computer** in the sidebar of this one. Both must be signed in to the same organization with your account, or be in the same local network or VPN. [The guide](docs/remote-access.md) explains how to set it up, and what it does and does not protect.
 
 You can also [open a port of that computer](docs/remote-access.md#open-a-port-of-the-host), such as a dev server, on `localhost` of this one. It is only open while you turn it on.
 

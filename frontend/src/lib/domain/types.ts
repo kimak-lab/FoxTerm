@@ -17,7 +17,7 @@ export type {
 	Person,
 	Someone
 } from '../../../bindings/foxterm/internal/adapter/remote/api';
-export type { OrgState as TeamComputer, Port, State as Computer } from '../../../bindings/foxterm/internal/adapter/remote/client';
+export type { OrgState as TeamComputer, OwnComputer, Port, State as Computer } from '../../../bindings/foxterm/internal/adapter/remote/client';
 export type { ActiveEditor, ActivePort, DeviceInfo, GuestConnection, GuestRequest, ScreenSharing, SwitchState } from '../../../bindings/foxterm/internal/adapter/remote/host';
 export type { Event as AccessEvent } from '../../../bindings/foxterm/internal/domain/access';
 export type {

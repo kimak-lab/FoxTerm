@@ -125,7 +125,7 @@ Agents cannot use the projects of others, and cannot share yours.
 
 ## Over the internet
 
-This needs no VPN and no open port, but a server that has a [relay](../server/docs/install.md#connections-over-the-internet). It is off until you turn it on.
+This needs no VPN and no open port, but a server that has a [relay](../server/docs/install.md#connections-over-the-internet). For the people that you share with, it is off until you turn it on.
 
 1. The owner of the project opens **Settings > Organizations**, and turns on **Allow over the internet** in the **This computer** tab of the organization.
 2. The first time, both see a code: the other person in the sidebar, and the owner after selecting **Compare the code…** at the top of the window.
@@ -143,13 +143,9 @@ If the codes are different, do not confirm: somebody may be between you.
 
 ### Your own computers
 
-Your own computers can use the relay too, to reach [this one](remote-access.md) without a VPN:
+Your own computers reach each other [through the relay](remote-access.md#over-the-internet) too. This is on by default while remote access is on, and needs no code: a computer that is signed in to the same organization with your account can [be added](remote-access.md#connect) without anybody at the other one. You can turn it off with **Over the internet** in **Settings > Remote access**.
 
-1. Add this computer on the other one [in the same network](remote-access.md#connect). A new computer cannot be added over the internet.
-2. Sign in to the same organization on both.
-3. On this computer, turn on **Your own computers too** in **Settings > Organizations**, in the **This computer** tab.
-
-They can then do everything here that they can do in the same network. The organization has no say in this, and its members get nothing from it: only the devices in the list under **Settings > Remote access** get in. The server learns that these two computers connect, and when.
+They can then do everything that they can do in the same network. The organization has no say in this, and its members get nothing from it. But whoever controls the server or your account can add a computer as yours. The server learns which computers have this on, that two of them connect, and when.
 
 ## Take access away
 
@@ -159,7 +155,7 @@ They can then do everything here that they can do in the same network. The organ
 | Remove a member, or one of your own devices, in **Settings > Organizations** | A moment later on each computer that reaches the server |
 | Take somebody out of a group | A moment later on each computer that reaches the server |
 | Turn off **Allow over the internet** | At once, for everybody who came that way |
-| Turn off **Your own computers too** | At once, for your devices that came that way |
+| Turn off **Over the internet** in **Settings > Remote access** | At once, for your devices that came that way |
 | **Stop** next to the person in **Settings > Remote access**, under **Screen** | At once, for the screen |
 | Remove a computer from the list below that setting | At once, if it came over the internet or had full access. It can still watch in the same network |
 | Turn off remote access | At once, for everybody |

@@ -33,6 +33,18 @@ func AllowedAddr(a netip.Addr) bool {
 // plain removes what does not matter for comparing: a zone, and an IPv4 address written as IPv6.
 func plain(a netip.Addr) netip.Addr { return a.Unmap().WithZone("") }
 
+// Reachable returns the addresses of a computer that others in its networks can use, as text, and in the same order each time.
+func Reachable(addrs []netip.Addr, most int) []string {
+	out := []string{}
+	for _, a := range addrs {
+		if a = plain(a); AllowedAddr(a) && !a.IsLoopback() && !a.IsLinkLocalUnicast() && len(out) < most {
+			out = append(out, a.String())
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // ErrAddress means that a connection does not come from another computer in a local network or VPN.
 var ErrAddress = errors.New("the connection does not come from a local network or a VPN")
 

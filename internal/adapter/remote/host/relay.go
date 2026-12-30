@@ -3,6 +3,7 @@ package host
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"strings"
@@ -36,6 +37,7 @@ type relayLink struct {
 	stop    context.CancelFunc
 	online  bool
 	problem string
+	none    bool // the server has no relay
 }
 
 // RelayState is what the window shows about one organization.
@@ -43,6 +45,8 @@ type RelayState struct {
 	guests.Place
 	Online  bool   `json:"online"`
 	Problem string `json:"problem"`
+	// NoRelay means that the server has none.
+	NoRelay bool `json:"noRelay"`
 }
 
 const (
@@ -54,6 +58,13 @@ const (
 
 // relayRetry is the time between attempts. The last one repeats. It is shorter in tests.
 var relayRetry = []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 15 * time.Second}
+
+// ErrNoRelay is what Dial returns if the server of an organization has no relay. That is no problem: the computers in the same
+// network and in a VPN do not need it.
+var ErrNoRelay = errors.New("the server has no relay")
+
+// noRelayRetry is for a server that gets one.
+const noRelayRetry = 10 * time.Minute
 
 func NewRelays(cfg RelaysConfig) *Relays {
 	return &Relays{cfg: cfg, list: map[guests.Place]*relayLink{}}
@@ -98,15 +109,15 @@ func (r *Relays) State() []RelayState {
 	defer r.mu.Unlock()
 	out := []RelayState{}
 	for p, l := range r.list {
-		out = append(out, RelayState{Place: p, Online: l.online, Problem: l.problem})
+		out = append(out, RelayState{Place: p, Online: l.online, Problem: l.problem, NoRelay: l.none})
 	}
 	return out
 }
 
-func (r *Relays) set(l *relayLink, online bool, problem string) {
+func (r *Relays) set(l *relayLink, online bool, problem string, none bool) {
 	r.mu.Lock()
-	changed := l.online != online || l.problem != problem
-	l.online, l.problem = online, problem
+	changed := l.online != online || l.problem != problem || l.none != none
+	l.online, l.problem, l.none = online, problem, none
 	r.mu.Unlock()
 	if changed {
 		r.cfg.OnChange()
@@ -129,9 +140,14 @@ func (r *Relays) keep(ctx context.Context, p guests.Place, l *relayLink) {
 		if err != nil {
 			problem = err.Error()
 		}
-		r.set(l, false, problem)
+		again := relayRetry[min(attempt, len(relayRetry)-1)]
+		none := errors.Is(err, ErrNoRelay)
+		if none {
+			problem, again = "", noRelayRetry
+		}
+		r.set(l, false, problem, none)
 		select {
-		case <-time.After(relayRetry[min(attempt, len(relayRetry)-1)]):
+		case <-time.After(again):
 		case <-ctx.Done():
 		}
 	}
@@ -177,7 +193,7 @@ func (r *Relays) wait(ctx context.Context, p guests.Place, l *relayLink, joined 
 		}
 		if !online {
 			online = true
-			r.set(l, true, "")
+			r.set(l, true, "", false)
 		}
 		code := strings.TrimSpace(string(line))
 		if code == "" || len(code) > maxCode {

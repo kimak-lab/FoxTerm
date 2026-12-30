@@ -42,6 +42,9 @@ func (s *RemoteAccessService) Refuse(requestID string) error { return s.host.Ref
 // RemoveDevice takes all rights from a device and disconnects it.
 func (s *RemoteAccessService) RemoveDevice(id string) error { return s.host.RemoveDevice(id) }
 
+// AllowAgain lets a computer of the user that was removed get in by itself again.
+func (s *RemoteAccessService) AllowAgain(id string) error { return s.host.AllowAgain(id) }
+
 // SetAgents changes which projects agents on a device may use here, and whether the user is asked before
 // their prompts are sent. closeSessions also closes the
 // sessions that they lose access to.
@@ -159,6 +162,20 @@ type AddResult struct {
 	ID string `json:"id"`
 	// Message says why it failed.
 	Message string `json:"message"`
+}
+
+// OwnComputers returns the other computers of the user that can be added without an address.
+func (s *RemoteComputersService) OwnComputers() []client.OwnComputer {
+	return s.computers.OwnComputers()
+}
+
+// AddOwn adds one of them. It needs nothing from the user on the other one.
+func (s *RemoteComputersService) AddOwn(ctx context.Context, account, org, device string) AddResult {
+	id, err := s.computers.AddOwn(ctx, account, org, device)
+	if err != nil {
+		return AddResult{Message: err.Error()}
+	}
+	return AddResult{ID: id}
 }
 
 // Add waits until the user has approved this computer on the other one. Meanwhile, the event

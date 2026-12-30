@@ -416,6 +416,7 @@ func (a *app) everything(project session.Project, terminal string) map[string]an
 		"draft-close":    api.OfTerminal{Terminal: terminal},
 		"draft-send":     api.DraftSendArgs{Terminal: terminal, Draft: "x", Text: "x", Empty: true},
 		"draft-ask":      api.DraftAskArgs{Terminal: terminal, Draft: "x"},
+		"nearby":         struct{}{},
 		"comment-counts": struct{}{}, "comment-list": api.OfTerminal{Terminal: terminal},
 		"comment-add":     api.CommentAddArgs{Terminal: terminal, Text: "x"},
 		"comment-resolve": api.CommentResolveArgs{Terminal: terminal, Thread: "x", Resolved: true},

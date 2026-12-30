@@ -35,20 +35,14 @@ func (s *Store) Report(account, org string, projects []session.Project, addrs []
 		}
 	}
 	p := Place{account, org}
-	out.Own = slices.Contains(s.internet.Own, p) && s.goodLocked(p)
+	out.Own = s.ownLocked(p)
 	out.Relay = len(out.Shares) > 0 && slices.Contains(s.internet.On, p)
 	s.mu.Unlock()
 	if len(out.Shares) == 0 {
-		return out // the other computers of the user know the address already
+		return out // the other computers of the user ask this one for its addresses
 	}
 	out.Port = port
-	for _, a := range addrs {
-		a = a.Unmap()
-		if access.AllowedAddr(a) && !a.IsLoopback() && !a.IsLinkLocalUnicast() && len(out.Addresses) < maxAddresses {
-			out.Addresses = append(out.Addresses, a.WithZone("").String())
-		}
-	}
-	slices.Sort(out.Addresses) // the system can return them in another order
+	out.Addresses = access.Reachable(addrs, maxAddresses)
 	return out
 }
 

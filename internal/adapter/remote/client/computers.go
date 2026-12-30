@@ -257,7 +257,7 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 		return err
 	}
 	one := Start(Config{
-		Host: h, Key: key, desk: c.desk, own: c.way(), App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
+		Host: h, Key: key, desk: c.desk, own: c.way(h), onWhere: c.keepWhere, App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
 		OnPresence: c.cfg.OnPresence, OnControl: c.cfg.OnControl, OnControlNews: c.cfg.OnControlNews,
 		OnDraft:    c.cfg.OnDraft,
 		OnComments: c.cfg.OnComments,
@@ -273,11 +273,11 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 	return nil
 }
 
-func (c *Computers) way() *ownWay {
+func (c *Computers) way(h Host) *ownWay {
 	if c.cfg.Internet == nil {
 		return nil
 	}
-	return &ownWay{internet: c.cfg.Internet}
+	return &ownWay{internet: c.cfg.Internet, last: h.Device}
 }
 
 func (c *Computers) onProjects(computer string, projects []session.Project) {
@@ -335,13 +335,13 @@ func (c *Computers) Add(ctx context.Context, name, address string, onCode func(s
 		return "", err
 	}
 	// Before the user goes to the other computer, not after.
-	known := func(match func(Host) bool) (id string) {
+	known := func(match func(Host) bool) (old Host) {
 		if i := slices.IndexFunc(hosts.List(), match); i >= 0 {
-			id = hosts.List()[i].ID
+			old = hosts.List()[i]
 		}
-		return id
+		return old
 	}
-	if err := hosts.CheckName(known(func(h Host) bool { return h.Address == address }), name); err != nil {
+	if err := hosts.CheckName(known(func(h Host) bool { return h.Address == address }).ID, name); err != nil {
 		return "", err
 	}
 	key, err := c.cfg.Folder.DeviceKey()
@@ -357,8 +357,8 @@ func (c *Computers) Add(ctx context.Context, name, address string, onCode func(s
 	c.changing.Lock()
 	defer c.changing.Unlock()
 	// The same computer again gets the new name and address, and is not listed twice.
-	if id := known(func(o Host) bool { return o.Key.Equal(h.Key) }); id != "" {
-		h.ID = id
+	if old := known(func(o Host) bool { return o.Key.Equal(h.Key) }); old.ID != "" {
+		h.ID, h.Device, h.Nearby = old.ID, old.Device, old.Nearby
 	}
 	if err := hosts.Put(h); err != nil {
 		return "", err

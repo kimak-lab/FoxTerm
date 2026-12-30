@@ -31,6 +31,8 @@ var rights = map[Role][]string{
 		"start", "open", "remove",
 		"create-project", "rename-project", "change-folder", "move-project", "remove-project",
 		"models", "defaults", "list-folder",
+		// Where this computer is in local networks and VPNs. The device can see that in a shell too.
+		"nearby",
 		// This tells others where the user of the device is, and the device where they are. There is none
 		// for agents.
 		"presence",
@@ -133,6 +135,36 @@ type Device struct {
 	Agents Agents `json:"agents,omitzero"`
 	// Editors lets the editors on the device open projects here. It is off for a device that was just approved too.
 	Editors bool `json:"editors,omitzero"`
+	// Via is set for a device that nobody has approved here: it belongs to the same member of an organization as this computer.
+	// It is in the list only as long as the organization says so.
+	Via *Via `json:"via,omitempty"`
+	// Seen is the Device of Via for a device that was approved here, once it has shown that. Only Blocked needs it.
+	Seen string `json:"seen,omitempty"`
+}
+
+// InOrg returns the thumbprint of the key that the computer has for its organization, or "" if that is not known.
+func (d Device) InOrg() string {
+	if d.Via != nil {
+		return d.Via.Device
+	}
+	return d.Seen
+}
+
+// Via is a computer as an organization knows it.
+type Via struct {
+	Guest
+	// Device is the thumbprint of its key for the organization, which is not the key of Device.
+	Device string `json:"device"`
+}
+
+// Blocked is a computer that the owner has removed. It cannot get into the list by itself again.
+type Blocked struct {
+	// ID is the one that the device had.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// InOrg is the InOrg that it had. With another key of its own, it is still the same computer.
+	InOrg string    `json:"inOrg,omitempty"`
+	At    time.Time `json:"at"`
 }
 
 // Can returns why the device may not do something, or nil if it may.

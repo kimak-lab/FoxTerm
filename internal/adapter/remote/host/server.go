@@ -78,6 +78,8 @@ type Config struct {
 	// Addrs returns the addresses of this computer. A connection from one of them is refused, and without
 	// this, all are.
 	Addrs func() ([]netip.Addr, error)
+	// Port is the one that is open here, or 0 if devices are not told.
+	Port int
 	// Sharing lets in members of organizations. It can be nil.
 	Sharing *Sharing
 }
@@ -210,6 +212,7 @@ func (s *Server) handle(raw net.Conn) {
 // serve goes on with a connection that has proven a key, until it ends. relay and dug are the ones of conn.
 func (s *Server) serve(raw net.Conn, tls *wire.Conn, from string, relay *guests.Place, dug bool) {
 	hello := api.Hello(s.cfg.App)
+	hello.Features = append(hello.Features, api.FeatureNearby)
 	if relay != nil && !dug && s.ownMayDig(*relay) {
 		hello.Features = append(hello.Features, api.FeatureDirect)
 	}
@@ -354,13 +357,27 @@ func (s *Server) Remove(id string) error {
 	if !ok {
 		return nil
 	}
+	before := s.cfg.Access.Devices()
 	if err := s.revoke(func() error { return s.cfg.Access.Remove(id) }); err != nil {
 		return err
 	}
-	s.drop(func(c *conn) bool { return c.device == id })
+	s.dropRemoved(before)
 	s.cfg.Access.Log.Add(access.Event{Event: "remove-device", Result: "ok", Person: string(d.Role), Device: d.Name, DeviceID: d.ID})
 	s.cfg.OnChange()
 	return nil
+}
+
+// dropRemoved disconnects the devices that are not in the list anymore.
+func (s *Server) dropRemoved(before []access.Device) {
+	gone := map[string]bool{}
+	for _, d := range before {
+		if _, ok := s.cfg.Access.Device(d.ID); !ok {
+			gone[d.ID] = true
+		}
+	}
+	if len(gone) > 0 {
+		s.drop(func(c *conn) bool { return gone[c.device] })
+	}
 }
 
 // ReplaceKey gives this computer another key. All devices have to be approved again.

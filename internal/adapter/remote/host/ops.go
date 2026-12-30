@@ -210,6 +210,8 @@ var ops = map[string]op{
 		return struct{}{}, m.RemoveProject(a.ProjectID)
 	})},
 
+	api.Nearby: {late: true, run: with((*conn).nearby)},
+
 	"models": {late: true, run: with(func(c *conn, a api.ModelsArgs) (any, error) {
 		return c.server.cfg.Manager.Models(c.ctx, a.Kind)
 	})},

@@ -18,5 +18,7 @@ type Vault interface {
 	// Devices has the list of devices, and Screen what the owner has decided about sharing the screen.
 	Devices() store.File
 	Screen() store.File
+	// Blocked has the devices that were removed.
+	Blocked() store.File
 	Log() Log
 }

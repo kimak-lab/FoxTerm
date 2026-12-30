@@ -20,6 +20,7 @@ const (
 	hostKeyFile = "host.key"
 	logFile     = "access.log"
 	screenFile  = "screen.json"
+	blockedFile = "blocked.json"
 )
 
 // Vault is the path of the folder. It implements access.Vault.
@@ -47,6 +48,8 @@ func (v Vault) ReplaceKey() (ed25519.PrivateKey, error) {
 func (v Vault) Devices() store.File { return v.File(devicesFile) }
 
 func (v Vault) Screen() store.File { return v.File(screenFile) }
+
+func (v Vault) Blocked() store.File { return v.File(blockedFile) }
 
 func (v Vault) Log() access.Log {
 	path := filepath.Join(string(v), logFile)

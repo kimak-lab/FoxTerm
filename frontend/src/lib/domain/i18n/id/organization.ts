@@ -173,17 +173,13 @@ export const organization = {
 	'Not connected to the relay: {problem}': 'Tidak terhubung ke relay: {problem}',
 	'Connecting to the relay…': 'Menghubungkan ke relay…',
 	'This computer connects to the relay once you share something.': 'Komputer ini terhubung ke relay setelah Anda membagikan sesuatu.',
-	'How others reach this computer. These choices only apply here, not to other members.':
-		'Cara orang lain menjangkau komputer ini. Pilihan ini hanya berlaku di sini, tidak untuk anggota lain.',
+	'How others reach this computer. These choices only apply here, not to other members. For your own computers, see Settings > Remote access.': 'Cara orang lain menjangkau komputer ini. Pilihan ini hanya berlaku di sini, tidak untuk anggota lain. Untuk komputer Anda sendiri, lihat Pengaturan > Akses remote.',
 	'Allow over the internet': 'Izinkan lewat internet',
 	'Let the people that you share with connect without a VPN, through the relay of the server. It cannot read what it carries. You let in each new computer here, after you have compared a code.':
 		'Orang yang Anda bagikan bisa terhubung tanpa VPN, lewat relay milik server. Relay tidak bisa membaca apa yang dilewatkannya. Setiap komputer baru Anda izinkan di sini, setelah membandingkan kodenya.',
 	'Leave the relay if possible': 'Tinggalkan relay jika bisa',
 	'After a computer was let in, both try to connect directly, which is faster. Then each learns the internet address of the other. This also counts for the computers that others share with you.':
 		'Setelah sebuah komputer diizinkan, keduanya mencoba terhubung langsung, yang lebih cepat. Saat itu masing-masing mengetahui alamat internet yang lain. Ini juga berlaku untuk komputer yang dibagikan orang lain kepada Anda.',
-	'Your own computers too': 'Komputer Anda sendiri juga',
-	'Your other computers reach this one without a VPN as well, with everything that they can do in the same network. Add them there first: a new one cannot be added over the internet. Both have to be in this organization.':
-		'Komputer Anda yang lain juga menjangkau komputer ini tanpa VPN, dengan semua yang bisa dilakukan di jaringan yang sama. Tambahkan dulu di jaringan itu: komputer baru tidak bisa ditambahkan lewat internet. Keduanya harus ada di organization ini.',
 	'Computers that you have let in': 'Komputer yang sudah Anda izinkan',
 	'A computer': 'Sebuah komputer',
 	'of {name}': 'milik {name}',

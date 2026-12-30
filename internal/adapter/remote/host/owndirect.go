@@ -13,7 +13,7 @@ import (
 )
 
 // A computer of the owner can come through the relay of an organization too. The relay only carries the connection: the device
-// has to be in the list here already, which it got into in the same network, and it has the same rights as there. The
+// has to be in the list here already, see enroll.go and ownjoin.go, and it has the same rights as in the same network. The
 // organization has no say in that, so its certificates mean nothing here.
 
 // ownAllowed reports whether the owner's computers may come through the relay of an organization now.
@@ -21,7 +21,7 @@ func (s *Server) ownAllowed(p guests.Place) bool {
 	return s.cfg.Sharing != nil && s.cfg.Sharing.Store.Own(p)
 }
 
-// acceptOwn takes only devices that are approved already: nobody can ask for that over the internet.
+// acceptOwn takes only devices that are in the list already.
 func (s *Server) acceptOwn(p guests.Place) wire.Accept {
 	return func(peer ed25519.PublicKey) error {
 		if _, ok := s.cfg.Access.Device(access.DeviceID(peer)); !ok || !s.ownAllowed(p) {

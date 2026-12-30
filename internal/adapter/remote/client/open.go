@@ -39,10 +39,10 @@ func (e *Error) Error() string { return e.Message }
 
 // ErrNoAnswer is what Open returns if nothing answers. A computer cannot tell the reasons apart.
 var ErrNoAnswer = &Error{Message: "The other computer does not answer. Check that it is on and in the same network or VPN, that FoxTerm is open there " +
-	"with remote access turned on, that its firewall allows the port, and that both computers have the newest FoxTerm. See " + Guide}
+	"with remote access turned on, that its firewall allows the port, and that both computers have the newest FoxTerm. In another network, choose it in Your computers instead, when you add it. See " + Guide}
 
 var errNotLocal = &Error{Permanent: true, Message: "FoxTerm only connects to computers in your local network or a VPN. " +
-	"Over the internet, both computers must be in the same VPN, and the address must be the one in the VPN. See " + Guide}
+	"Over the internet, choose the computer in Your computers instead, or use its address in a VPN. See " + Guide}
 
 // ParseAddress reads an address that the user has entered: a name or an IP address, and a port if it is not the usual
 // one.

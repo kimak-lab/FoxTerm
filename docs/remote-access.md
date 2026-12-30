@@ -2,10 +2,10 @@
 
 Use the terminals of one of your computers from another one. To let other people watch a project or your screen, see [Share projects with your organization](organizations.md), which is not ready yet. In this guide, the **host** is the computer that runs the terminals, and the **client** is the one you sit at. Both need FoxTerm.
 
-The two apps connect over HTTP/3, without ssh. While remote access is on, the host listens on one port, for UDP and TCP, and only answers computers in your local network or VPN. The client opens no port to the network, only [ports on its own `localhost` that you turn on](#open-a-port-of-the-host). The terminals keep running on the host when the client disconnects.
+The two apps connect over HTTP/3, without ssh. While remote access is on, the host listens on one port, for UDP and TCP, and only answers computers in your local network or VPN there. [Over the internet](#over-the-internet), both go through the relay of your organization instead. The client opens no port to the network, only [ports on its own `localhost` that you turn on](#open-a-port-of-the-host). The terminals keep running on the host when the client disconnects.
 
 > [!WARNING]
-> A client that you approve can do everything that you can do in FoxTerm on the host: type, answer permission dialogs, and open shells. Only approve your own computers.
+> A client in the list of the host can do everything that you can do in FoxTerm there: type, answer permission dialogs, and open shells. Only approve your own computers. Computers that are signed in to your organization with your account [get in without approval](#over-the-internet).
 
 > [!NOTE]
 > Only Linux has been tested, and the connection over HTTP/3 only with automatic tests and between two containers on one computer, not between two computers. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. The same is true for [files](#read-files-of-the-host) and for [the screen](#open-the-screen-of-the-host), which has only run in a GNOME session without a monitor. Nothing here has been tested on Windows yet, neither as the host nor as the client.
@@ -13,10 +13,12 @@ The two apps connect over HTTP/3, without ssh. While remote access is on, the ho
 ## Requirements
 
 - FoxTerm on both computers, in versions that work together. If they do not, the app says which one to update.
-- Both computers in the same local network or in the same VPN, such as Tailscale, NetBird, or WireGuard.
+- Both computers signed in to the same organization with the same account, whose server has a relay. Or both in the same local network or VPN, such as Tailscale, NetBird, or WireGuard.
 - FoxTerm must be open on the host. The host must be logged in to the desktop, and must not go to sleep. A locked screen is fine, except for [opening the screen](#a-locked-host).
 
 ## Set up the host
+
+You can skip this if you only connect [over the internet](#over-the-internet). In a local network or VPN, the connection is faster.
 
 The host listens on port 27443. You can choose another one under **Settings > Remote access**. If you change it later, add the host again on each client, with the new port. FoxTerm does not change your firewall, so let the port in yourself, for UDP and TCP. TCP is only for networks that block UDP.
 
@@ -44,9 +46,14 @@ These versions used ssh, and cannot connect to newer ones. Update both computers
 ## Connect
 
 1. On the host, open **Settings > Remote access**, and turn on **Let your other computers connect**.
-2. Choose **Add a device**. The host now waits for 10 minutes.
-3. On the client, choose **Add computer** at the bottom of the sidebar, and enter the name or IP address of the host, such as `desktop` or `192.168.1.20`. Add the port if you have changed it, such as `desktop:30000`.
-4. Both computers show a code. Approve the client on the host, but only if the codes are the same.
+2. On the client, choose **Add computer** at the bottom of the sidebar.
+3. Under **Your computers**, choose **Add** next to the host. It lists the computers that are signed in to the same organization with your account. Nobody has to be at the host.
+
+If the host is not in this list, add it by its address, in the same local network or VPN:
+
+1. On the host, choose **Add a device** in **Settings > Remote access**. It now waits for 10 minutes.
+2. On the client, enter the name or IP address of the host under **Add by address**, such as `desktop` or `192.168.1.20`. Add the port if you have changed it, such as `desktop:30000`.
+3. Both computers show a code. Approve the client on the host, but only if the codes are the same.
 
 The projects of the host now appear in the sidebar of the client, below its own. The client connects by itself from then on, also after an outage.
 
@@ -326,27 +333,32 @@ While a device watches, the host does not lock itself because nobody uses it.
 
 ## Over the internet
 
-Use a VPN, and connect to the address that the host has in the VPN. FoxTerm refuses every other address: it only accepts connections from local networks and VPNs, which means `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`. There is no setting to change that.
+Your own computers reach each other from anywhere, without a VPN, if both are signed in to the same organization with the same account, and its server has a [relay](../server/docs/install.md#connections-over-the-internet). Add the host as described in [Connect](#connect). Nothing has to be opened in a firewall or router for this.
 
-If both computers are signed in to a server of an organization that has a relay, they can [connect through that](organizations.md#your-own-computers) instead. This is not ready yet.
+- **It is on by default** while remote access is on. To turn it off, use **Over the internet** in **Settings > Remote access** on the host. The local network and VPNs then still work.
+- **The local network and VPNs come first.** The relay is only used if the host does not answer there within 2 seconds. After the first connection, the client knows the addresses that the host has in these networks, so you do not have to enter them.
+- **The relay cannot read anything.** It sees which computers are connected, when, from which addresses, and how much they send. If possible, both computers [leave it](organizations.md#over-the-internet) with the next connection.
+- **Your account is the key.** Whoever can sign in with it, and whoever controls the server, can add a computer of their own, and then do everything that you can do on the host. Protect your account with a second factor. FoxTerm tells you about each new computer. If it is not yours, [remove it](#take-access-away), and then remove it under **Your devices** in **Settings > Organizations** too.
+
+Without an organization that has a relay, use a VPN, and connect to the address that the host has in the VPN. The port of FoxTerm only accepts connections from local networks and VPNs, which means `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`, `fc00::/7`, and `fe80::/10`. There is no setting to change that.
 
 Do not work around this. A port that your router forwards, or a public tunnel, puts FoxTerm on your computer on the internet. FoxTerm cannot notice all of these, because the connection can then seem to come from your own network.
 
 ## Take access away
 
-Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, it does not see [the screen](#open-the-screen-of-the-host) anymore, its [editors](#open-a-project-of-the-host-in-an-editor) are cut off, and it cannot connect again without a new approval. Two things stay:
+Remove a device under **Settings > Remote access** on the host. It is disconnected right away, its [ports](#open-a-port-of-the-host) are closed, it does not see [the screen](#open-the-screen-of-the-host) anymore, its [editors](#open-a-project-of-the-host-in-an-editor) are cut off, and it cannot connect again, also not with your account. To let it in again, choose **Allow again** under **Removed devices**, or approve it with a code. A computer that came in with your account is also removed when it is signed out of the organization, or when you leave the organization. Two things stay:
 
 - What the device has already shown or copied cannot be taken back.
 - Terminals that it has opened keep running, and so do programs that its editors have started.
 
 If you have set up ssh for an older version, the ssh key of the device still works. Remove its line from `authorized_keys` on the host too.
 
-**Replace…** next to the key of the computer removes all devices at once. Every client must then remove the host and add it again.
+**Replace…** next to the key of the computer removes all devices at once, and none of them gets in by itself again. Choose **Allow again** for each that you still use, or approve it with a code. On every client, remove the host and add it again.
 
 ## What protects what
 
 - Anyone in your local network or VPN can reach the port. Before a device is approved, all that it can do is ask to be added, and only while you add a device. The host refuses other addresses, web pages in a browser, and programs on the host itself.
-- HTTP/3 encrypts the connection, but does not prove who is there. Inside of it, the two apps use TLS 1.3 of their own, and each proves itself with its key. The client only talks to the host with the key that it had when you compared the codes. The host checks for every request whether the device is still approved.
+- HTTP/3 encrypts the connection, but does not prove who is there. Inside of it, the two apps use TLS 1.3 of their own, and each proves itself with its key. The client only talks to the host with the key that it had when you compared the codes, or when it was added with your account. In that case, both computers show a certificate of the organization for the same member, and sign the connection with their keys, so the relay cannot put another computer or key in between. The host checks for every request whether the device is still approved.
 - Agents have no tool to share, see, or control a screen over MCP. The permission of your desktop for the screen is a file in the folder below, which other programs of the same user can read.
 - An agent cannot turn remote access on, approve a device, allow agents to use a computer, or turn off the confirmation of their prompts over MCP. Nor can it turn editors on, or open a project in one.
 - For agents on another computer, the host has operations of its own, and checks for each one whether you allow it for that device and project. It has to believe the client about whether you or an agent is asking. So this limits agents that use the tools of FoxTerm, not a program that pretends to be the app.
@@ -360,9 +372,11 @@ The log has who connected, from where, and what they opened, changed, or were re
 
 | Message | What to do |
 |---|---|
+| The other computer does not take this one for one of yours | Sign in to the same organization with the same account on both, and turn on **Over the internet** on the host |
+| This computer was removed on the other one | Choose **Allow again** there, under **Removed devices** |
 | The other computer does not answer | Open FoxTerm there, and turn on remote access. Check [its firewall](#set-up-the-host), and that both have the same port. Update FoxTerm on both: version 0.13 and older cannot connect to newer ones |
 | No computer called desktop was found | Use the IP address. A name from `~/.ssh/config` does not work |
-| FoxTerm only connects to computers in your local network or a VPN | Use the address that the host has in the VPN or in your local network |
+| FoxTerm only connects to computers in your local network or a VPN | Choose it under **Your computers**, or use the address that the host has in the VPN or in your local network |
 | Cannot listen on port 27443 (on the host) | Another program uses the port. Choose another one under **Settings > Remote access** |
 | Editors on this device may not open projects of the other computer | Turn on **Editors** for the device on the host |
 | The other computer has a different key than before | If you have replaced the key there, remove the computer and add it again. If not, find out why before you connect |

@@ -39,6 +39,7 @@ func TestOwnComputerOverTheInternet(t *testing.T) {
 	system, _ := withScreen(t, true)
 	g, relay, _ := withHoles(t)
 	key := g.laptop()
+	must(0, g.there.SetOwn(acme, false))
 	c := g.away(key)
 	time.Sleep(300 * time.Millisecond)
 	if c.State().Status == Online {
@@ -79,7 +80,7 @@ func TestOwnComputerOverTheInternet(t *testing.T) {
 	eventually(t, "it is off", func() bool { return len(g.server.State().Connections) == 0 && system.Active() == 0 })
 }
 
-// A computer that is not in the list cannot get in, or ask for it. The relay cannot send another computer either.
+// A computer that is not in the list cannot get in with only its key, or ask for it. The relay cannot send another computer either.
 func TestOnlyApprovedOwnComputers(t *testing.T) {
 	g, _ := overInternet(t)
 	if err := g.there.SetOwn(acme, true); err != nil {
@@ -87,6 +88,15 @@ func TestOnlyApprovedOwnComputers(t *testing.T) {
 	}
 	stranger := g.away(newKey(t))
 	time.Sleep(500 * time.Millisecond)
+	if err := g.server.OpenEnrolment(); err != nil { // it could ask for a code only in the same network
+		t.Fatal(err)
+	}
+	stranger.Retry()
+	time.Sleep(500 * time.Millisecond)
+	if e := g.server.State().Enrolment; e == nil || e.Request != nil {
+		t.Errorf("%+v", e)
+	}
+	g.server.CloseEnrolment()
 	if s := stranger.State(); s.Status == Online || len(g.server.State().Connections) != 0 || g.server.State().Enrolment != nil {
 		t.Errorf("%+v", s)
 	}
