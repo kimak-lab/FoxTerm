@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { focusOf, homeOf, keyOf, labelOf, shownIn, waitingBy } from '../src/lib/domain/focus.ts';
+import { focusOf, homeOf, keyOf, labelOf, outsideOf, shownIn, waitingBy } from '../src/lib/domain/focus.ts';
 import { drop, place, step } from '../src/lib/domain/order.ts';
 
 const acme = { account: 'a', org: '1', name: 'Acme', address: 'https://one.example.com' };
@@ -58,4 +58,15 @@ test('arranging what is shown keeps the order of what is not', () => {
 	const up = place(all, 'c', step(visible(all), 'c', -1));
 	assert.equal(names(up), 'acb');
 	for (const list of [down, last, up]) assert.equal(hidden(list), 'xyz');
+});
+
+test('only projects of other organizations can move to one', () => {
+	const a = { account: 'x', org: 'a' };
+	const b = { account: 'x', org: 'b' };
+	const homes = [{ project: '2', ...b }];
+	const home = (id) => homeOf(id, homes, [a, b]);
+	const all = [{ id: '1' }, { id: '2' }];
+	assert.deepEqual(outsideOf(all, a, home), [{ id: '2' }]);
+	// One without any home belongs to the first.
+	assert.deepEqual(outsideOf(all, b, home), [{ id: '1' }]);
 });

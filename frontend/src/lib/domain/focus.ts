@@ -32,6 +32,10 @@ export function homeOf<M extends Place>(projectId: string, homes: readonly Home[
 /** Whether something of an organization is shown. What belongs to none, like the user's own other computers, always is. */
 export const shownIn = (focus: Place | undefined, home: Place | undefined) => !focus || !home || keyOf(focus) === keyOf(home);
 
+/** The projects that do not belong to an organization yet, and so can move there. */
+export const outsideOf = <P extends { id: string }>(projects: readonly P[], to: Place | undefined, home: (id: string) => Place | undefined) =>
+	projects.filter((p) => keyOf(home(p.id)) !== keyOf(to));
+
 /** How many terminals need the user, by organization. */
 export function waitingBy<P extends { id: string }>(projects: readonly P[], home: (id: string) => Place | undefined, waiting: (p: P) => number) {
 	const out = new Map<string, number>();

@@ -44,6 +44,7 @@ If you are in several organizations, choose one at the top of the sidebar. The w
 - **Nothing stops.** Terminals and agents in the other projects keep running. You still get their notifications, with the name of the organization, and the top of the sidebar says how many terminals need you elsewhere. Selecting a notification goes there.
 - **Each project belongs to one organization.** A new project belongs to the one that you look at. To change it, open the menu of the project, and select **Organization**. Projects that you made before you joined a second organization, and projects that agents create, belong to the first one that you joined on this computer. Your own other computers are always shown.
 - **You can only share a project with the organization that it belongs to.** If you move a project, whoever it is shared with loses it at once. FoxTerm asks you first.
+- **To move several projects at once**, select **Move projects…** in the organization list at the top of the sidebar, or under **Organization** in the menu of a project. Choose the organization and the projects.
 - If you leave an organization, or sign out of its server, its projects stay on this computer, and belong to none.
 
 This only changes what you see. It does not keep the projects apart: agents can still see all of them. If the work of two customers must be separate, use another user account of the computer for each. The server does not learn which projects belong to an organization, only which ones you share.

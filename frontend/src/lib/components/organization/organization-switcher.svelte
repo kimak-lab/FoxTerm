@@ -7,6 +7,7 @@
 	import { needsYou } from '#lib/state/labels.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
+	import { shell } from '#lib/state/shell.svelte.ts';
 	import { t, tn } from '#lib/domain/i18n/index.ts';
 
 	const list = $derived(organizations.memberships.map((m) => ({ key: keyOf(m), label: labelOf(m, organizations.memberships) })));
@@ -41,6 +42,10 @@
 						</DropdownMenu.RadioItem>
 					{/each}
 				</DropdownMenu.RadioGroup>
+				{#if projects.local.length}
+					<DropdownMenu.Separator />
+					<DropdownMenu.Item onSelect={() => (shell.movingProjects = {})}>{t('Move projects…')}</DropdownMenu.Item>
+				{/if}
 			</DropdownMenu.Content>
 		</DropdownMenu.Root>
 	</div>

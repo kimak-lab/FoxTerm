@@ -37,6 +37,8 @@ export interface ProjectActions {
 	share: (p: Project) => void;
 	/** Lets a project of this computer belong to another organization, or to none. */
 	moveTo: (p: Project, to: Membership) => void;
+	/** Lets several projects of this computer move at once. This one is chosen already. */
+	moveSeveral: (p: Project) => void;
 	remove: (p: Project) => void;
 }
 
@@ -55,6 +57,8 @@ class Shell {
 	removingWorktree = $state<string>();
 	/** The project of this computer that the user shares with others. */
 	sharing = $state<string>();
+	/** Set while the user chooses projects to move to another organization. first is chosen already. */
+	movingProjects = $state.raw<{ first?: string }>();
 	/** The project of another computer whose ports are shown. */
 	portsOf = $state<string>();
 	/** The project that a page is opened from. */
@@ -269,6 +273,7 @@ class Shell {
 		copyPath: (p) => this.attempt(() => Clipboard.SetText(p.path)),
 		share: (p) => (this.sharing = p.id),
 		moveTo: (p, to) => this.moveTo(p, to),
+		moveSeveral: (p) => (this.movingProjects = { first: p.id }),
 		remove: (p) => this.askRemove(p)
 	};
 }

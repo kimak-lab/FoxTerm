@@ -51,6 +51,22 @@ export const projects = {
 	'Copy path': 'Salin path',
 	'Remove project…': 'Hapus project…',
 
+	// Moving several projects.
+	'Move projects…': 'Pindahkan project…',
+	'Move projects': 'Pindahkan project',
+	'Choose projects of this computer, and the organization that they belong to from now on.':
+		'Pilih project di komputer ini, dan organization tempat project itu berada mulai sekarang.',
+	'Move to': 'Pindahkan ke',
+	'Projects to move': 'Project yang dipindahkan',
+	'Select all ({count})': 'Pilih semua ({count})',
+	'All projects are in {organization} already.': 'Semua project sudah ada di {organization}.',
+	'Move {count} project': 'Pindahkan {count} project',
+	'Move {count} projects': 'Pindahkan {count} project',
+	'Move {count} project to {organization}?': 'Pindahkan {count} project ke {organization}?',
+	'Move {count} projects to {organization}?': 'Pindahkan {count} project ke {organization}?',
+	'What is shared of these projects with another organization ends at once. What people have already seen or copied cannot be taken back.':
+		'Yang dibagikan dari project ini ke organization lain langsung berakhir. Yang sudah dilihat atau disalin orang tidak bisa ditarik kembali.',
+
 	// Making, renaming, and moving a project.
 	'Change folder of {project} on {computer}': 'Ganti folder {project} di {computer}',
 	'Change folder of {project}': 'Ganti folder {project}',

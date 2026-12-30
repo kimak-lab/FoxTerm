@@ -3,6 +3,7 @@
 	import Confirm from '#lib/components/common/confirm.svelte';
 	import EditorQuestion from '#lib/components/editors/editor-question.svelte';
 	import ChangeFolder from '#lib/components/projects/change-folder.svelte';
+	import MoveProjects from '#lib/components/projects/move-projects.svelte';
 	import NewProject from '#lib/components/projects/new-project.svelte';
 	import RenameProject from '#lib/components/projects/rename-project.svelte';
 	import AddComputer from '#lib/components/remote/add-computer.svelte';
@@ -37,6 +38,7 @@
 {#if shell.creatingIn}<NewTerminal project={shell.creatingIn} onclose={() => (shell.creatingIn = undefined)} />{/if}
 {#if shell.renaming}<RenameProject project={shell.renaming} onclose={() => (shell.renaming = undefined)} />{/if}
 {#if shell.relocating}<ChangeFolder project={shell.relocating} onclose={() => (shell.relocating = undefined)} />{/if}
+{#if shell.movingProjects}<MoveProjects first={shell.movingProjects.first} onclose={() => (shell.movingProjects = undefined)} />{/if}
 {#if shell.worktreesOf}
 	<Worktrees
 		project={shell.worktreesOf}

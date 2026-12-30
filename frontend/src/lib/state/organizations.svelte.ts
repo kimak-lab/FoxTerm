@@ -62,6 +62,15 @@ class Organizations {
 		await this.load();
 	}
 
+	/** One after another. What has moved before an error stays there. */
+	async moveProjects(projectIds: string[], to: Place) {
+		try {
+			for (const id of projectIds) await OrganizationsService.MoveProject(id, to.account, to.org);
+		} finally {
+			await this.load();
+		}
+	}
+
 	/** Who loses access to a project if it moves there. */
 	async losing(projectId: string, to: Place | undefined) {
 		const shares = (await OrganizationsService.Shares(projectId)) ?? [];

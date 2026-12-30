@@ -92,6 +92,8 @@
 								<ContextMenu.RadioItem value={keyOf(m)} closeOnSelect><span class="min-w-0 truncate" title={label}>{label}</span></ContextMenu.RadioItem>
 							{/each}
 						</ContextMenu.RadioGroup>
+						<ContextMenu.Separator />
+						<ContextMenu.Item onSelect={() => actions.moveSeveral(project)}>{t('Move projects…')}</ContextMenu.Item>
 					</ContextMenu.SubContent>
 				</ContextMenu.Sub>
 			{/if}
