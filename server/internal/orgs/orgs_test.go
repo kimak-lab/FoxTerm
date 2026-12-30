@@ -46,7 +46,7 @@ func TestOnlyTheDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sari := s.SignInAs(t, map[string]any{"sub": "sari", "name": "Sari"})
+	sari := s.SignInAs(t, map[string]any{"sub": "sari", "name": "Sari", "email": "x@example.com"})
 	if err := sari.Do(ctx, "POST", api.PathAccept, api.InvitationRequest{Secret: waiting.Link}, nil); err != nil {
 		t.Fatal(err)
 	}

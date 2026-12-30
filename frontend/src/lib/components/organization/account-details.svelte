@@ -1,54 +1,39 @@
 <script lang="ts">
+	import LaptopIcon from '@lucide/svelte/icons/laptop';
+	import ServerIcon from '@lucide/svelte/icons/server';
 	import { Browser } from '#lib/infra/desktop.ts';
 	import { OrganizationsService } from '#lib/infra/backend.ts';
-	import type { Account, AccountDevice, AccountView, Membership } from '#lib/domain/types.ts';
+	import type { Account, AccountDevice, AccountView } from '#lib/domain/types.ts';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
 	import Confirm from '#lib/components/common/confirm.svelte';
-	import Internet from '#lib/components/organization/internet.svelte';
 	import Operator from '#lib/components/organization/operator.svelte';
-	import OrganizationMembers from '#lib/components/organization/organization-members.svelte';
 	import type { Question } from '#lib/domain/question.ts';
-	import { errorText } from '#lib/domain/errors.ts';
-	import { labelOf, sourceOf } from '#lib/domain/organizations.ts';
-	import { organizations } from '#lib/state/organizations.svelte.ts';
+	import { hostOf, sourceOf, systemLabel } from '#lib/domain/organizations.ts';
 
-	let { account }: { account: Account } = $props();
+	/** One server that the user has signed in to, with what concerns the sign-in itself. */
+	interface Props {
+		account: Account;
+		/** Missing while signed out, and until the server has answered. */
+		view?: AccountView;
+		onsignin: () => void;
+		onsignout: () => void;
+		onforget: () => void;
+		onchange: () => Promise<unknown>;
+	}
 
-	let view = $state.raw<AccountView>();
-	let error = $state('');
+	let { account, view, onsignin, onsignout, onforget, onchange }: Props = $props();
+
 	let question = $state.raw<Question>();
 
-	const mine = $derived(view?.me.organizations?.filter((o) => o.member) ?? []);
-	const known = (org: string) => organizations.memberships.find((m) => m.account === account.id && m.org === org);
-	const devices = $derived(view?.me.devices ?? []);
-	const source = $derived(view ? sourceOf(view.server) : '');
+	const host = $derived(hostOf(account.address));
+	const shown = $derived(account.signedOut ? undefined : view);
+	// This computer first, then the ones used last.
+	const devices = $derived([...(shown?.me.devices ?? [])].sort((a, b) => Number(b.this) - Number(a.this) || Date.parse(b.seen) - Date.parse(a.seen)));
+	const source = $derived(shown ? sourceOf(shown.server) : '');
+	const lonely = $derived(shown && !shown.me.organizations?.some((o) => o.member));
 
 	const date = (at: string) => new Date(at).toLocaleDateString([], { dateStyle: 'medium' });
-
-	let latest = 0;
-	export async function load() {
-		const turn = ++latest;
-		error = '';
-		try {
-			const next = await OrganizationsService.Look(account.id);
-			if (turn === latest) view = next;
-		} catch (e) {
-			if (turn === latest) error = errorText(e);
-		}
-	}
-
-	$effect(() => void load());
-
-	function askAccept(m: Membership) {
-		question = {
-			title: `Accept the new key of ${m.name}?`,
-			description: `Only accept it if an Owner has told you, outside of FoxTerm, that the organization has a new key and that it is ${m.newKey}. Otherwise, somebody else may be running the server.`,
-			action: 'Accept the new key',
-			run: () => OrganizationsService.AcceptKey(m.account, m.org, m.newKey)
-		};
-	}
 
 	function askRevoke(d: AccountDevice) {
 		question = {
@@ -57,78 +42,61 @@
 			action: 'Remove device',
 			run: async () => {
 				await OrganizationsService.RevokeDevice(account.id, d.id);
-				await load();
+				await onchange();
 			}
 		};
 	}
 </script>
 
-{#if error}
+<section class="grid gap-3 rounded-lg border px-3 py-3" aria-label={host}>
 	<div class="flex flex-wrap items-center gap-3">
-		<p class="text-destructive min-w-0 flex-1 text-sm wrap-anywhere" role="alert">{error}</p>
-		<Button variant="outline" size="sm" onclick={load}>Try again</Button>
-	</div>
-{/if}
-{#if view}
-	<div class="grid gap-3">
-		{#each mine as o (o.id)}
-			<Collapsible.Root class="grid gap-3 rounded-lg border px-3 py-2">
-				<div class="flex items-center gap-3">
-					<p class="min-w-0 flex-1 truncate text-sm font-medium">{o.name}</p>
-					<Badge variant="outline">{labelOf(o.role)}</Badge>
-					<Collapsible.Trigger>
-						{#snippet child({ props })}<Button {...props} variant="outline" size="sm" aria-label="Members of {o.name}">Members</Button>{/snippet}
-					</Collapsible.Trigger>
-				</div>
-				{const membership = $derived(known(o.id))}
-				{#if membership?.newKey}
-					<div class="grid gap-2 rounded-lg border border-amber-500/70 px-3 py-2 text-sm" role="status">
-						<p>This organization has a new key. Until you accept it, nobody there can connect to this computer, and it connects to nobody. Compare the key with an Owner first.</p>
-						<p class="font-mono text-xs wrap-anywhere select-text">{membership.newKey}</p>
-						<Button variant="outline" size="sm" class="justify-self-start" onclick={() => askAccept(membership)}>Accept the new key…</Button>
-					</div>
-				{:else if membership?.problem}
-					<p class="text-sm wrap-anywhere" role="status">{membership.problem}</p>
-				{/if}
-				{#if membership?.oldKey}<p class="text-muted-foreground text-xs wrap-anywhere select-text">Key: <span class="font-mono">{membership.oldKey}</span></p>{/if}
-				<Internet account={account.id} org={o.id} offered={!!view.server.relay} />
-				<Collapsible.Content><OrganizationMembers account={account.id} id={o.id} onleft={load} /></Collapsible.Content>
-			</Collapsible.Root>
+		<ServerIcon class="text-muted-foreground size-4 shrink-0" />
+		<div class="min-w-0 flex-1 basis-48">
+			<h4 class="truncate font-medium">{host}</h4>
+			<p class="text-muted-foreground wrap-anywhere">
+				{account.signedOut ? 'You are signed out.' : `Signed in as ${account.person.name}${account.person.email ? ` (${account.person.email})` : ''}`}
+			</p>
+		</div>
+		{#if account.signedOut}
+			<Button size="sm" onclick={onsignin}>Sign in again</Button>
+			<Button variant="outline" size="sm" aria-label="Remove {host}" onclick={onforget}>Remove…</Button>
 		{:else}
-			<p class="text-muted-foreground text-sm">You are not in an organization on this server yet. Ask for an invitation.</p>
-		{/each}
+			<Button variant="outline" size="sm" aria-label="Sign out of {host}" onclick={onsignout}>Sign out…</Button>
+		{/if}
+	</div>
 
-		{#if view.me.operator || view.me.claimable}<Operator account={account.id} claimable={!view.me.operator} onclaimed={load} />{/if}
+	{#if shown}
+		{#if lonely}<p class="text-muted-foreground">You are not in an organization on this server yet. Ask for an invitation.</p>{/if}
 
-		<Collapsible.Root>
-			<div class="flex items-center gap-3">
-				<p class="min-w-0 flex-1 text-sm">Your devices <span class="text-muted-foreground">· {devices.length}</span></p>
-				<Collapsible.Trigger>
-					{#snippet child({ props })}<Button {...props} variant="outline" size="sm" aria-label="Your devices">Show</Button>{/snippet}
-				</Collapsible.Trigger>
+		<div class="grid gap-2 border-t pt-3">
+			<div>
+				<h5 class="font-medium">Your devices <span class="text-muted-foreground font-normal">· {devices.length}</span></h5>
+				<p class="text-muted-foreground text-xs">Signed in to this server with your account. Remove the ones that you do not use anymore.</p>
 			</div>
-			<Collapsible.Content class="pt-2">
-				<ul class="grid gap-2" aria-label="Your devices">
-					{#each devices as d (d.id)}
-						<li class="flex items-center gap-3 text-sm">
-							<div class="min-w-0 flex-1">
-								<p class="truncate">{d.name}{d.this ? ' (this computer)' : ''}</p>
-								<p class="text-muted-foreground">{d.system} · added {date(d.added)} · last seen {date(d.seen)}</p>
-							</div>
-							{#if !d.this}<Button variant="outline" size="sm" aria-label="Remove {d.name}" onclick={() => askRevoke(d)}>Remove…</Button>{/if}
-						</li>
-					{/each}
-				</ul>
-			</Collapsible.Content>
-		</Collapsible.Root>
+			<ul class="divide-y rounded-lg border" aria-label="Your devices">
+				{#each devices as d (d.id)}
+					<li class="flex items-center gap-3 px-3 py-2">
+						<span class="bg-muted flex size-8 shrink-0 items-center justify-center rounded-full" aria-hidden="true"><LaptopIcon class="size-4" /></span>
+						<div class="min-w-0 flex-1">
+							<p class="flex items-center gap-2">
+								<span class="truncate font-medium">{d.name}</span>
+								{#if d.this}<Badge variant="secondary">This computer</Badge>{/if}
+							</p>
+							<p class="text-muted-foreground text-xs">{systemLabel(d.system)} · {d.this ? '' : `last seen ${date(d.seen)} · `}added {date(d.added)}</p>
+						</div>
+						{#if !d.this}<Button variant="outline" size="sm" aria-label="Remove {d.name}" onclick={() => askRevoke(d)}>Remove…</Button>{/if}
+					</li>
+				{/each}
+			</ul>
+		</div>
+
+		{#if shown.me.operator || shown.me.claimable}<Operator account={account.id} claimable={!shown.me.operator} onclaimed={onchange} />{/if}
 
 		<p class="text-muted-foreground text-xs wrap-anywhere">
-			FoxTerm Server {view.server.release} · signs in with {view.server.provider}
+			FoxTerm Server {shown.server.release} · signs in with {shown.server.provider}
 			{#if source}· <button type="button" class="hover:text-primary underline underline-offset-4" onclick={() => Browser.OpenURL(source)}>source code</button>{/if}
 		</p>
-	</div>
-{:else if !error}
-	<p class="text-muted-foreground text-sm" role="status">Loading…</p>
-{/if}
+	{/if}
+</section>
 
 {#if question}<Confirm {question} onclose={() => (question = undefined)} />{/if}

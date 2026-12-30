@@ -130,11 +130,15 @@ func (s *Service) TurnOffDirectory(ctx context.Context, w Who, org string) error
 	return err
 }
 
-// arrive lets who has just signed in into the organizations whose directory knows their address, or lets them wait there.
+// arrive lets who has just signed in into the organizations that have invited their address, or whose directory knows it,
+// or lets them wait there. Invitations come first, because they can give another role than Member.
 //
 // It only happens while somebody signs in, because only then the provider has just said whose the address is. A person who is
 // signed in for long can have an address that belongs to somebody else by now.
 func (s *Service) arrive(ctx context.Context, w Who) error {
+	if err := s.invited(ctx, w); err != nil {
+		return err
+	}
 	var list []string
 	if err := s.store.In(ctx, store.Scope{Person: w.Person}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, "SELECT promises()")

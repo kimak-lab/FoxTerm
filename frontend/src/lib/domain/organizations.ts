@@ -105,5 +105,10 @@ export function sourceOf(s: Pick<ServerInfo, 'source'>) {
 	return /^https?:\/\//i.test(s.source) ? s.source : '';
 }
 
+const systems: Record<string, string> = { linux: 'Linux', darwin: 'macOS', windows: 'Windows' };
+
+/** The system of a device, which the server has as Go calls it. */
+export const systemLabel = (system: string) => systems[system] ?? system;
+
 /** A server without its scheme, the way that people write it. */
 export const hostOf = (address: string) => address.replace(/^https:\/\//, '');

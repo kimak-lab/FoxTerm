@@ -16,6 +16,7 @@
 	let busy = $state(false);
 	let found = $state.raw<InvitationState>();
 	let waiting = $state(false);
+	let member = $state.raw<string[]>();
 	let signingIn = $state.raw<ReturnType<typeof OrganizationsService.SignIn>>();
 
 	onDestroy(() => void signingIn?.cancel());
@@ -28,12 +29,23 @@
 		if (!found) return look();
 		if (!found.invited) {
 			signingIn = OrganizationsService.SignIn(found.address);
+			let account: string;
 			try {
-				await signingIn;
+				account = await signingIn;
 			} finally {
 				signingIn = undefined;
 			}
-			return look();
+			try {
+				await look();
+			} catch (e) {
+				// Signing in with the invited address joins already, and the link is used up then.
+				const view = await OrganizationsService.Look(account);
+				const names = view?.me.organizations?.map((o) => o.name) ?? [];
+				if (!names.length) throw e;
+				member = names;
+				onjoined();
+			}
+			return;
 		}
 		const got = await OrganizationsService.Accept(found.invited.account, link);
 		onjoined();
@@ -64,7 +76,9 @@
 					{found ? 'Joining shares nothing of this computer.' : 'Paste the whole link that you were sent.'}
 				</Dialog.Description>
 			</Dialog.Header>
-			{#if waiting}
+			{#if member}
+				<p class="rounded-lg border px-4 py-3 text-sm wrap-anywhere" role="status">You are signed in, and in {member.join(', ')}.</p>
+			{:else if waiting}
 				<p class="rounded-lg border px-4 py-3 text-sm" role="status">
 					The login provider has not confirmed your email address, so an Owner or Admin has to let you in. Tell them that you are waiting.
 				</p>
@@ -90,8 +104,8 @@
 			{/if}
 			{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
 			<Dialog.Footer>
-				<Button variant="outline" onclick={onclose}>{waiting ? 'Close' : 'Cancel'}</Button>
-				{#if !waiting && !signingIn}
+				<Button variant="outline" onclick={onclose}>{waiting || member ? 'Close' : 'Cancel'}</Button>
+				{#if !waiting && !member && !signingIn}
 					<Button type="submit" disabled={busy}>{!found ? 'Continue' : found.invited ? 'Join' : 'Open the browser'}</Button>
 				{/if}
 			</Dialog.Footer>

@@ -2,6 +2,7 @@ package testkit
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -114,6 +115,23 @@ func (s *Server) SignInAs(t testing.TB, claims map[string]any) *App {
 	return a
 }
 
+// Known returns the app of somebody who is signed in already, as the Owner of an organization of their own.
+func (s *Server) Known(t testing.TB, op *App, name string) *App {
+	t.Helper()
+	_, a := s.Org(t, op, "Of "+name, name)
+	return a
+}
+
+// Refused fails the test unless the server does not let these sign in.
+func (s *Server) Refused(t testing.TB, claims map[string]any) {
+	t.Helper()
+	s.Provider.Says(claims)
+	var e *api.Error
+	if err := NewApp(s.URL).SignIn(t.Context()); !errors.As(err, &e) || e.Code != api.CodeForbidden {
+		t.Error("may sign in:", claims["name"], err)
+	}
+}
+
 // Operator claims the server.
 func (s *Server) Operator(t testing.TB) *App {
 	t.Helper()
@@ -135,14 +153,10 @@ func (s *Server) Org(t testing.TB, op *App, name, owner string) (id string, a *A
 	if err := op.Do(t.Context(), "POST", api.PathOperatorOrgs, api.NewOrganization{Name: name, Owner: owner + "@example.com"}, &inv); err != nil {
 		t.Fatal(err)
 	}
-	a = s.SignIn(t, owner)
-	if err := a.Do(t.Context(), "POST", api.PathAccept, api.InvitationRequest{Secret: inv.Link}, nil); err != nil {
-		t.Fatal(err)
-	}
-	return inv.Org, a
+	return inv.Org, s.SignIn(t, owner) // who joins by that
 }
 
-// Join invites somebody and lets them accept. It returns the ID of the member.
+// Join invites somebody, who signs in. It returns the ID of the member.
 func (s *Server) Join(t testing.TB, owner *App, org, name string, role api.Role) (member string, a *App) {
 	t.Helper()
 	var inv api.Invitation
@@ -150,9 +164,6 @@ func (s *Server) Join(t testing.TB, owner *App, org, name string, role api.Role)
 		t.Fatal(err)
 	}
 	a = s.SignIn(t, name)
-	if err := a.Do(t.Context(), "POST", api.PathAccept, api.InvitationRequest{Secret: inv.Link}, nil); err != nil {
-		t.Fatal(err)
-	}
 	var me api.Me
 	if err := a.Do(t.Context(), "GET", api.PathMe, nil, &me); err != nil {
 		t.Fatal(err)

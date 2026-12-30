@@ -274,9 +274,7 @@ func TestDirectoryUsers(t *testing.T) {
 	if _, l := read(t, org, do[api.Certificates](t, rani, "POST", path(api.PathCertificates, org), nil)); l.Members[budiID] != revocation.All {
 		t.Errorf("%+v", l)
 	}
-	if again := s.SignIn(t, "budi"); in(t, again, org) != "" {
-		t.Error("somebody who is not active has joined")
-	}
+	s.Refused(t, testkit.Verified("budi")) // somebody who is not active
 	// Back again, which is a new membership, and only after they have signed in.
 	c.must(200, "PATCH", "/Users/"+budiUser, patchOp(on))
 	out("before signing in")
@@ -287,9 +285,7 @@ func TestDirectoryUsers(t *testing.T) {
 	// If an Admin removes somebody, the directory does not bring them back by itself. An invitation does.
 	do[any](t, ali, "DELETE", path(api.PathMember, org, in(t, budi, org)), nil)
 	c.must(200, "PUT", "/Users/"+budiUser, `{"userName": "budi@example.com", "displayName": "Budi", "active": true}`)
-	if budi = s.SignIn(t, "budi"); in(t, budi, org) != "" {
-		t.Error("back without anybody who wanted it")
-	}
+	s.Refused(t, testkit.Verified("budi")) // not back without anybody who wanted it
 	_, budi = s.Join(t, rani, org, "budi", api.Member)
 	c.must(204, "DELETE", "/Users/"+budiUser, "")
 	out("deleted")
@@ -575,7 +571,8 @@ func confirmed(name, sub string) map[string]any {
 // Whoever the directory or an Admin has put out must not find another way in.
 func TestDirectoryKeepsOut(t *testing.T) {
 	s := testkit.NewServer(t)
-	org, rani := s.Org(t, s.Operator(t), "A", "rani")
+	op := s.Operator(t)
+	org, rani := s.Org(t, op, "A", "rani")
 	c := turnOn(t, rani, org)
 	invite := func(name string) string {
 		return do[api.Invitation](t, rani, "POST", path(api.PathInvitations, org), api.InviteRequest{Email: name + "@example.com", Role: api.Admin}).Link
@@ -584,18 +581,16 @@ func TestDirectoryKeepsOut(t *testing.T) {
 		return a.Do(t.Context(), "POST", api.PathAccept, api.InvitationRequest{Secret: link}, nil)
 	}
 
-	// An invitation from before.
+	// An invitation from before, to somebody who is signed in already and so takes it with the link.
+	budi := s.Known(t, op, "budi")
 	budiUser, link := c.user("budi"), invite("budi")
-	budi := s.SignIn(t, "budi")
 	c.must(200, "PATCH", "/Users/"+budiUser, patchOp(off))
 	if err := accept(budi, link); err == nil || in(t, budi, org) != "" {
 		t.Error("an old invitation still works:", err)
 	}
 	aliUser, link := c.user("ali"), invite("ali") // who has not joined
 	c.must(204, "DELETE", "/Users/"+aliUser, "")
-	if err := accept(s.SignIn(t, "ali"), link); err == nil {
-		t.Error("an invitation of somebody who has never joined")
-	}
+	s.Refused(t, testkit.Verified("ali")) // nothing is left of the invitation
 	// The same if an Admin does it.
 	c.must(200, "PATCH", "/Users/"+budiUser, patchOp(on))
 	budi, link = s.SignIn(t, "budi"), invite("budi")

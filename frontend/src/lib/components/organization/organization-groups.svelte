@@ -73,32 +73,30 @@
 	}
 </script>
 
-{#if groups.length || manages}
-	<section class="grid gap-2" aria-label="Groups of {details.name}">
-		<div class="flex items-center gap-2">
-			<h4 class="flex-1 text-sm font-medium">Groups</h4>
-			{#if manages}<Button variant="outline" size="sm" onclick={() => edit()}>New group…</Button>{/if}
-		</div>
-		{#if groups.length}
-			<ul class="grid gap-2">
-				{#each groups as g (g.id)}
-					<li class="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-						<div class="min-w-0 flex-1 basis-48">
-							<p class="truncate font-medium">{g.name}{#if g.directory}<Badge variant="secondary" class="ml-2">From the directory</Badge>{/if}</p>
-							<p class="text-muted-foreground wrap-anywhere">{namesOf(g)}</p>
-						</div>
-						{#if manages && !g.directory}
-							<Button variant="outline" size="sm" aria-label="Edit the group {g.name}" onclick={() => edit(g)}>Edit…</Button>
-							<Button variant="outline" size="sm" aria-label="Delete the group {g.name}" onclick={() => askDelete(g)}>Delete…</Button>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{:else}
-			<p class="text-muted-foreground text-sm">With a group, a project is shared with a whole team at once.</p>
-		{/if}
-	</section>
-{/if}
+<section class="grid gap-3" aria-label="Groups of {details.name}">
+	<div class="flex flex-wrap items-center gap-3">
+		<p class="text-muted-foreground min-w-0 flex-1 basis-48">With a group, a project is shared with a whole team at once.</p>
+		{#if manages}<Button size="sm" onclick={() => edit()}>New group…</Button>{/if}
+	</div>
+	{#if groups.length}
+		<ul class="divide-y rounded-lg border">
+			{#each groups as g (g.id)}
+				<li class="flex flex-wrap items-center gap-2 px-3 py-2">
+					<div class="min-w-0 flex-1 basis-48">
+						<p class="truncate font-medium">{g.name}{#if g.directory}<Badge variant="secondary" class="ml-2">From the directory</Badge>{/if}</p>
+						<p class="text-muted-foreground wrap-anywhere">{namesOf(g)}</p>
+					</div>
+					{#if manages && !g.directory}
+						<Button variant="outline" size="sm" aria-label="Edit the group {g.name}" onclick={() => edit(g)}>Edit…</Button>
+						<Button variant="outline" size="sm" aria-label="Delete the group {g.name}" onclick={() => askDelete(g)}>Delete…</Button>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{:else}
+		<p class="text-muted-foreground rounded-lg border border-dashed px-3 py-3">No groups yet.{manages ? '' : ' An Owner or Admin can make one.'}</p>
+	{/if}
+</section>
 
 {#if editing}
 	<Dialog.Root open onOpenChange={(open) => !open && (editing = undefined)}>

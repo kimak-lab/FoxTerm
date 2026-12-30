@@ -120,12 +120,25 @@ func validEmail(s string) bool {
 	return ok && name != "" && host != "" && len(s) <= maxEmail && !strings.ContainsAny(s, " \t\r\n<>\"',;") && !strings.Contains(host, "@") && login.Line(s) == s
 }
 
+func unregistered(address string) error {
+	if address = login.Line(address); address == "" {
+		return fail(api.CodeForbidden, "Your account gives no email address, so it cannot have been invited to this server.")
+	}
+	return fail(api.CodeForbidden, "%s has not been invited to this server. Ask an Owner or Admin to invite this address.", address)
+}
+
 // Devices
 
 // SignIn remembers the person and the device, and returns the token for it.
 func (s *Service) SignIn(ctx context.Context, r login.Result) (string, error) {
 	var person string
 	err := s.store.In(ctx, store.Scope{Login: r.Who.Login}, func(tx pgx.Tx) error {
+		var may bool
+		if err := tx.QueryRow(ctx, "SELECT may_sign_in($1, $2)", r.Who.Login, r.Who.Email).Scan(&may); err != nil {
+			return err
+		} else if !may {
+			return unregistered(r.Who.Email)
+		}
 		return tx.QueryRow(ctx, `INSERT INTO persons (id, login, name, email, verified) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (login) DO UPDATE SET name = excluded.name, email = excluded.email, verified = excluded.verified, confirmed = now() RETURNING id`,
 			rand.Text(), r.Who.Login, r.Who.Name, r.Who.Email, r.Who.Verified).Scan(&person)
@@ -668,7 +681,11 @@ func (s *Service) opened(ctx context.Context, w Who, secret string, fn func(pgx.
 	if _, after, ok := strings.Cut(secret, "#"); ok {
 		secret = after
 	}
-	hash := proof.Hash(strings.TrimSpace(secret))
+	return s.invitation(ctx, w, proof.Hash(strings.TrimSpace(secret)), fn)
+}
+
+// invitation is opened for who knows the hash of the secret.
+func (s *Service) invitation(ctx context.Context, w Who, hash string, fn func(pgx.Tx, invitation) error) error {
 	return s.store.In(ctx, store.Scope{Person: w.Person, Invitation: hash}, func(tx pgx.Tx) error {
 		var i invitation
 		err := tx.QueryRow(ctx, "SELECT i.id, i.org, o.name, i.email, i.role, i.waiting, i.expires FROM invitations i JOIN organizations o ON o.id = i.org WHERE i.secret = $1 AND i.expires > now()", hash).
@@ -690,6 +707,54 @@ func (s *Service) Look(ctx context.Context, w Who, secret string) (out api.Invit
 
 func (s *Service) Accept(ctx context.Context, w Who, secret string) (out api.Accepted, err error) {
 	err = s.opened(ctx, w, secret, func(tx pgx.Tx, i invitation) error {
+		out, err = accept(ctx, tx, w, i)
+		return err
+	})
+	return out, err
+}
+
+// invited takes the invitations for the address of who has just signed in, as if they had opened each link.
+func (s *Service) invited(ctx context.Context, w Who) error {
+	var hashes []string
+	if err := s.store.In(ctx, store.Scope{Person: w.Person}, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, "SELECT my_invitations()")
+		if err != nil {
+			return err
+		}
+		hashes, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, hash := range hashes {
+		err := s.invitation(ctx, w, hash, func(tx pgx.Tx, i invitation) error {
+			var verified, in bool
+			if err := tx.QueryRow(ctx, "SELECT verified, EXISTS (SELECT FROM members WHERE org = $2 AND person = $1) FROM persons WHERE id = $1", w.Person, i.org).Scan(&verified, &in); err != nil {
+				return err
+			}
+			if !in {
+				_, err := accept(ctx, tx, w, i)
+				return err
+			} else if !verified {
+				return nil
+			}
+			// Invited twice, or in another way meanwhile: there is nothing left to join.
+			if err := note(ctx, tx, w, i.org, entry{Event: invitationCancel, Subject: i.email, Role: string(i.role)}); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "DELETE FROM invitations WHERE id = $1", i.id)
+			return err
+		})
+		// As in arrive: none of this is a reason not to sign in.
+		if _, refused := errors.AsType[*api.Error](err); err != nil && !refused && !store.Is(err, store.Denied) {
+			return err
+		}
+	}
+	return nil
+}
+
+func accept(ctx context.Context, tx pgx.Tx, w Who, i invitation) (out api.Accepted, err error) {
+	err = func() error {
 		var address string
 		var verified bool
 		if err := tx.QueryRow(ctx, "SELECT email, verified FROM persons WHERE id = $1", w.Person).Scan(&address, &verified); err != nil {
@@ -726,7 +791,7 @@ func (s *Service) Accept(ctx context.Context, w Who, secret string) (out api.Acc
 			return errInvite // somebody else was faster
 		}
 		return nil
-	})
+	}()
 	return out, err
 }
 

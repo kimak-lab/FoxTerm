@@ -23,7 +23,7 @@ https://foxterm.example.com/callback
 | Keycloak, Authentik, Dex, and others with OpenID Connect | The issuer, as it is in `/.well-known/openid-configuration` | |
 | GitHub | None | Make an [OAuth app](https://github.com/settings/developers). See below |
 
-A server has one provider. Whoever has an account there can sign in, but sees nothing until somebody has invited them.
+A server has one provider. It has to give the email address of who signs in. Only who has been invited by that address can sign in, besides members, who the directory of a company knows, and whoever runs the server. Until there is an operator, everybody with an account at the provider can.
 
 ## Start it
 
@@ -52,6 +52,8 @@ docker compose logs api | grep code=
 In FoxTerm, choose **Sign in to a server**, and enter the address. Then enter the code and a name for your organization. You are its Owner, and FoxTerm opens.
 
 If you are in an organization already, these are in **Settings > Organizations**. As the operator, you can make more organizations there, and invite the first Owner of each. You do not see who is in them.
+
+Those who are invited need no link: they choose **Sign in to a server**, enter the address, and are in the organization after that.
 
 ## Only for this computer
 

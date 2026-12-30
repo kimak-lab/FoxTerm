@@ -26,12 +26,16 @@ This is a rule for how FoxTerm is used. It does not protect the files on your co
 
 These buttons are on the first page of FoxTerm, as long as you are in no organization.
 
-1. Open **Settings > Organizations**, and select **Join with an invitation**. An Admin of your organization sends you the link, which works once.
-2. Your browser opens to sign in. Check that the page has the name of your computer before you continue.
+Only who has been invited can sign in to a server: an Owner or Admin enters your email address, and you sign in with the account that has it.
+
+1. Open **Settings > Organizations**, select **Sign in to a server**, and enter the address of the server.
+2. Your browser opens to sign in. Check that the page has the name of your computer before you continue. You are in the organization after that.
+
+If somebody has sent you an invitation link, you can select **Join with an invitation** and paste it instead. You need the link if you are signed in to the server already, or else sign out and in again. An invitation works for 7 days. If the login provider does not confirm your email address, an Owner or Admin lets you in.
 
 You can be signed in to several servers, and be in several organizations.
 
-The page shows the key of each organization. Compare it once with an Owner, over a phone call or in person, if you want to be sure that nobody is between you and the server.
+The page shows the key of each organization, in its **More** tab. Compare it once with an Owner, over a phone call or in person, if you want to be sure that nobody is between you and the server.
 
 ## Work in one organization at a time
 
@@ -95,13 +99,13 @@ A screen sends much more than a terminal. If the server does not let screens use
 
 ## Groups
 
-An Owner or Admin makes groups in **Settings > Organizations**, under **Members**. If you share a project with a group, everybody in it has access, also who is added later. Whoever is taken out of the group loses it a moment later. Groups can watch or propose.
+An Owner or Admin makes groups in **Settings > Organizations**, in the **Groups** tab of the organization. If you share a project with a group, everybody in it has access, also who is added later. Whoever is taken out of the group loses it a moment later. Groups can watch or propose.
 
 ## Members from the directory of your company
 
 If your company has Okta, Microsoft Entra ID, or another directory with SCIM 2.0, it can say who is a member. **Whoever it turns off then loses access here too**, a moment later on each computer that reaches the server.
 
-An Owner selects **Connect…** next to **Company directory**, under **Members**, and enters the address and the token in the settings of the directory. The guide of the server [has the steps](../server/docs/directory.md).
+An Owner selects **Connect…** next to **Company directory**, in the **More** tab of the organization, and enters the address and the token in the settings of the directory. The guide of the server [has the steps](../server/docs/directory.md).
 
 - People in the directory need no invitation: they select **Sign in to a server**, and are in the organization after that. Whoever is signed in there already signs out and in again. If the provider does not confirm their address, an Owner or Admin lets them in.
 - The directory only makes Members. It cannot make, change, or remove an Owner.
@@ -123,7 +127,7 @@ Agents cannot use the projects of others, and cannot share yours.
 
 This needs no VPN and no open port, but a server that has a [relay](../server/docs/install.md#connections-over-the-internet). It is off until you turn it on.
 
-1. The owner of the project opens **Settings > Organizations**, and turns on **Allow over the internet** for the organization.
+1. The owner of the project opens **Settings > Organizations**, and turns on **Allow over the internet** in the **This computer** tab of the organization.
 2. The first time, both see a code: the other person in the sidebar, and the owner after selecting **Compare the code…** at the top of the window.
 3. Compare it over a phone call, or in another way that you trust. Do not send it through something that the server could read. Both then confirm that the codes are the same.
 
@@ -143,7 +147,7 @@ Your own computers can use the relay too, to reach [this one](remote-access.md) 
 
 1. Add this computer on the other one [in the same network](remote-access.md#connect). A new computer cannot be added over the internet.
 2. Sign in to the same organization on both.
-3. On this computer, turn on **Your own computers too** in **Settings > Organizations**.
+3. On this computer, turn on **Your own computers too** in **Settings > Organizations**, in the **This computer** tab.
 
 They can then do everything here that they can do in the same network. The organization has no say in this, and its members get nothing from it: only the devices in the list under **Settings > Remote access** get in. The server learns that these two computers connect, and when.
 
@@ -168,11 +172,11 @@ Whoever was removed and is invited again is a new member: share the project agai
 
 ## Policy and log of the organization
 
-An Owner or Admin can set a policy: the most that others can do, the longest time to share something, that nobody shares their screen with others, and that agents always ask before they send a prompt in a shared project. **Share…** shows it. If others can only watch or propose, they cannot use the mouse and keyboard of a shared screen either. The policy can only allow less than what you have chosen, never more, and also counts for what is shared already.
+An Owner or Admin can set a policy in the **Policy** tab of the organization: the most that others can do, the longest time to share something, that nobody shares their screen with others, and that agents always ask before they send a prompt in a shared project. **Share…** shows it. If others can only watch or propose, they cannot use the mouse and keyboard of a shared screen either. The policy can only allow less than what you have chosen, never more, and also counts for what is shared already.
 
 FoxTerm on each computer applies the policy. So it prevents mistakes, but not somebody who changes their FoxTerm on purpose.
 
-**Log…** has who joined and left, what was changed, and what members have done on the computers of others: that they connected, watched, took control, asked for or sent a draft, opened or closed a terminal, and watched or controlled a screen. Owners and Admins see everything, and others only what is about them or their computers. It never has what was typed or shown, or the name of a project, only its ID. You can export it as [JSON Lines](https://jsonlines.org).
+**Open the log…**, in the **More** tab, has who joined and left, what was changed, and what members have done on the computers of others: that they connected, watched, took control, asked for or sent a draft, opened or closed a terminal, and watched or controlled a screen. Owners and Admins see everything, and others only what is about them or their computers. It never has what was typed or shown, or the name of a project, only its ID. You can export it as [JSON Lines](https://jsonlines.org).
 
 The computer that something happened on tells the server. While it cannot, it keeps the last 1,000 events, until FoxTerm quits. The server gets no more than 1,000 events a day about one member from one computer. The log under **Settings > Remote access** on that computer has all of them.
 

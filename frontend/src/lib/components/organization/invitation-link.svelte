@@ -21,8 +21,8 @@
 
 <div class="grid gap-2 rounded-lg border px-3 py-2 text-sm" role="status">
 	<p class="wrap-anywhere">
-		Send this link to {invitation.email}. It works once, for this address only, until {new Date(invitation.expires).toLocaleDateString([], { dateStyle: 'medium' })}.
-		It is not shown again.
+		{invitation.email} can join until {new Date(invitation.expires).toLocaleDateString([], { dateStyle: 'medium' })} by signing in to this server with this address.
+		Send them the server address, or this link, which has it. Who is signed in there already needs the link. It is not shown again.
 	</p>
 	<div class="flex items-center gap-2">
 		<Input readonly value={invitation.link} aria-label="Invitation link" class="font-mono text-xs" onfocus={(e) => e.currentTarget.select()} />

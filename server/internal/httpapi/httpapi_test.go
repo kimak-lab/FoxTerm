@@ -62,7 +62,7 @@ type list []api.MemberInfo
 func TestFirstOperator(t *testing.T) {
 	s := testkit.NewServer(t)
 	ctx := t.Context()
-	rani := s.SignIn(t, "rani")
+	rani, budi := s.SignIn(t, "rani"), s.SignIn(t, "budi") // everybody can, until there is an operator
 	if m := me(t, rani); !m.Claimable || m.Operator {
 		t.Errorf("%+v", m)
 	}
@@ -79,7 +79,8 @@ func TestFirstOperator(t *testing.T) {
 	want(t, "before", rani.Do(ctx, "GET", api.PathOperatorOrgs, nil, nil), api.CodeForbidden)
 	want(t, "before", rani.Do(ctx, "POST", api.PathOperatorOrgs, api.NewOrganization{Name: "x", Owner: "a@b"}, nil), api.CodeForbidden)
 	want(t, "the code", claim(rani, " "+code+"\n"), "")
-	want(t, "again", claim(s.SignIn(t, "budi"), code), api.CodeForbidden)
+	want(t, "again", claim(budi, code), api.CodeForbidden)
+	s.Refused(t, testkit.Verified("budi"))
 	if m := me(t, rani); m.Claimable || !m.Operator {
 		t.Errorf("%+v", m)
 	}
@@ -169,7 +170,10 @@ func TestOrganization(t *testing.T) {
 func TestInvitations(t *testing.T) {
 	s := testkit.NewServer(t)
 	ctx := t.Context()
-	org, rani := s.Org(t, s.Operator(t), "A", "rani")
+	op := s.Operator(t)
+	org, rani := s.Org(t, op, "A", "rani")
+	// Signed in already, so for them there is still the link.
+	budi, ali := s.Known(t, op, "budi"), s.Known(t, op, "ali")
 	invite := func(email string) (i api.Invitation) {
 		t.Helper()
 		if err := rani.Do(ctx, "POST", path(api.PathInvitations, org), api.InviteRequest{Email: email, Role: api.Member}, &i); err != nil {
@@ -184,7 +188,6 @@ func TestInvitations(t *testing.T) {
 	if left := time.Until(i.Expires); left < 6*24*time.Hour || left > 7*24*time.Hour || !strings.HasPrefix(i.Link, s.URL+api.PathInvite+"#") {
 		t.Errorf("%+v", i)
 	}
-	budi, ali := s.SignIn(t, "budi"), s.SignIn(t, "ali")
 	var info api.InvitationInfo
 	if err := budi.Do(ctx, "POST", api.PathInvitation, api.InvitationRequest{Secret: i.Link}, &info); err != nil || info.Organization != "A" || info.Role != api.Member {
 		t.Error(info, err)
@@ -219,9 +222,9 @@ func TestInvitations(t *testing.T) {
 	want(t, "too old", err, api.CodeNotFound)
 
 	// Without a verified address, an Admin decides, also if the address looks right.
-	sari := s.SignInAs(t, map[string]any{"sub": "sari", "name": "Sari", "email": "sari@example.com"})
 	i = invite("sari@example.com")
 	want(t, "approved before anyone waits", rani.Do(ctx, "POST", path(api.PathApprove, org, i.ID), nil, nil), api.CodeConflict)
+	sari := s.SignInAs(t, map[string]any{"sub": "sari", "name": "Sari", "email": "sari@example.com"}) // waits by that
 	for range 2 {
 		if out, err := accept(sari, i); err != nil || !out.Waiting || out.Organization != "" {
 			t.Error(out, err)

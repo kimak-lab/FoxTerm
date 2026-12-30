@@ -47,7 +47,7 @@ var pages = template.Must(template.New("").Parse(`
 <p>To use it, enter its address in FoxTerm: <b>{{.About.Server}}</b></p>{{template "bottom" .}}{{end}}
 
 {{define "invite"}}{{template "top" .}}<h1>You are invited</h1>
-<p>Copy the whole address of this page. Then open FoxTerm, go to Organizations, and choose <b>Join with an invitation</b>.</p>
+<p>Copy the whole address of this page. Then open FoxTerm, go to Organizations, and choose <b>Join with an invitation</b>. You can also choose <b>Sign in to a server</b> there and enter <b>{{.About.Server}}</b>.</p>
 <p>You sign in with {{.Provider}}. The invitation is for you alone, so do not pass it on.</p>{{template "bottom" .}}{{end}}
 
 {{define "problem"}}{{template "top" .}}<h1>You are not signed in</h1><p>{{.Data}}</p>{{template "bottom" .}}{{end}}

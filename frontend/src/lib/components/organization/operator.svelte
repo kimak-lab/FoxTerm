@@ -2,6 +2,7 @@
 	import { OrganizationsService } from '#lib/infra/backend.ts';
 	import type { Invitation, Organization } from '#lib/domain/types.ts';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import InvitationLink from '#lib/components/organization/invitation-link.svelte';
@@ -28,6 +29,11 @@
 	/** The organization that gets another Owner, and the address of that person. */
 	let appointing = $state('');
 	let other = $state('');
+	/** The dialog for a new organization. It stays open to show the link for its Owner. */
+	let adding = $state(false);
+	/** Whether the dialog that is open has made one. */
+	let created = $state(false);
+	let loaded = $state(false);
 
 	async function attempt(action: () => Promise<unknown>) {
 		busy = true;
@@ -41,7 +47,10 @@
 		}
 	}
 
-	const load = async () => (list = (await OrganizationsService.AllOrganizations(account)) ?? []);
+	const load = async () => {
+		list = (await OrganizationsService.AllOrganizations(account)) ?? [];
+		loaded = true;
+	};
 
 	$effect(() => {
 		if (!claimable) void attempt(load);
@@ -55,12 +64,20 @@
 		});
 	}
 
+	function add() {
+		name = owner = error = '';
+		created = false;
+		adding = true;
+	}
+
 	function create(e: SubmitEvent) {
 		e.preventDefault();
-		made = undefined;
 		void attempt(async () => {
-			made = (await OrganizationsService.CreateOrganization(account, { name: name.trim(), owner: owner.trim() })) ?? undefined;
-			name = owner = '';
+			const invitation = await OrganizationsService.CreateOrganization(account, { name: name.trim(), owner: owner.trim() });
+			// An earlier link stays until there is a new one.
+			made = invitation ?? made;
+			created = !!invitation;
+			if (!created) adding = false;
 			await load();
 		});
 	}
@@ -81,9 +98,9 @@
 	}
 </script>
 
-<div class="grid gap-3 rounded-lg border px-3 py-3">
-	<h4 class="text-sm font-medium">Run this server</h4>
-	{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
+<div class="grid gap-3 border-t pt-3">
+	<h4 class="font-medium">Server administration</h4>
+	{#if error && !adding}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
 	{#if claimable}
 		<form class="grid gap-3" onsubmit={claim}>
 			<Field.Field>
@@ -133,19 +150,51 @@
 				</li>
 			{/each}
 		</ul>
-		<p class="text-muted-foreground text-xs">Another Owner can only be invited as long as nobody has joined.</p>
-		<form class="grid gap-3 border-t pt-3" onsubmit={create}>
-			<Field.Field>
-				<Field.Label for="{uid}-name">New organization</Field.Label>
-				<Input id="{uid}-name" bind:value={name} required maxlength={100} autocomplete="off" placeholder="Name" />
-			</Field.Field>
-			<Field.Field>
-				<Field.Label for="{uid}-owner">Email address of its Owner</Field.Label>
-				<Input id="{uid}-owner" type="email" bind:value={owner} required autocomplete="off" spellcheck="false" placeholder="name@example.com" />
-				<Field.Description>It can be your own.</Field.Description>
-			</Field.Field>
-			<Button type="submit" variant="outline" class="justify-self-start" disabled={busy}>Create organization</Button>
-		</form>
-		{#if made}<InvitationLink invitation={made} />{/if}
+		{#if list.length}<p class="text-muted-foreground text-xs">Another Owner can only be invited as long as nobody has joined.</p>{/if}
+		{#if loaded}
+			{#if !list.length}<p class="text-muted-foreground text-sm">This server has no organization yet.</p>{/if}
+			<Button variant={list.length ? 'outline' : 'default'} size="sm" class="justify-self-start" onclick={add}>New organization…</Button>
+		{/if}
+		<!-- The link is not shown again, so it stays here after the dialog is closed. -->
+		{#if made && !adding}<InvitationLink invitation={made} />{/if}
 	{/if}
 </div>
+
+{#if adding}
+	<Dialog.Root open onOpenChange={(open) => !open && (adding = false)}>
+		<Dialog.Content class="sm:max-w-md" onInteractOutside={(e) => (busy || created) && e.preventDefault()}>
+			{#if created && made}
+				<Dialog.Header>
+					<Dialog.Title>Organization created</Dialog.Title>
+					<Dialog.Description>Its Owner joins with this link.</Dialog.Description>
+				</Dialog.Header>
+				<InvitationLink invitation={made} />
+				{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
+				<Dialog.Footer>
+					<Button onclick={() => (adding = false)}>Done</Button>
+				</Dialog.Footer>
+			{:else}
+				<form class="grid gap-4" onsubmit={create}>
+					<Dialog.Header>
+						<Dialog.Title>New organization</Dialog.Title>
+						<Dialog.Description>You make it on this server. Its Owner gets a link to join, and invites the others.</Dialog.Description>
+					</Dialog.Header>
+					<Field.Field>
+						<Field.Label for="{uid}-name">Name</Field.Label>
+						<Input id="{uid}-name" bind:value={name} required maxlength={100} autocomplete="off" placeholder="Acme" />
+					</Field.Field>
+					<Field.Field>
+						<Field.Label for="{uid}-owner">Email address of its Owner</Field.Label>
+						<Input id="{uid}-owner" type="email" bind:value={owner} required autocomplete="off" spellcheck="false" placeholder="name@example.com" />
+						<Field.Description>It can be your own.</Field.Description>
+					</Field.Field>
+					{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
+					<Dialog.Footer>
+						<Button variant="outline" onclick={() => (adding = false)}>Cancel</Button>
+						<Button type="submit" disabled={busy}>Create organization</Button>
+					</Dialog.Footer>
+				</form>
+			{/if}
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}

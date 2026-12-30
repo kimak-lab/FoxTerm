@@ -424,15 +424,18 @@ func TestInvitationsEndWithTheirSender(t *testing.T) {
 	invite := func(a *testkit.App, name string, role api.Role) string {
 		return secretOf(do[api.Invitation](t, a, "POST", path(api.PathInvitations, org), api.InviteRequest{Email: name + "@example.com", Role: role}))
 	}
+	ali2, budi2 := s.Known(t, op, "ali2"), s.Known(t, op, "budi2")
 	byAli, byBudi, byRani := invite(ali, "ali2", api.Owner), invite(budi, "budi2", api.Member), invite(rani, "sari", api.Member)
 	do[any](t, rani, "DELETE", path(api.PathMember, org, aliID), nil)
 	do[any](t, rani, "PATCH", path(api.PathMember, org, budiID), api.ChangeMember{Role: api.Member})
-	for name, secret := range map[string]string{"ali2": byAli, "budi2": byBudi} {
-		if err := s.SignIn(t, name).Do(t.Context(), "POST", api.PathAccept, api.InvitationRequest{Secret: secret}, nil); err == nil {
-			t.Errorf("%s has joined", name)
+	for a, secret := range map[*testkit.App]string{ali2: byAli, budi2: byBudi} {
+		if err := a.Do(t.Context(), "POST", api.PathAccept, api.InvitationRequest{Secret: secret}, nil); err == nil {
+			t.Error("has joined")
 		}
 	}
-	do[api.Accepted](t, s.SignIn(t, "sari"), "POST", api.PathAccept, api.InvitationRequest{Secret: byRani})
+	if len(me(t, s.SignIn(t, "sari")).Organizations) != 1 {
+		t.Error("sari has not joined", byRani)
+	}
 }
 
 func secretOf(i api.Invitation) string { return i.Link[strings.Index(i.Link, "#")+1:] }

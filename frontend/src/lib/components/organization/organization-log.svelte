@@ -60,7 +60,11 @@
 	const save = () => attempt(async () => (saved = (await OrganizationsService.ExportLog(account, details.id, details.name)) ? 'The log is saved.' : ''));
 </script>
 
-<Button variant="outline" size="sm" class="justify-self-start" onclick={show}>Log…</Button>
+<section class="grid gap-2" aria-label="Log">
+	<h4 class="font-medium">Log</h4>
+	<p class="text-muted-foreground">Who has joined and left, what was changed, and who has connected to a computer.</p>
+	<Button variant="outline" size="sm" class="justify-self-start" onclick={show}>Open the log…</Button>
+</section>
 
 <Dialog.Root bind:open>
 	<Dialog.Content class="flex max-h-[85vh] flex-col sm:max-w-2xl">

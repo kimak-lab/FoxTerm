@@ -34,7 +34,7 @@ func TestLog(t *testing.T) {
 	one, two, three := invite("one"), invite("two"), invite("three")
 	do[any](t, rani, "DELETE", path(api.PathOneInvitation, org, one.ID), nil)
 	for name, i := range map[string]api.Invitation{"Two": two, "Three": three} { // they wait for an Admin
-		do[any](t, s.SignInAs(t, map[string]any{"sub": name, "name": name}), "POST", api.PathAccept, api.InvitationRequest{Secret: i.Link})
+		do[any](t, s.SignInAs(t, map[string]any{"sub": name, "name": name, "email": name + "@example.com"}), "POST", api.PathAccept, api.InvitationRequest{Secret: i.Link})
 	}
 	do[any](t, rani, "DELETE", path(api.PathOneInvitation, org, two.ID), nil)
 	do[any](t, rani, "POST", path(api.PathApprove, org, three.ID), nil)

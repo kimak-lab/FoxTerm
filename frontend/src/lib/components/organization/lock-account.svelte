@@ -89,7 +89,7 @@
 			<Button type="submit" class="justify-self-start" disabled={busy}>Create organization</Button>
 		</form>
 	{:else if view}
-		<p>You are in no organization here. Ask an Owner or Admin to invite {account.person.email || 'you'}, then select <b>Join with an invitation</b>.</p>
+		<p>You are in no organization here. Ask an Owner or Admin to invite {account.person.email || 'you'}, then sign out and sign in again.</p>
 	{:else if error}
 		<Button variant="outline" size="sm" class="justify-self-start" disabled={busy} onclick={() => attempt(load)}>Try again</Button>
 	{:else}

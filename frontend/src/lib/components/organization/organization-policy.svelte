@@ -48,17 +48,13 @@
 	}
 </script>
 
-{#if rules || mayManage(details.role)}
-	<section class="grid gap-2" aria-label="Policy of {details.name}">
-		<div class="flex items-center gap-2">
-			<h4 class="flex-1 text-sm font-medium">Policy</h4>
-			{#if mayManage(details.role)}
-				<Button variant="outline" size="sm" onclick={() => ((editing = { ...details.policy }), (error = ''))}>Change policy…</Button>
-			{/if}
-		</div>
-		<p class="text-muted-foreground text-sm wrap-anywhere">{rules ? `On the computers of all members: ${rules}.` : 'No limits. Everybody decides what they share from their computer.'}</p>
-	</section>
-{/if}
+<section class="grid gap-3" aria-label="Policy of {details.name}">
+	<p class="text-muted-foreground">Limits for what members can share from their computers.</p>
+	<p class="rounded-lg border px-3 py-3 wrap-anywhere">{rules ? `On the computers of all members: ${rules}.` : 'No limits. Everybody decides what they share from their computer.'}</p>
+	{#if mayManage(details.role)}
+		<Button size="sm" class="justify-self-start" onclick={() => ((editing = { ...details.policy }), (error = ''))}>Change policy…</Button>
+	{/if}
+</section>
 
 {#if editing}
 	<Dialog.Root open onOpenChange={(open) => !open && (editing = undefined)}>

@@ -63,8 +63,9 @@
 	}
 </script>
 
-{#if info && (offered || info.on || approved.length)}
-	<div class="grid gap-2">
+{#if info && (offered || info.on || info.own || approved.length)}
+	<div class="grid gap-4">
+		<p class="text-muted-foreground">How others reach this computer. These choices only apply here, not to other members.</p>
 		{#if offered || info.on}
 		<Field.Field orientation="horizontal">
 			<Field.Content>
@@ -123,4 +124,10 @@
 		{/if}
 		{#if error}<p class="text-destructive text-sm wrap-anywhere" role="alert">{error}</p>{/if}
 	</div>
+{:else if info}
+	<p class="text-muted-foreground">The server of this organization has no relay. Others reach this computer only in the same network or over a VPN.</p>
+{:else if error}
+	<p class="text-destructive wrap-anywhere" role="alert">{error}</p>
+{:else}
+	<p class="text-muted-foreground" role="status">Loading…</p>
 {/if}

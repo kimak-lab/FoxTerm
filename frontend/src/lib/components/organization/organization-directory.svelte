@@ -84,7 +84,7 @@
 {#if directory || error}
 	<section class="grid gap-2" aria-label="Directory of {details.name}">
 		<div class="flex flex-wrap items-center gap-2">
-			<h4 class="flex-1 text-sm font-medium">Company directory</h4>
+			<h4 class="flex-1 font-medium">Company directory</h4>
 			{#if directory?.on}
 				<Button variant="outline" size="sm" onclick={askToken}>New token…</Button>
 				<Button variant="outline" size="sm" onclick={askOff}>Disconnect…</Button>
