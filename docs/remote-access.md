@@ -8,7 +8,7 @@ The two apps connect over HTTP/3, without ssh. While remote access is on, the ho
 > A client in the list of the host can do everything that you can do in FoxTerm there: type, answer permission dialogs, and open shells. Only approve your own computers. Computers that are signed in to your organization with your account [get in without approval](#over-the-internet).
 
 > [!NOTE]
-> Only Linux has been tested, and the connection over HTTP/3 only with automatic tests and between two containers on one computer, not between two computers. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. The same is true for [files](#read-files-of-the-host) and for [the screen](#open-the-screen-of-the-host), which has only run in a GNOME session without a monitor. Nothing here has been tested on Windows yet, neither as the host nor as the client.
+> Only Linux has been tested, and the connection over HTTP/3 mostly with automatic tests and between two containers on one computer. Between two computers, only [copying files on the shared screen](#copy-and-paste) has been tried, over a local network and a VPN. [Agents](#let-agents-use-another-computer) are newer. So far, only automatic tests have checked them, with stand-ins for Claude Code and Codex. Nobody has tried them in the app with the real ones yet. [Ports](#open-a-port-of-the-host) are newer too. They have only been checked with automatic tests and on one Linux computer that played both parts, not between two computers. The same is true for [files](#read-files-of-the-host), and for most of [the screen](#open-the-screen-of-the-host). Nothing here has been tested on Windows yet, neither as the host nor as the client.
 
 ## Requirements
 
@@ -321,7 +321,7 @@ While a device has control, copy on one computer and paste on the other as you w
 
 If the client shows **No copy and paste**, the screen was set up before FoxTerm had this, or without **Allow Clipboard Access**. Choose **Set up again…** on the host. To turn it off, use **Copy and paste between the two computers** in **Settings > Remote access** on the host. What was copied is not in the log, only its kind and size.
 
-It has been tested in GNOME sessions without a monitor, one computer at a time, and with a simulated connection. Two real computers, Qt apps, and KDE Plasma have not been tried yet.
+Files below 100 MB have been copied between two computers, in both directions, over a local network and a VPN. Everything else has only been tested in GNOME sessions without a monitor, one computer at a time, and with a simulated connection: text, pictures, folders, and larger files. Qt apps and KDE Plasma have not been tried yet.
 
 ### Stop
 
