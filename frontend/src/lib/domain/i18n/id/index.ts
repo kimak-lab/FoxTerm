@@ -16,8 +16,9 @@ import { screen } from './screen.ts';
 import { settings } from './settings.ts';
 import { shell } from './shell.ts';
 import { terminal } from './terminal.ts';
+import { wiki } from './wiki.ts';
 import { worktrees } from './worktrees.ts';
 
-export const catalogs = { browser, common, domain, editors, files, organization, projects, remote, screen, settings, shell, terminal, worktrees };
+export const catalogs = { browser, common, domain, editors, files, organization, projects, remote, screen, settings, shell, terminal, wiki, worktrees };
 
-export const id = { ...common, ...domain, ...browser, ...editors, ...files, ...organization, ...projects, ...remote, ...screen, ...settings, ...shell, ...terminal, ...worktrees };
+export const id = { ...common, ...domain, ...browser, ...editors, ...files, ...organization, ...projects, ...remote, ...screen, ...settings, ...shell, ...terminal, ...wiki, ...worktrees };

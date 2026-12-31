@@ -24,6 +24,7 @@
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { screenSharing } from '#lib/state/screen-sharing.svelte.ts';
 	import { shell } from '#lib/state/shell.svelte.ts';
+	import { wiki } from '#lib/state/wiki.svelte.ts';
 	import { t, type Key } from '#lib/domain/i18n/index.ts';
 
 	const project = $derived(projects.project);
@@ -75,6 +76,10 @@
 		<h2 class="flex-1 text-sm font-medium">{t('Settings')}</h2>
 		{@render followedBy()}
 		<Button variant="ghost" size="icon-sm" aria-label={t('Close settings')} title={t('Close settings')} onclick={() => (shell.settingsOpen = false)}><XIcon /></Button>
+	{:else if shell.wikiOpen}
+		<h2 class="min-w-0 flex-1 truncate text-sm font-medium">{t('Wiki')}{#if wiki.name}<span class="text-muted-foreground font-normal">{` · ${wiki.name}`}</span>{/if}</h2>
+		{@render followedBy()}
+		<Button variant="ghost" size="icon-sm" aria-label={t('Close the wiki')} title={t('Close the wiki')} onclick={() => (shell.wikiOpen = false)}><XIcon /></Button>
 	{:else if project}
 		<h2 class="truncate text-sm font-medium">{project.name}{#if computer}<span class="text-muted-foreground font-normal">{projects.on(project.id)}</span>{/if}</h2>
 		{#if owner}

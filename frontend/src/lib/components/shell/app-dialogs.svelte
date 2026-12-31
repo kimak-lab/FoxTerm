@@ -12,6 +12,7 @@
 	import OpenPort from '#lib/components/remote/open-port.svelte';
 	import Ports from '#lib/components/remote/ports.svelte';
 	import UpdateDialog from '#lib/components/shell/update-dialog.svelte';
+	import WikiQuestion from '#lib/components/wiki/wiki-question.svelte';
 	import NewTerminal from '#lib/components/terminal/new-terminal.svelte';
 	import RenameTerminal from '#lib/components/terminal/rename-terminal.svelte';
 	import RemoveWorktree from '#lib/components/worktrees/remove-worktree.svelte';
@@ -20,6 +21,7 @@
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { shell } from '#lib/state/shell.svelte.ts';
+	import { wikiQuestions } from '#lib/state/wiki-questions.svelte.ts';
 
 	const sharedProject = $derived(projects.local.find((p) => p.id === shell.sharing));
 	const guestRequest = $derived(organizations.requests.find((r) => r.id === organizations.comparing));
@@ -54,6 +56,7 @@
 {#if shell.removingWorktree}<RemoveWorktree id={shell.removingWorktree} onclose={() => (shell.removingWorktree = undefined)} />{/if}
 {#if sharedProject}{#key sharedProject.id}<ShareProject project={sharedProject} onclose={() => (shell.sharing = undefined)} />{/key}{/if}
 {#if guestRequest}<GuestRequest request={guestRequest} onclose={() => (organizations.comparing = '')} />{/if}
+{#if wikiQuestions.current}{#key wikiQuestions.current.id}<WikiQuestion question={wikiQuestions.current} onclose={() => (wikiQuestions.reviewing = '')} />{/key}{/if}
 {#if portsProject}<Ports project={portsProject} onclose={() => (shell.portsOf = undefined)} />{/if}
 {#if shell.pageOf}<OpenPage project={shell.pageOf} onclose={() => (shell.pageOf = undefined)} />{/if}
 {#if shell.portLink}<OpenPort {...shell.portLink} onclose={() => (shell.portLink = undefined)} />{/if}

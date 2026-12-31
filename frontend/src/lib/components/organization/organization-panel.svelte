@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Tabs } from 'bits-ui';
-	import { OrganizationsService } from '#lib/infra/backend.ts';
+	import { OrganizationsService, WikiService } from '#lib/infra/backend.ts';
 	import type { Account, Membership, OrganizationDetails } from '#lib/domain/types.ts';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -16,7 +16,7 @@
 	import { lockWarning } from '#lib/domain/lock.ts';
 	import { hostOf, labelOf } from '#lib/domain/organizations.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
-	import { t, tm, type Key } from '#lib/domain/i18n/index.ts';
+	import { t, tn, tm, type Key } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
 		account: Account;
@@ -82,12 +82,19 @@
 		};
 	}
 
-	function askDelete() {
+	async function askDelete() {
+		// If this computer cannot tell, the user still has to know that the wiki goes too.
+		const wiki = await WikiService.Look(account.id, org.id).catch(() => undefined);
+		const pages = wiki?.pages?.length;
+		const wikiText = wiki?.old ? '' : pages ? ` ${tn(pages, 'Its wiki is deleted too, with {count} page.', 'Its wiki is deleted too, with {count} pages.')}` : wiki?.ready ? '' : ` ${t('Its wiki is deleted too.')}`;
 		question = {
 			title: t('Delete {name}?', { name: org.name }),
-			description: `${t('Everybody loses their membership at once. This cannot be undone.')}${lockWarning(organizations.accounts, organizations.memberships, { account: account.id, org: org.id })}`,
+			option: pages ? t('Export the wiki as Markdown files first') : undefined,
+			description: `${t('Everybody loses their membership at once. This cannot be undone.')}${wikiText}${lockWarning(organizations.accounts, organizations.memberships, { account: account.id, org: org.id })}`,
 			action: t('Delete organization'),
-			run: async () => {
+			run: async (first) => {
+				if (first && !(await WikiService.Export(account.id, org.id, t('{name} wiki', { name: org.name }), false)).folder)
+					throw new Error(t('The wiki was not exported, so nothing was deleted.'));
 				await OrganizationsService.DeleteOrganization(account.id, org.id);
 				onleft();
 			}

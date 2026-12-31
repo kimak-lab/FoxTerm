@@ -18,7 +18,7 @@ import (
 // tables are what a backup has, in an order in which each only refers to the ones before. hosts and what
 // they share are not among them: each computer reports that again by itself.
 var tables = []string{"persons", "devices", "operators", "claim", "organizations", "members", "invitations", "revoked", "groups", "group_members", "policies", "log",
-	"directories", "directory_users", "directory_groups", "directory_group_members"}
+	"directories", "directory_users", "directory_groups", "directory_group_members", "wiki_pages", "wiki_revisions"}
 
 // manifest comes first in a backup, and says how to read the rest. Columns has only the tables that there were: a database
 // of an older version has fewer.
@@ -190,6 +190,10 @@ func Restore(ctx context.Context, owner, api string, r io.Reader) (time.Time, er
 		// Their groups may have changed since, and those certificates are not in the list. The time is higher than any generation
 		// before, so the next change revokes them too, and none of them has the number of a new one.
 		if _, err := tx.Exec(ctx, "UPDATE members SET generation = greatest(generation + 1, extract(epoch FROM clock_timestamp())::bigint)"); err != nil {
+			return err
+		}
+		// Computers can have newer pages of the wiki than the backup, so that they must not go on from there.
+		if _, err := tx.Exec(ctx, "UPDATE organizations SET wiki_tag = replace(gen_random_uuid()::text, '-', '')"); err != nil {
 			return err
 		}
 		// The time is higher than any epoch before, also if the same backup is restored twice.

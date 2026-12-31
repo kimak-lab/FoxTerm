@@ -49,6 +49,18 @@ type Sharing interface {
 	Good(org string, der []byte) bool
 }
 
+// Wiki keeps the wikis of organizations on this computer. It is package wiki.
+type Wiki interface {
+	// News passes on api.Versions.Wiki, which is nil from a server without wikis, or why the server has not answered. It
+	// returns at once: nothing may hold up the news about who was removed.
+	News(account string, versions map[string]string, err error)
+	// Keep removes all of an account but these organizations, and Only all but these accounts.
+	Keep(account string, orgs ...string) error
+	Only(accounts ...string) error
+	// Rename gives everything of an account to another one of the same person.
+	Rename(from, to string) error
+}
+
 // membership is one organization of an account. It is kept, so that members reach each other while the server is down.
 type membership struct {
 	Account string           `json:"account"`
@@ -77,7 +89,9 @@ type Membership struct {
 	Org     string `json:"org"`
 	Name    string `json:"name"`
 	Member  string `json:"member"` // the user
-	Problem string `json:"problem"`
+	// Role is what the server has said last. It checks that itself, so this only says what to offer.
+	Role    api.Role `json:"role"`
+	Problem string   `json:"problem"`
 	// NewKey is the fingerprint of a key that the user has to accept, or "". OldKey is the one of now.
 	NewKey string     `json:"newKey"`
 	OldKey string     `json:"oldKey"`
@@ -147,7 +161,7 @@ func (s *Service) Memberships() ([]Membership, error) {
 			if m.Account != a.ID {
 				continue
 			}
-			one := Membership{Account: a.ID, Address: a.Address, Org: m.Org.ID, Name: m.Org.Name, Member: m.Org.Member, Problem: m.problem, OldKey: Fingerprint(m.Certs.Root), Hosts: slices.Clone(m.Hosts)}
+			one := Membership{Account: a.ID, Address: a.Address, Org: m.Org.ID, Name: m.Org.Name, Member: m.Org.Member, Role: m.Org.Role, Problem: m.problem, OldKey: Fingerprint(m.Certs.Root), Hosts: slices.Clone(m.Hosts)}
 			// The server does not know this device anymore, for example because it was removed from another one.
 			if one.Hosts == nil || a.SignedOut {
 				one.Hosts = []api.Host{}
@@ -266,17 +280,34 @@ func (s *Service) Run(ctx context.Context) {
 
 func (s *Service) follow(ctx context.Context, account string) {
 	seen := map[string]string{}
+	wiki := map[string]string{} // not nil, so that the server tells about it
+	tidied := "\x00"            // for which organizations the wikis were tidied up
 	for attempt := 0; ctx.Err() == nil; {
-		now, err := get[api.Versions](ctx, s, account, "POST", api.PathWatch, api.Versions{Organizations: seen})
+		now, err := get[api.Versions](ctx, s, account, "POST", api.PathWatch, api.Versions{Organizations: seen, Wiki: wiki})
 		if ctx.Err() != nil {
 			return
 		}
 		s.answered(account, now.Organizations, err)
+		silent := err
 		if err == nil {
 			seen, err = s.took(ctx, account, seen, now.Organizations)
+			// Only after that: files that cannot be deleted must not hold up who was removed, or the certificates.
+			if ids := s.organizationsOf(account); s.cfg.Wiki != nil && ctx.Err() == nil && tidied != strings.Join(ids, " ") {
+				if e := s.cfg.Wiki.Keep(account, ids...); e != nil {
+					err = errors.Join(err, e)
+				} else {
+					tidied = strings.Join(ids, " ")
+				}
+			}
+		}
+		if s.cfg.Wiki != nil && ctx.Err() == nil {
+			s.cfg.Wiki.News(account, now.Wiki, silent) // after took, which forgets the organizations that the user has left
 		}
 		if err == nil {
 			attempt = 0
+			if wiki = now.Wiki; wiki == nil {
+				wiki = map[string]string{}
+			}
 			continue
 		}
 		select {
@@ -285,6 +316,21 @@ func (s *Service) follow(ctx context.Context, account string) {
 		}
 		attempt++
 	}
+}
+
+// organizationsOf returns the IDs of the organizations that the user is in with an account, as far as this computer knows.
+func (s *Service) organizationsOf(account string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadMembershipsLocked()
+	var ids []string
+	for _, m := range s.memberships {
+		if m.Account == account {
+			ids = append(ids, m.Org.ID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 // took brings the organizations of an account up to date, and returns what need not be told again.
@@ -443,7 +489,7 @@ func (s *Service) tell(account, id string, d api.OrganizationDetails) error {
 		}
 		people[m.ID] = name
 	}
-	return s.cfg.Sharing.Tell(account, id, access.Policy{MaxRole: access.Role(d.Policy.MaxRole), MaxDays: d.Policy.MaxDays, ConfirmAgents: d.Policy.ConfirmAgents, NoScreens: d.Policy.NoScreens}, people)
+	return s.cfg.Sharing.Tell(account, id, access.Policy{MaxRole: access.Role(d.Policy.MaxRole), MaxDays: d.Policy.MaxDays, ConfirmAgents: d.Policy.ConfirmAgents, NoScreens: d.Policy.NoScreens, NoWikiAgents: d.Policy.NoWikiAgents}, people)
 }
 
 const newKeyProblem = "This organization has a new key. Until you accept it, nothing is shared there. Compare it with an Owner first."

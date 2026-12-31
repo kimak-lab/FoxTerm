@@ -416,7 +416,7 @@ export const organization = {
 	// organization-policy.svelte
 	'No limit': 'Tanpa batas',
 	'Policy of {name}': 'Kebijakan {name}',
-	'Limits for what members can share from their computers.': 'Batas untuk apa yang bisa dibagikan anggota dari komputernya.',
+	'Limits for what members can share from their computers, and for agents in the wiki.': 'Batas untuk yang bisa dibagikan anggota dari komputernya, dan untuk agen di wiki.',
 	'On the computers of all members: {rules}.': 'Di komputer semua anggota: {rules}.',
 	'No limits. Everybody decides what they share from their computer.': 'Tanpa batas. Setiap orang menentukan sendiri apa yang dibagikan dari komputernya.',
 	'Change policy…': 'Ubah kebijakan…',

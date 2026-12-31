@@ -649,7 +649,7 @@ func (f *fixture) app(t *testing.T, change ...func(*sessions.Config)) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, nil, nil, nil, func() {})
+	go control.Serve(l, m, nil, nil, nil, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	return &app{Sessions: worktrees.Sessions{Store: f.Store, Manager: m}, manager: m, client: control.NewClient(address)}
 }

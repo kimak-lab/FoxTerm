@@ -18,7 +18,7 @@ This is a rule for how FoxTerm is used. It does not protect the files on your co
 
 ## What you need
 
-- A [FoxTerm Server](../server/docs/install.md) that your organization runs. It says who is a member. It never sees what is in a terminal, and cannot give anybody access to your computer.
+- A [FoxTerm Server](../server/docs/install.md) that your organization runs. It says who is a member, and has the [wiki](wiki.md) of the organization. It never sees what is in a terminal, and cannot give anybody access to your computer.
 - All computers in the same local network or VPN. To connect from anywhere else, see [Over the internet](#over-the-internet).
 - On the computer that shares: [remote access](remote-access.md#set-up-the-host) turned on, and its port open in the firewall. This does not let your colleagues use your computer like your own devices do.
 
@@ -45,7 +45,7 @@ If you are in several organizations, choose one at the top of the sidebar. The w
 - **Each project belongs to one organization.** A new project belongs to the one that you look at. To change it, open the menu of the project, and select **Organization**. Projects that you made before you joined a second organization, and projects that agents create, belong to the first one that you joined on this computer. Your own other computers are always shown.
 - **You can only share a project with the organization that it belongs to.** If you move a project, whoever it is shared with loses it at once. FoxTerm asks you first.
 - **To move several projects at once**, select **Move projects…** in the organization list at the top of the sidebar, or under **Organization** in the menu of a project. Choose the organization and the projects.
-- If you leave an organization, or sign out of its server, its projects stay on this computer, and belong to none.
+- If you leave an organization, or sign out of its server, its projects stay on this computer, and belong to none. The copy of its [wiki](wiki.md) is deleted, with what you have written there and not saved.
 
 This only changes what you see. It does not keep the projects apart: agents can still see all of them, and which organization each belongs to. If the work of two customers must be separate, use another user account of the computer for each. The server does not learn which projects belong to an organization, only which ones you share.
 
@@ -169,11 +169,11 @@ Whoever was removed and is invited again is a new member: share the project agai
 
 ## Policy and log of the organization
 
-An Owner or Admin can set a policy in the **Policy** tab of the organization: the most that others can do, the longest time to share something, that nobody shares their screen with others, and that agents always ask before they send a prompt in a shared project. **Share…** shows it. If others can only watch or propose, they cannot use the mouse and keyboard of a shared screen either. The policy can only allow less than what you have chosen, never more, and also counts for what is shared already.
+An Owner or Admin can set a policy in the **Policy** tab of the organization: the most that others can do, the longest time to share something, that nobody shares their screen with others, that agents always ask before they send a prompt in a shared project, and that agents cannot use the [wiki](wiki.md#agents). **Share…** shows it. If others can only watch or propose, they cannot use the mouse and keyboard of a shared screen either. The policy can only allow less than what you have chosen, never more, and also counts for what is shared already.
 
 FoxTerm on each computer applies the policy. So it prevents mistakes, but not somebody who changes their FoxTerm on purpose.
 
-**Open the log…**, in the **More** tab, has who joined and left, what was changed, and what members have done on the computers of others: that they connected, watched, took control, asked for or sent a draft, opened or closed a terminal, and watched or controlled a screen. Owners and Admins see everything, and others only what is about them or their computers. It never has what was typed or shown, or the name of a project, only its ID. You can export it as [JSON Lines](https://jsonlines.org).
+**Open the log…**, in the **More** tab, has who joined and left, what was changed, and what members have done on the computers of others: that they connected, watched, took control, asked for or sent a draft, opened or closed a terminal, and watched or controlled a screen. It also says who has exported the [wiki](wiki.md), imported files there, or deleted something in it for good. Owners and Admins see everything, and others only what is about them or their computers. It never has what was typed or shown, the name of a project, only its ID, or the title of a page. You can export it as [JSON Lines](https://jsonlines.org).
 
 The computer that something happened on tells the server. While it cannot, it keeps the last 1,000 events, until FoxTerm quits. The server gets no more than 1,000 events a day about one member from one computer. The log under **Settings > Remote access** on that computer has all of them.
 
@@ -187,6 +187,7 @@ Usually FoxTerm accepts it by itself, because the old key vouches for it. If not
 - Your computer decides alone what is shared with whom. A server that somebody has broken into can pretend to be a member **that you already share something with**, and see or propose what they may. It cannot share more, and it does not get full access or the screen, because they need a computer that you have let in. If you suspect that, turn off remote access.
 - Before somebody proves who they are, your computer tells them nothing about projects.
 - The server knows who shares with whom, but not the names of the projects.
+- **The [wiki](wiki.md) is different: whoever runs the server can read all of it.** So do not write passwords there.
 - The relay only copies what is encrypted. It sees which computers are connected, when, from which addresses, and how much they send. Whatever it changes ends the connection.
 - Without the relay, a port of its own is open for a few seconds, only for the address of a computer that you have let in, and only for one connection. Whoever uses it has to prove again that they are this computer.
 - The code makes sure that no server or relay can send you to another computer, or somebody else to yours. This only works if you really compare it.

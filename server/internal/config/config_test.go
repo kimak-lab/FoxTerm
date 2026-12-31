@@ -16,7 +16,7 @@ func TestReadAPI(t *testing.T) {
 		"FOXTERM_OIDC_ISSUER": "https://login.example.com", "FOXTERM_OIDC_CLIENT_ID": "id", "FOXTERM_OIDC_CLIENT_SECRET": "secret",
 	}
 	c, err := ReadAPI(env(good))
-	if err != nil || c.URL != "https://foxterm.example.com" || c.Listen != ":443" || c.Source != Source || c.Login.Kind != "oidc" || c.LogDays != 90 {
+	if err != nil || c.URL != "https://foxterm.example.com" || c.Listen != ":443" || c.Source != Source || c.Login.Kind != "oidc" || c.LogDays != 90 || c.WikiSize != 500e6 {
 		t.Fatalf("%+v, %v", c, err)
 	}
 	for name, x := range map[string]struct {

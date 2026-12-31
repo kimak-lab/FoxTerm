@@ -310,10 +310,17 @@ func (m *Manager) running(id string) (*record, error) {
 
 // HasAgent reports whether one of the processes is a running AI CLI session. Shells do not count,
 // because an AI CLI that the user runs there is not a child session.
-func (m *Manager) HasAgent(pids []int) bool {
-	return m.find(func(s *record) bool {
+func (m *Manager) HasAgent(pids []int) bool { _, ok := m.AgentOf(pids); return ok }
+
+// AgentOf returns the session that HasAgent finds.
+func (m *Manager) AgentOf(pids []int) (session.Info, bool) {
+	s := m.find(func(s *record) bool {
 		return s.spec.Kind.IsAgent() && s.pty != nil && !s.dead && slices.Contains(pids, s.pty.Pid())
-	}) != nil
+	})
+	if s == nil {
+		return session.Info{}, false
+	}
+	return m.info(s), true
 }
 
 // List returns AI CLI sessions only, for MCP.

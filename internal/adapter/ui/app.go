@@ -27,6 +27,7 @@ import (
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/orgs"
 	"foxterm/internal/usecase/sessions"
+	wikis "foxterm/internal/usecase/wiki"
 	"foxterm/internal/usecase/worktrees"
 )
 
@@ -69,6 +70,7 @@ type Parts struct {
 	// Relays are the ways in over the internet.
 	Relays       *host.Relays
 	OrgComputers *client.OrgComputers
+	Wiki         *wikis.Service
 	// FindFiles returns the files of a folder, and Watcher watches the ones that the user sees.
 	FindFiles func(ctx context.Context, dir string) (files.Found, error)
 	Watcher   files.Watcher
@@ -221,6 +223,7 @@ func (a *App) Open(parts Parts) error {
 			application.NewService(&OrganizationsService{
 				lang: a.prefs.lang, orgs: parts.Organizations, door: parts.Door, guests: parts.Guests, computers: parts.OrgComputers, host: parts.Host, relays: parts.Relays, screens: a.screens, projects: parts.Manager.Projects, modes: parts.Manager.Modes,
 			}),
+			application.NewService(&WikiService{lang: a.prefs.lang, wiki: parts.Wiki, emit: func(event string, data ...any) bool { return application.Get().Event.Emit(event, data...) }}),
 			application.NewService(&NotificationService{notifier: a.notices}),
 			application.NewService(&BrowserService{
 				browsers:    parts.Browsers,

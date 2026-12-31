@@ -32,6 +32,8 @@ type API struct {
 	Relay    Relay
 	// LogDays is how long the log of an organization is kept, or 0 to keep all of it.
 	LogDays int
+	// WikiSize is how many bytes the wiki of an organization can have, with all its revisions, or 0.
+	WikiSize int64
 }
 
 // Local reports whether only the computer with the server can use it, so that it needs no certificate. The address says so,
@@ -208,6 +210,7 @@ func ReadAPI(env func(string) string) (API, error) {
 	c.Database = r.secret("FOXTERM_DATABASE", "the address of PostgreSQL for the API, such as postgres://foxterm_api:PASSWORD@db/foxterm")
 	c.Login = r.login()
 	c.LogDays = int(r.number("FOXTERM_LOG_DAYS", 90))
+	c.WikiSize = r.number("FOXTERM_WIKI_MB", 500) * 1e6
 	if c.Relay.URL = strings.TrimSuffix(r.get("FOXTERM_RELAY_URL", ""), "/"); c.Relay.URL != "" {
 		r.address("FOXTERM_RELAY_URL", c.Relay.URL)
 		if c.Relay.URL == c.URL {

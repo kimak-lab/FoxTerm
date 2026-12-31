@@ -46,6 +46,9 @@ type acme struct {
 	groups     []string
 	details    api.OrganizationDetails
 	events     []api.HostEvent
+	// wiki is nil on an older server, and asked is what the app has sent last.
+	wiki  map[string]string
+	asked map[string]string
 }
 
 func must[T any](v T, err error) T {
@@ -101,7 +104,8 @@ func (a *acme) answer(r *http.Request, key string, body []byte) (any, *api.Error
 	case api.PathWatch:
 		var in api.Versions
 		_ = json.Unmarshal(body, &in)
-		if maps.Equal(in.Organizations, a.versions()) {
+		a.asked = in.Wiki
+		if maps.Equal(in.Organizations, a.versions()) && (a.wiki == nil || maps.Equal(in.Wiki, a.wiki)) {
 			changed := a.changed
 			a.mu.Unlock()
 			select {
@@ -111,7 +115,7 @@ func (a *acme) answer(r *http.Request, key string, body []byte) (any, *api.Error
 			}
 			a.mu.Lock()
 		}
-		return api.Versions{Organizations: a.versions()}, nil
+		return api.Versions{Organizations: a.versions(), Wiki: a.wiki}, nil
 	case "/v1/organizations/acme/revocations":
 		return signed(), nil
 	case "/v1/organizations/acme/certificates":
@@ -620,4 +624,81 @@ func TestWriteLog(t *testing.T) {
 	if err := errors.Join(json.Unmarshal([]byte(lines[0]), &first), json.Unmarshal([]byte(lines[len(lines)-1]), &last)); err != nil || len(lines) != 1200 || first.ID != 1200 || last.ID != 1 || last.Person != "Rani" {
 		t.Errorf("%v: %d lines, %+v to %+v", err, len(lines), first, last)
 	}
+}
+
+// wikis writes down what it is told.
+type wikis struct {
+	mu     sync.Mutex
+	news   []map[string]string
+	silent int
+	kept   []string
+	block  error
+}
+
+func (w *wikis) News(_ string, versions map[string]string, err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err != nil {
+		w.silent++
+		return
+	}
+	w.news = append(w.news, versions)
+}
+
+func (w *wikis) Keep(account string, orgs ...string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.kept = append(w.kept, fmt.Sprint(len(orgs)))
+	return w.block
+}
+
+func (w *wikis) Only(...string) error        { return nil }
+func (w *wikis) Rename(string, string) error { return nil }
+
+func (w *wikis) last() map[string]string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.news) == 0 {
+		return map[string]string{"none": ""}
+	}
+	return w.news[len(w.news)-1]
+}
+
+// The news about wikis is passed on, and a wiki that fails does not hold up the news about who was removed.
+func TestFollowWiki(t *testing.T) {
+	s := newServer(t, "a")
+	a := newAcme(t, s)
+	f := &following{lab: newLab(t, s)}
+	f.store = must(guests.Open(guests.Config{Grants: f.vault.File("grants.json"), Known: f.vault.File("known.json"), Met: f.vault.File("met.json")}))
+	w := &wikis{block: errors.New("the disk is full")}
+	f.cfg.Sharing, f.cfg.Memberships, f.cfg.Wiki = f.store, f.vault.File("memberships.json"), w
+	f.cfg.Report = func(string, string) api.HostReport { return api.HostReport{} }
+	f.Service = New(f.cfg)
+	f.start(t)
+	f.account = must(f.SignIn(t.Context(), s.URL))
+	eventually(t, "certificates", func() bool { _, _, err := f.Certificate("", "acme", cert.Host); return err == nil })
+	eventually(t, "an older server", func() bool { return w.last() == nil })
+	a.mu.Lock()
+	if a.asked == nil {
+		t.Error("the app does not say that it knows wikis")
+	}
+	a.mu.Unlock()
+
+	a.change(func() { a.wiki = map[string]string{"acme": "tag.1"} })
+	eventually(t, "a version", func() bool { return w.last()["acme"] == "tag.1" })
+	a.change(func() { a.wiki = map[string]string{"acme": "tag.2"} })
+	eventually(t, "the next version", func() bool { return w.last()["acme"] == "tag.2" })
+
+	f.shares(t, "budi")
+	a.change(func() { a.list.Number++; a.list.Members["budi"] = revocation.All })
+	eventually(t, "a removal", func() bool { return f.removed("budi") })
+
+	a.change(func() { a.down = true })
+	eventually(t, "silence", func() bool { w.mu.Lock(); defer w.mu.Unlock(); return w.silent > 0 })
+	a.change(func() { a.down = false; a.member = ""; a.wiki = map[string]string{} })
+	eventually(t, "leaving", func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return len(w.kept) > 0 && w.kept[len(w.kept)-1] == "0" && len(f.store.Grants()) == 0
+	})
 }

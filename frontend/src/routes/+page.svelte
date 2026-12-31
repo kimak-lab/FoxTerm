@@ -12,6 +12,7 @@
 	import TerminalGrid from '#lib/components/terminal/terminal-grid.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
+	import WikiPage from '#lib/components/wiki/wiki-page.svelte';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { reporter, visibleTerminals } from '#lib/domain/visible.ts';
@@ -32,6 +33,7 @@
 	import { sidebarWidth } from '#lib/state/sidebar.svelte.ts';
 	import { restyleTerminals, setLinkAsker, setPortOpener, setUncover } from '#lib/state/terminal.ts';
 	import { updates } from '#lib/state/update.svelte.ts';
+	import { wikiQuestions } from '#lib/state/wiki-questions.svelte.ts';
 	import { cn } from '#lib/utils.js';
 	import { t } from '#lib/domain/i18n/index.ts';
 
@@ -50,6 +52,7 @@
 	$effect(() => controls.connect());
 	$effect(() => screenSharing.connect());
 	$effect(() => organizations.connect());
+	$effect(() => wikiQuestions.connect());
 	$effect(() => follow.connect(() => shell.peopleButton?.focus()));
 	$effect(() => restyleTerminals());
 	$effect(() =>
@@ -65,7 +68,7 @@
 	// The app needs to know what the user can see, to tell them only about the rest.
 	const onScreen = new SvelteSet<string>();
 	const report = reporter((ids) => SessionService.SetShown(ids));
-	const shown = $derived(visibleTerminals({ settingsOpen: shell.settingsOpen, covered: shell.covered, terminals: projects.terminals, maximized: projects.maximized, onScreen }));
+	const shown = $derived(visibleTerminals({ away: shell.away, covered: shell.covered, terminals: projects.terminals, maximized: projects.maximized, onScreen }));
 	$effect(() => report(shown));
 	// Others who are connected see where the user is, with the terminal that receives typing if it can be seen.
 	$effect(() => {
@@ -73,7 +76,7 @@
 		const terminal = shown.includes(current) ? current : '';
 		// How far it is scrolled up is only sent while someone follows.
 		const scroll = terminal && presence.followedAt(terminal) ? follow.offsetOf(terminal) : 0;
-		presence.report(shell.settingsOpen ? '' : (project?.id ?? ''), terminal, scroll);
+		presence.report(shell.away ? '' : (project?.id ?? ''), terminal, scroll);
 	});
 
 	$effect(() => shell.watchKeys());
@@ -102,6 +105,8 @@
 		<div class="min-h-0 flex-1">
 			{#if shell.settingsOpen}
 				<SettingsPage onupdate={() => shell.update()} />
+			{:else if shell.wikiOpen}
+				<WikiPage />
 			{:else}
 				<!-- The maximized files panel covers this box, so that the terminals under it keep their size. -->
 				<div class="relative h-full">

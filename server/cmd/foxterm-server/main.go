@@ -198,7 +198,9 @@ func runAPI(ctx context.Context, log *slog.Logger) error {
 	defer s.Close()
 	provider := login.NewProvider(c.Login, c.URL)
 	service := orgs.New(s, signer.NewClient(c.Signer), c.URL, provider.Name(), orgs.Relay{URL: c.Relay.URL, Secret: relay.Secret(c.Relay.Secret), Monthly: c.Relay.Monthly, NoScreens: c.Relay.NoScreens})
+	service.SetWikiSize(c.WikiSize)
 	go service.Run(ctx)
+	go service.EmptyWikiTrash(ctx, func(err error) { log.Error("cannot empty the trash of a wiki", "error", err) })
 	go service.Forget(ctx, c.LogDays, func(err error) { log.Error("cannot remove old entries of the log", "error", err) })
 	pages, err := login.NewPages(provider, login.About{Server: c.URL, Release: version, Source: c.Source}, log)
 	if err != nil {
@@ -224,7 +226,7 @@ func runAPI(ctx context.Context, log *slog.Logger) error {
 	}
 	o := webOptions(c, httpapi.New(httpapi.Options{
 		URL: c.URL, Proxies: c.Proxies, Orgs: service, Pages: pages, Log: log,
-		Info:  api.Server{Versions: []int{api.Version}, Release: version, Source: c.Source, Provider: provider.Name(), Relay: c.Relay.URL != ""},
+		Info:  api.Server{Versions: []int{api.Version}, Release: version, Source: c.Source, Provider: provider.Name(), Relay: c.Relay.URL != "", Wiki: true},
 		Relay: forRelay,
 		Ready: func(r *http.Request) error { return s.Ping(r.Context()) },
 	}))

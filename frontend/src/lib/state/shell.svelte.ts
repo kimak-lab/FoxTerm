@@ -44,7 +44,10 @@ export interface ProjectActions {
 
 /** What is open around the terminals: the settings, the panels, and the dialogs. */
 class Shell {
-	settingsOpen = $state(false);
+	/** What is shown instead of the terminals. */
+	#page = $state<'settings' | 'wiki'>();
+	/** Whether the user looks at something else than the terminals, which keep running. */
+	away = $derived(this.#page !== undefined);
 	/** The computer to create a project on, "here" for this one. */
 	creatingProject = $state.raw<Computer | 'here'>();
 	addingComputer = $state(false);
@@ -82,6 +85,23 @@ class Shell {
 	previewButton = $state<HTMLButtonElement | null>(null);
 	peopleButton = $state<HTMLButtonElement | null>(null);
 
+	get settingsOpen() {
+		return this.#page === 'settings';
+	}
+
+	/** Closing it also closes the wiki: both go back to the terminals. */
+	set settingsOpen(open: boolean) {
+		this.#page = open ? 'settings' : undefined;
+	}
+
+	get wikiOpen() {
+		return this.#page === 'wiki';
+	}
+
+	set wikiOpen(open: boolean) {
+		this.#page = open ? 'wiki' : undefined;
+	}
+
 	/** Not for what somebody else shares: only their terminals are. */
 	files = $derived(projects.project && !projects.owner ? filesPanel.of(projects.project) : undefined);
 	browserOpen = $derived(browserPanel.open && !projects.owner);
@@ -105,7 +125,7 @@ class Shell {
 		const info = find();
 		if (!info) return;
 		const dialogOpen = !!document.querySelector('[role=dialog], [role=alertdialog]');
-		if (!mayShow({ now: Date.now(), key: this.#key, settingsOpen: this.settingsOpen, dialogOpen, following: follow.active })) {
+		if (!mayShow({ now: Date.now(), key: this.#key, away: this.away, dialogOpen, following: follow.active })) {
 			this.offered = show;
 			return;
 		}

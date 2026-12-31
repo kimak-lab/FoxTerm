@@ -63,7 +63,7 @@ export function durationsUnder(policy: { maxDays?: number } | undefined) {
 export const defaultDuration = (role: string, durations: readonly number[]) => durations.filter((d) => d <= (role === 'full' ? 7 : DEFAULT_DURATION)).at(-1) ?? durations[0];
 
 /** The rules of an organization in words. Empty without any. */
-export function policyText(p: { maxRole?: string; maxDays?: number; confirmAgents?: boolean; noScreens?: boolean } | undefined) {
+export function policyText(p: { maxRole?: string; maxDays?: number; confirmAgents?: boolean; noScreens?: boolean; noWikiAgents?: boolean } | undefined) {
 	const rules: string[] = [];
 	if (p?.maxRole === 'viewer') rules.push(t('others can only watch'));
 	else if (p?.maxRole === 'proposer') rules.push(t('others can watch and propose, but not type'));
@@ -71,6 +71,7 @@ export function policyText(p: { maxRole?: string; maxDays?: number; confirmAgent
 	if (p?.maxDays) rules.push(t('sharing ends after {duration} at most', { duration: durationLabel(p.maxDays) }));
 	if (p?.confirmAgents) rules.push(t('agents ask you before they send a prompt in a shared project'));
 	if (p?.noScreens) rules.push(t('nobody can share their screen with others'));
+	if (p?.noWikiAgents) rules.push(t('agents cannot use the wiki'));
 	return rules.join(', ');
 }
 

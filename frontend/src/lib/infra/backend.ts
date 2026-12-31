@@ -11,6 +11,7 @@ export {
 	SessionService,
 	SettingsService,
 	UpdateService,
+	WikiService,
 	WorktreeService
 } from '../../../bindings/foxterm/internal/adapter/ui';
 export { Status as Connection } from '../../../bindings/foxterm/internal/adapter/remote/client';

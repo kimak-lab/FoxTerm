@@ -8,7 +8,7 @@ const terminals = [
 	{ id: 'pc:3', name: 'docs' }
 ];
 const all = new Set(['api', 'web', 'docs']);
-const view = (over) => visibleTerminals({ settingsOpen: false, terminals, onScreen: all, ...over });
+const view = (over) => visibleTerminals({ away: false, terminals, onScreen: all, ...over });
 
 test('the tiles on screen are shown, with their full IDs', () => {
 	assert.deepEqual(view(), ['1', '2', 'pc:3']);
@@ -32,8 +32,8 @@ test('a maximized terminal covers the others', () => {
 });
 
 test('the settings page covers all terminals', () => {
-	assert.deepEqual(view({ settingsOpen: true }), []);
-	assert.deepEqual(view({ settingsOpen: true, maximized: terminals[0] }), []);
+	assert.deepEqual(view({ away: true }), []);
+	assert.deepEqual(view({ away: true, maximized: terminals[0] }), []);
 });
 
 test('a tile is on screen if half of it, or of the area, can be seen', () => {

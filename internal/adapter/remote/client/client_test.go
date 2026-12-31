@@ -87,7 +87,7 @@ func startAppScreen(t *testing.T, folder, store string, system shared.System) *a
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	go control.Serve(hooks, a.manager, nil, nil, nil, func() {})
+	go control.Serve(hooks, a.manager, nil, nil, nil, nil, func() {})
 	l, err := listenAt(a.socket)
 	if err != nil {
 		t.Fatal(err)

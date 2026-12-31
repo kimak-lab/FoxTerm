@@ -40,7 +40,7 @@ func TestBackup(t *testing.T) {
 		return out
 	}
 	for table, order := range map[string]string{"persons": "id", "devices": "id", "operators": "person", "claim": "one", "revoked": "id",
-		"(SELECT id, org, person, role, joined FROM members)": "id", "groups": "org, id", "group_members": "org, member", "policies": "org", "log": "org, id"} {
+		"(SELECT id, org, person, role, joined FROM members)": "id", "groups": "org, id", "group_members": "org, member", "policies": "org", "log": "org, id", "wiki_pages": "org, id", "wiki_revisions": "org, page, number"} {
 		if a, b := dump(old, table, order), dump(next, table, order); a != b || a == "[]" {
 			t.Errorf("%s:\n%s\n%s", table, a, b)
 		}
@@ -61,6 +61,10 @@ func TestBackup(t *testing.T) {
 	if err := next.QueryRow(ctx, `SELECT (SELECT bool_and(token IS NULL AND maker IS NULL) AND count(*) = 2 FROM directories) AND (SELECT string_agg(id, ' ' ORDER BY id) FROM directory_users) = 'u-ali u-out'
 		AND (SELECT count(*) FROM directory_groups) = 2 AND (SELECT count(*) FROM directory_group_members) = 0`).Scan(&good); err != nil || !good {
 		t.Error("directories:", dump(next, "directories", "org"), dump(next, "directory_users", "id"), err)
+	}
+	// Computers must not go on from what they know of the wiki.
+	if a, b := dump(old, "(SELECT id, wiki_tag FROM organizations)", "id"), dump(next, "(SELECT id, wiki_tag FROM organizations)", "id"); a == b {
+		t.Error("the wiki has the same tag")
 	}
 	// It works, with the rules.
 	s, err := Open(ctx, api)

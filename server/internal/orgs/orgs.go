@@ -53,6 +53,8 @@ type Service struct {
 	role    func(ctx context.Context, tx pgx.Tx, org, person string) (member string, role api.Role, err error)
 	waiters waiters
 	relay   Relay
+	// wikiSize is what a wiki can have, or 0.
+	wikiSize int64
 }
 
 // Relay is what the API knows about it. Without a URL, there is none.
@@ -64,6 +66,9 @@ type Relay struct {
 	// NoScreens asks hosts not to send their screens through it.
 	NoScreens bool
 }
+
+// SetWikiSize says how many bytes a wiki can have, with all its revisions, or 0. Call it before anything else.
+func (s *Service) SetWikiSize(most int64) { s.wikiSize = most }
 
 func New(s *store.Store, sign Signer, url, provider string, relay Relay) *Service {
 	return &Service{store: s, signer: sign, url: url, provider: provider, role: roleOf, relay: relay}

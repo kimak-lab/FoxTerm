@@ -26,8 +26,14 @@ import (
 
 const maxBody = 64 << 10
 
+// large are the requests with pages of a wiki. They can have more, but only from somebody who is signed in.
+var large = map[string]bool{"POST " + api.PathWikiPages: true, "PUT " + api.PathWikiPage: true}
+
 // bodyTime is how long a request may take to arrive.
 var bodyTime = 10 * time.Second
+
+// largeTime is that for a large one.
+const largeTime = 60 * time.Second
 
 type Options struct {
 	// URL is what this server is called from outside. Requests are checked against it.
@@ -108,13 +114,23 @@ func (s *server) routes() http.Handler {
 			directory.ServeHTTP(w, r)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		now, address := time.Now(), limit.From(r, s.Proxies)
 		_, pattern := in.Handler(r)
 		if !s.everyone.Allow(address, now) || (pattern == "" || r.Header.Get("Authorization") == "") && !s.strangers.Allow(address, now) {
 			s.fail(w, r, errLimit)
 			return
 		}
+		most := int64(maxBody)
+		if large[pattern] {
+			// Anybody can make a proof, so the token counts. All of it is checked again below.
+			if _, _, err := s.signedInAs(r); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			most = api.MaxWikiRequest
+			_ = c.SetReadDeadline(time.Now().Add(largeTime))
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, most)
 		// All of it is here before anybody looks who has sent it. Otherwise a device could begin a request, be revoked, and
 		// then say what it wants.
 		sent, err := io.ReadAll(r.Body)
@@ -176,6 +192,15 @@ func number(r *http.Request, name string) (int64, error) {
 	n, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || n < 0 {
 		return 0, &api.Error{Code: api.CodeInvalid, Message: "The request makes no sense."}
+	}
+	return n, nil
+}
+
+// revision reads the number in the address.
+func revision(r *http.Request) (int64, error) {
+	n, err := strconv.ParseInt(r.PathValue("number"), 10, 64)
+	if err != nil || n <= 0 {
+		return 0, &api.Error{Code: api.CodeNotFound, Message: "There is no such thing, or you may not see it."}
 	}
 	return n, nil
 }
@@ -305,7 +330,7 @@ func (s *server) signedIn() map[string]handler {
 			return value(o.Policy(r.Context(), w, r.PathValue("org")))
 		},
 		"PUT " + api.PathPolicy: func(r *http.Request, w orgs.Who) (any, error) {
-			in, err := body[api.Policy](r)
+			in, err := body[orgs.NewPolicy](r)
 			if err != nil {
 				return nil, err
 			}
@@ -358,8 +383,75 @@ func (s *server) signedIn() map[string]handler {
 			if err != nil {
 				return nil, err
 			}
-			now, err := o.Watch(r.Context(), w, in.Organizations)
-			return api.Versions{Organizations: now}, err
+			return value(o.Watch(r.Context(), w, in))
+		},
+		"GET " + api.PathWiki: func(r *http.Request, w orgs.Who) (any, error) {
+			after, err := number(r, api.ParamAfter)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.Wiki(r.Context(), w, r.PathValue("org"), after))
+		},
+		"POST " + api.PathWikiPages: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.NewWikiPages](r)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.AddWikiPages(r.Context(), w, r.PathValue("org"), in))
+		},
+		"PUT " + api.PathWikiPage: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.SaveWikiPage](r)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.SaveWikiPage(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"DELETE " + api.PathWikiPage: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.DeleteWikiPage(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
+		},
+		"POST " + api.PathWikiMove: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.MoveWikiPage](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.MoveWikiPage(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"POST " + api.PathWikiRestore: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.RestoreWikiPage(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
+		},
+		"DELETE " + api.PathWikiForever: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.WipeWikiPage(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
+		},
+		"GET " + api.PathWikiTrash: func(r *http.Request, w orgs.Who) (any, error) {
+			return value(o.WikiTrash(r.Context(), w, r.PathValue("org")))
+		},
+		"GET " + api.PathWikiRevisions: func(r *http.Request, w orgs.Who) (any, error) {
+			before, err := number(r, api.ParamBefore)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.WikiRevisions(r.Context(), w, r.PathValue("org"), r.PathValue("id"), before))
+		},
+		"GET " + api.PathWikiRevision: func(r *http.Request, w orgs.Who) (any, error) {
+			n, err := revision(r)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.WikiRevision(r.Context(), w, r.PathValue("org"), r.PathValue("id"), n))
+		},
+		"DELETE " + api.PathWikiRevision: func(r *http.Request, w orgs.Who) (any, error) {
+			n, err := revision(r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.WipeWikiRevision(r.Context(), w, r.PathValue("org"), r.PathValue("id"), n))
+		},
+		"POST " + api.PathWikiLog: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.WikiEvent](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.ToldWiki(r.Context(), w, r.PathValue("org"), in))
 		},
 		"GET " + api.PathRevocations: func(r *http.Request, w orgs.Who) (any, error) {
 			return value(o.Revocations(r.Context(), w, r.PathValue("org")))
@@ -387,20 +479,26 @@ func (s *server) prove(r *http.Request, token string) (proof.Proof, error) {
 	return p, nil
 }
 
-func (s *server) who(r *http.Request) (orgs.Who, error) {
+// signedInAs says who has made a request, or somebody else has made again. Use who for anything but a first look.
+func (s *server) signedInAs(r *http.Request) (orgs.Who, proof.Proof, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), proof.Scheme+" ")
 	if !ok || token == "" {
-		return orgs.Who{}, errSignedOut
+		return orgs.Who{}, proof.Proof{}, errSignedOut
 	}
 	p, err := s.prove(r, token)
 	if err != nil {
-		return orgs.Who{}, err
+		return orgs.Who{}, p, err
 	}
 	who, err := s.Orgs.Authenticate(r.Context(), token, proof.Thumbprint(p.Key))
+	who.Key = string(p.Key)
+	return who, p, err
+}
+
+func (s *server) who(r *http.Request) (orgs.Who, error) {
+	who, p, err := s.signedInAs(r)
 	if err != nil {
 		return orgs.Who{}, err
 	}
-	who.Key = string(p.Key)
 	if !s.devices.Allow(who.Device, time.Now()) {
 		return orgs.Who{}, errLimit
 	}
@@ -443,7 +541,7 @@ func answer(w http.ResponseWriter, v any) {
 var status = map[api.Code]int{
 	api.CodeInvalid: http.StatusBadRequest, api.CodeSignedOut: http.StatusUnauthorized, api.CodeClock: http.StatusUnauthorized,
 	api.CodeForbidden: http.StatusForbidden, api.CodeNotFound: http.StatusNotFound, api.CodeLastOwner: http.StatusConflict,
-	api.CodeConflict: http.StatusConflict, api.CodeReview: http.StatusConflict, api.CodeLimit: http.StatusTooManyRequests, api.CodeInternal: http.StatusInternalServerError,
+	api.CodeConflict: http.StatusConflict, api.CodeReview: http.StatusConflict, api.CodeStale: http.StatusConflict, api.CodeLimit: http.StatusTooManyRequests, api.CodeInternal: http.StatusInternalServerError,
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {

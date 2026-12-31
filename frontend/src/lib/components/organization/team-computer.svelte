@@ -22,13 +22,13 @@
 	/** What somebody else shares, with only what they let the user do there. */
 	interface Props {
 		computer: TeamComputer;
-		settingsOpen: boolean;
+		away: boolean;
 		onshow: (p: Project) => void;
 		onselect: (t: Info) => void;
 		onnew: (p: Project) => void;
 	}
 
-	let { computer: c, settingsOpen, onshow, onselect, onnew }: Props = $props();
+	let { computer: c, away, onshow, onselect, onnew }: Props = $props();
 
 	const online = $derived(c.status === Connection.Online);
 	const name = $derived(teamName(c));
@@ -93,7 +93,7 @@
 		{#each c.projects ?? [] as p (p.id)}
 			{const role = $derived(projects.roleOf(p.id))}
 			<Sidebar.MenuItem>
-				<Sidebar.MenuButton isActive={!settingsOpen && p.id === projects.project?.id} title="{p.name}: {projectRoleName(role)}" onclick={() => onshow(p)}>
+				<Sidebar.MenuButton isActive={!away && p.id === projects.project?.id} title="{p.name}: {projectRoleName(role)}" onclick={() => onshow(p)}>
 					{#if role === 'full'}<TerminalIcon />{:else if role === 'proposer'}<DraftIcon />{:else}<EyeIcon />{/if}
 					<span class="truncate">{p.name}</span><span class="sr-only">, {projectRoleName(role)}</span>
 				</Sidebar.MenuButton>
@@ -109,7 +109,7 @@
 										{...menu}
 										class={cn(menu.class as string, 'data-open:bg-sidebar-accent')}
 										size="sm"
-										isActive={!settingsOpen && p.id === projects.project?.id && info.name === projects.current?.name}
+										isActive={!away && p.id === projects.project?.id && info.name === projects.current?.name}
 									>
 										{#snippet child({ props })}
 											<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => onselect(info)}>

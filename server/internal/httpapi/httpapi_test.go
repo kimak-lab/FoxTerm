@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
 	"io"
@@ -423,7 +424,18 @@ func TestOtherOrganization(t *testing.T) {
 	}
 	ops := do[api.Group](t, rani, "POST", path(api.PathGroups, a), api.GroupRequest{Name: "Ops", Members: []string{aliID}})
 	do[any](t, rani, "PUT", path(api.PathPolicy, a), api.Policy{MaxRole: "viewer"})
-	before, _ := json.Marshal(details(t, rani, a))
+	pages := []string{rand.Text(), rand.Text()}
+	addPage(t, rani, a, pages[0], "", "Secret")
+	addPage(t, rani, a, pages[1], "", "Trashed secret")
+	do[any](t, rani, "DELETE", path(api.PathWikiPage, a, pages[1]), nil)
+	tag := do[api.WikiChanges](t, rani, "GET", path(api.PathWiki, a), nil).Tag
+	do[api.WikiSaved](t, rani, "PUT", path(api.PathWikiPage, a, pages[0]), api.SaveWikiPage{Tag: tag, Base: 1, Title: "Secret", Body: "new"})
+	state := func() string {
+		out, _ := json.Marshal([]any{details(t, rani, a), do[api.WikiChanges](t, rani, "GET", path(api.PathWiki, a), nil),
+			do[[]api.WikiTrashed](t, rani, "GET", path(api.PathWikiTrash, a), nil), do[api.WikiRevision](t, rani, "GET", path(api.PathWikiRevision, a, pages[0], "1"), nil)})
+		return string(out)
+	}
+	before := state()
 	// The bodies are good ones, so that nothing is refused for another reason. ids has the ID of the thing in a.
 	requests := map[string]struct {
 		body any
@@ -462,6 +474,18 @@ func TestOtherOrganization(t *testing.T) {
 		"PUT " + api.PathPolicy:           {body: api.Policy{MaxRole: "full"}},
 		"GET " + api.PathLog:              {},
 		"POST " + api.PathLog:             {body: []api.HostEvent{{ID: "1", Time: time.Now(), Event: "guest-connect", Member: aliID, Device: ali.Device()}}},
+		"GET " + api.PathWiki:             {},
+		"POST " + api.PathWikiPages:       {body: api.NewWikiPages{Pages: []api.NewWikiPage{{ID: rand.Text(), Title: "x"}}}},
+		"PUT " + api.PathWikiPage:         {id: pages[0], body: api.SaveWikiPage{Tag: tag, Base: 2, Title: "x"}},
+		"DELETE " + api.PathWikiPage:      {id: pages[0]},
+		"POST " + api.PathWikiMove:        {id: pages[0], body: api.MoveWikiPage{}},
+		"POST " + api.PathWikiRestore:     {id: pages[1]},
+		"DELETE " + api.PathWikiForever:   {id: pages[1]},
+		"GET " + api.PathWikiTrash:        {},
+		"GET " + api.PathWikiRevisions:    {id: pages[0]},
+		"GET " + api.PathWikiRevision:     {id: pages[0]},
+		"DELETE " + api.PathWikiRevision:  {id: pages[0]},
+		"POST " + api.PathWikiLog:         {body: api.WikiEvent{Event: api.WikiExport}},
 		"GET " + api.PathHosts:            {},
 		"POST " + api.PathTicket:          {body: api.TicketRequest{Host: ali.Device()}},
 	}
@@ -479,7 +503,7 @@ func TestOtherOrganization(t *testing.T) {
 		}
 		method, pattern, _ := strings.Cut(p, " ")
 		try := func(org, id string) (int, string) {
-			ids := []string{org, id}
+			ids := []string{org, id, "1"} // the last one is a revision of a wiki
 			if !strings.Contains(pattern, "{org}") {
 				ids = ids[1:]
 			}
@@ -505,8 +529,7 @@ func TestOtherOrganization(t *testing.T) {
 			}
 		}
 	}
-	after, _ := json.Marshal(details(t, rani, a))
-	if string(before) != string(after) {
+	if after := state(); before != after {
 		t.Errorf("A has changed:\n%s\n%s", before, after)
 	}
 }

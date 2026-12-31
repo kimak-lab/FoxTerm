@@ -24,7 +24,7 @@ func toolFrom(ctx context.Context) agenttools.Name {
 }
 
 // noTool are the operations that are not for agents, and the ones that only answer to earlier versions.
-var noTool = map[string]bool{"hook": true, "in-child": true, "show": true, "send": true}
+var noTool = map[string]bool{"hook": true, "in-child": true, "show": true, "send": true, "wiki-leave": true}
 
 // toolsOf has the tools that use each operation. For a request that does not name its tool, one of them has to be on.
 var toolsOf = map[string][]agenttools.Name{
@@ -55,6 +55,10 @@ var toolsOf = map[string][]agenttools.Name{
 	"shell-wait":   {agenttools.ShellScreen},
 	"shell-screen": {agenttools.ShellScreen, agenttools.ShellStart, agenttools.ShellRun},
 	"shell-stop":   {agenttools.ShellStop},
+
+	"wiki-search": {agenttools.WikiSearch},
+	"wiki-read":   {agenttools.WikiRead},
+	"wiki-write":  {agenttools.WikiWrite},
 
 	"remote-list":   {agenttools.RemoteList},
 	"remote-start":  {agenttools.RemoteStart},

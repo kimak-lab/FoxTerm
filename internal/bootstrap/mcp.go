@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -38,11 +39,21 @@ func runMCP(version string) error {
 		child = app.InChild(ask, procenv.Ancestors())
 		cancel()
 	}
+	folder, _ := os.Getwd()
+	process := rand.Text()
+	app.As(func() control.Caller {
+		return control.Caller{Pids: procenv.Ancestors(), Child: child, Folder: folder, Process: process}
+	})
 	tools := toolChoices{path: settingsPath()}
 	tools.changed()
 	server := mcpserver.New(version, app, launch, child, !child && hasComputers(), tools.chosen.On)
 	go tools.follow(ctx, server)
-	return server.Run(ctx, &mcp.StdioTransport{})
+	err = server.Run(ctx, &mcp.StdioTransport{})
+	// Nobody waits for what the user decides anymore.
+	last, done := context.WithTimeout(context.Background(), 2*time.Second)
+	defer done()
+	_ = app.LeaveWiki(last)
+	return err
 }
 
 // toolChoices follows which tools the user has turned on or off. It looks at the file, because an agent can start before the

@@ -79,6 +79,10 @@ const events: Record<string, Key> = {
 	'directory-user-end': 'does not let somebody join anymore',
 	'directory-user-connect': 'manages a member from now on',
 	'directory-refuse': 'has tried to remove an Owner',
+	'wiki-delete-forever': 'deleted a page of the wiki for good',
+	'wiki-delete-revision': 'deleted an old version of a page for good',
+	'wiki-export': 'exported the wiki',
+	'wiki-import': 'added files to the wiki',
 	'restore-review': 'checked the members after a restore',
 	'restore-confirm': 'confirmed the Owners after a restore'
 };

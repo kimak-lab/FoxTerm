@@ -7,7 +7,8 @@
 const SETTLE = 100;
 
 export interface View {
-	settingsOpen: boolean;
+	/** Another page is shown instead of the terminals, such as the settings. */
+	away: boolean;
 	/** Something else of the page is over the terminals, such as the maximized files panel. */
 	covered?: boolean;
 	/** The terminals of the project on display. */
@@ -18,8 +19,8 @@ export interface View {
 }
 
 /** The IDs of the terminals that the page shows. */
-export function visibleTerminals({ settingsOpen, covered, terminals, maximized, onScreen }: View): string[] {
-	if (settingsOpen || covered) return [];
+export function visibleTerminals({ away, covered, terminals, maximized, onScreen }: View): string[] {
+	if (away || covered) return [];
 	if (maximized) return [maximized.id];
 	return terminals.filter((t) => onScreen.has(t.name)).map((t) => t.id);
 }

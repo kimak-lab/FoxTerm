@@ -49,7 +49,9 @@ type Config struct {
 	Shown store.File
 	// Report says where this computer is, and what it shares with the members of an organization.
 	Report func(account, org string) api.HostReport
-	Now    func() time.Time
+	// Wiki may be nil.
+	Wiki Wiki
+	Now  func() time.Time
 }
 
 // Service has the accounts. Nothing talks to a server before the user has signed in to it.
@@ -244,6 +246,13 @@ func (s *Service) signIn(ctx context.Context, next *org.Account, key ed25519.Pri
 	}
 	next.Token, next.Person = token.Token, me.Person
 	if old != "" {
+		// The same person goes on with what they have written. What does not belong to them there is removed once the server has
+		// said which organizations they are in.
+		if a, ok, _ := s.find(func(a org.Account) bool { return a.ID == old }); ok && a.Person.ID == next.Person.ID && s.cfg.Wiki != nil {
+			if err := s.cfg.Wiki.Rename(old, next.ID); err != nil {
+				return err
+			}
+		}
 		if err := s.drop(old); err != nil {
 			return err
 		}
@@ -282,6 +291,11 @@ func (s *Service) markSignedOut(id string) {
 		next[i].SignedOut = true
 		_ = s.changeLocked(next) // the next request finds out again
 	}
+}
+
+// Call is for package wiki.
+func (s *Service) Call(ctx context.Context, account, method, path string, in, out any) error {
+	return s.call(ctx, account, method, path, in, out)
 }
 
 func get[T any](ctx context.Context, s *Service, id, method, path string, in any) (out T, err error) {
@@ -337,19 +351,43 @@ func (s *Service) Forget(id string) error {
 // Tidy ends what is shared through accounts that are gone. Call it before anybody is let in.
 func (s *Service) Tidy() error {
 	accounts, err := s.Accounts()
-	if err != nil || s.cfg.Sharing == nil {
+	if err != nil {
 		return err
 	}
 	ids := make([]string, len(accounts))
 	for i, a := range accounts {
 		ids[i] = a.ID
 	}
+	if s.cfg.Sharing == nil {
+		return nil
+	}
 	return s.cfg.Sharing.Only(ids...)
+}
+
+// TidyWiki removes the wikis of accounts that are gone. It is not a part of Tidy: if it fails, others can still be let in.
+func (s *Service) TidyWiki() error {
+	accounts, err := s.Accounts()
+	if err != nil || s.cfg.Wiki == nil {
+		return err
+	}
+	ids := make([]string, len(accounts))
+	for i, a := range accounts {
+		ids[i] = a.ID
+	}
+	return s.cfg.Wiki.Only(ids...)
 }
 
 // drop forgets the organizations of an account, and ends all that was shared there. A later sign-in to the same address is
 // another account: the server could be another one by then.
 func (s *Service) drop(id string) error {
+	err := s.unshare(id)
+	if s.cfg.Wiki != nil {
+		err = errors.Join(err, s.cfg.Wiki.Keep(id)) // whatever happens to the files, nothing is shared anymore
+	}
+	return err
+}
+
+func (s *Service) unshare(id string) error {
 	if s.cfg.Sharing == nil {
 		return nil
 	}

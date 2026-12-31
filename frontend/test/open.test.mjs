@@ -44,9 +44,9 @@ test('without the project, the page stays as it is', () => {
 });
 
 test('an agent changes nothing while the user is busy', () => {
-	const idle = { now: 100_000, key: 0, settingsOpen: false, dialogOpen: false, following: false };
+	const idle = { now: 100_000, key: 0, away: false, dialogOpen: false, following: false };
 	assert.ok(mayShow(idle));
 	assert.ok(mayShow({ ...idle, key: idle.now - TYPING }));
 	assert.ok(!mayShow({ ...idle, key: idle.now - TYPING + 1 }));
-	for (const busy of ['settingsOpen', 'dialogOpen', 'following']) assert.ok(!mayShow({ ...idle, [busy]: true }), busy);
+	for (const busy of ['away', 'dialogOpen', 'following']) assert.ok(!mayShow({ ...idle, [busy]: true }), busy);
 });

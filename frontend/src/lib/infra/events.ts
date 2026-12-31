@@ -34,6 +34,12 @@ interface AppEvents {
 	'session-shown': AgentShow;
 	settings: SettingsState;
 	update: Update | null;
+	/** Something in a wiki has changed. */
+	wiki: { account: string; org: string };
+	/** An agent wants to change a page, or does not anymore. */
+	'wiki-questions': null;
+	/** How many pages of an import the server has. */
+	'wiki-import': { id: string; done: number; all: number };
 }
 
 /** Calls handler for each event of the app with this name. Returns a function that stops it. */

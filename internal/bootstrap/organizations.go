@@ -3,13 +3,16 @@ package bootstrap
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -19,13 +22,16 @@ import (
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/adapter/ui"
 	"foxterm/internal/domain/org"
+	domain "foxterm/internal/domain/wiki"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/local"
 	"foxterm/internal/infra/orgserver"
 	"foxterm/internal/infra/procenv"
+	"foxterm/internal/infra/wikifiles"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/orgs"
 	"foxterm/internal/usecase/sessions"
+	"foxterm/internal/usecase/wiki"
 	"foxterm/protocol/api"
 	"foxterm/protocol/cert"
 )
@@ -42,6 +48,7 @@ type team struct {
 	guests *guests.Store // nil where organizations are refused, and then nobody gets in
 	others *client.OrgComputers
 	relays *host.Relays // the ways in over the internet
+	wiki   *wiki.Service
 	ways   *tickets
 
 	// door is locked while the user is in no organization, see apply.
@@ -78,7 +85,27 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, ve
 	if err != nil || name == "" {
 		name = "computer"
 	}
+	t.wiki = wiki.New(wiki.Config{
+		Store: wikifiles.Store(filepath.Join(filepath.Dir(string(vault)), "wiki")), Folders: wikifiles.Folders{}, NewID: rand.Text, OnChange: window.WikiChanged,
+		Call: func(ctx context.Context, account, method, path string, in, out any) error {
+			return t.orgs.Call(ctx, account, method, path, in, out)
+		},
+		Refuse: func() error {
+			if refused != nil {
+				return refused // the pages are on this computer already
+			}
+			return t.refused()
+		},
+		Home: t.wikiOf, OnQuestion: window.WikiAsks,
+		Agents: func(p domain.Place) error {
+			if t.guests != nil && t.guests.Policy(p.Account, p.Org).NoWikiAgents {
+				return errWikiAgents
+			}
+			return nil
+		},
+	})
 	cfg := orgs.Config{
+		Wiki:  t.wiki,
 		Saved: vault.File("accounts.json"), Keys: vault, Server: orgserver.New(nil),
 		Receive: func() (org.Receiver, error) {
 			return orgserver.Receive(func(c net.Conn) bool {
@@ -100,6 +127,9 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, ve
 			t.guests, refused = nil, unreadable(vault, err) // no guests are let in, see gate
 		}
 	}
+	if err := t.orgs.TidyWiki(); err != nil {
+		log.Printf("cannot remove the wiki of an account that is gone: %v", err)
+	}
 	t.door = orgs.NewDoor(func() orgs.Lock {
 		if !needsOrganization(version) {
 			return orgs.Lock{}
@@ -118,6 +148,22 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, ve
 		OnControl: window.ControlChanged, OnControlNews: window.News, OnDraft: window.Draft,
 	})
 	return t
+}
+
+var errWikiAgents = errors.New("This organization does not let agents use its wiki. An Owner or Admin can change that in its policy.")
+
+// wikiOf returns the wiki of the organization that the window shows a project under.
+func (t *team) wikiOf(project string) (wiki.Home, error) {
+	list, err := t.orgs.Choices()
+	if err != nil {
+		return wiki.Home{}, err
+	}
+	if len(list) == 0 || t.guests == nil {
+		return wiki.Home{}, errors.New("You are in no organization, so there is no wiki.")
+	}
+	home := t.guests.Home(project)
+	at := max(0, slices.IndexFunc(list, func(c orgs.Choice) bool { return c.Account == home.Account && c.Org == home.Org }))
+	return wiki.Home{Place: domain.Place{Account: list[at].Account, Org: list[at].Org}, Name: list[at].Name}, nil
 }
 
 func refuseOrganizations(inSession bool) error {
@@ -335,6 +381,7 @@ func (t *team) close() {
 		t.stop()
 	}
 	t.running.Wait()
+	t.wiki.Close()
 	t.relays.Close()
 	t.others.Close()
 }

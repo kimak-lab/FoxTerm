@@ -17,6 +17,7 @@ import (
 	"foxterm/internal/domain/delegate"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/shown"
+	"foxterm/internal/domain/wiki"
 	"foxterm/internal/usecase/sessions"
 )
 
@@ -43,6 +44,7 @@ type request struct {
 	Pids     []int         `json:"pids,omitempty"`
 	Event    session.Event `json:"event"`
 	Remote   remoteRequest `json:"remote,omitzero"`
+	Wiki     wikiRequest   `json:"wiki,omitzero"`
 	// Tool is the one that the agent has called, or "" from a version before the user could turn them off.
 	Tool agenttools.Name `json:"tool,omitempty"`
 }
@@ -65,6 +67,7 @@ type response struct {
 	Screen string               `json:"screen,omitempty"`
 	Child  bool                 `json:"child,omitempty"`
 	Remote remoteResponse       `json:"remote,omitzero"`
+	Wiki   wikiResponse         `json:"wiki,omitzero"`
 	Error  string               `json:"error,omitempty"`
 
 	Organizations []shown.Organization `json:"organizations,omitempty"`
@@ -72,12 +75,12 @@ type response struct {
 
 // whileLocked are the operations that also work while FoxTerm is locked. Agents get an error from all others, so that not even
 // the names of projects leave the app.
-var whileLocked = map[string]bool{"hook": true, "in-child": true, "show": true, "stop": true, "shell-stop": true}
+var whileLocked = map[string]bool{"hook": true, "in-child": true, "show": true, "stop": true, "shell-stop": true, "wiki-leave": true}
 
 // Serve handles requests until the listener is closed. tools says which ones the user lets agents use, and nil stands for
 // the defaults. remote reaches the other computers of the user,
-// or is nil, and so can window, for the organizations. show is called when the app is opened again.
-func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, window shown.Window, tools func(agenttools.Name) bool, show func()) error {
+// or is nil, and so can window, for the organizations, and pages, for their wikis. show is called when the app is opened again.
+func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, window shown.Window, pages wiki.Agents, tools func(agenttools.Name) bool, show func()) error {
 	if tools == nil {
 		tools = agenttools.Choices(nil).On
 	}
@@ -256,6 +259,7 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 		show()
 		return nil
 	})
+	serveWiki(handle, m, pages)
 	if remote != nil {
 		serveRemote(handle, remote)
 	}
@@ -265,10 +269,11 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 // Client calls the running app.
 type Client struct {
 	http http.Client
+	who  func() Caller // see As
 }
 
 func NewClient(path string) *Client {
-	return &Client{http.Client{Transport: &http.Transport{
+	return &Client{http: http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			conn, err := new(net.Dialer).DialContext(ctx, "unix", path)
 			if err != nil {

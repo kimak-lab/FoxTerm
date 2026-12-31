@@ -239,11 +239,19 @@ func (s *Service) Policy(ctx context.Context, w Who, org string) (p api.Policy, 
 }
 
 func policy(ctx context.Context, tx pgx.Tx, org string) (p api.Policy, err error) {
-	err = tx.QueryRow(ctx, "SELECT max_role, max_days, confirm_agents, no_screens FROM policies WHERE org = $1", org).Scan(&p.MaxRole, &p.MaxDays, &p.ConfirmAgents, &p.NoScreens)
+	err = tx.QueryRow(ctx, "SELECT max_role, max_days, confirm_agents, no_screens, no_wiki_agents FROM policies WHERE org = $1", org).Scan(&p.MaxRole, &p.MaxDays, &p.ConfirmAgents, &p.NoScreens, &p.NoWikiAgents)
 	return p, missing(err, nil)
 }
 
-func (s *Service) SetPolicy(ctx context.Context, w Who, org string, p api.Policy) error {
+// NewPolicy is a Policy from an app. One that does not say something about NoWikiAgents is too old to know it, and must not
+// turn it off.
+type NewPolicy struct {
+	api.Policy
+	NoWikiAgents *bool `json:"noWikiAgents"`
+}
+
+func (s *Service) SetPolicy(ctx context.Context, w Who, org string, r NewPolicy) error {
+	p := r.Policy
 	if p.MaxRole != "" && !slices.Contains(roles, p.MaxRole) {
 		return fail(api.CodeInvalid, "There is no such role.")
 	}
@@ -255,14 +263,21 @@ func (s *Service) SetPolicy(ctx context.Context, w Who, org string, p api.Policy
 			return errForbidden
 		}
 		// Nothing is written that is there already, so that nobody is woken for nothing.
-		if old, err := policy(ctx, tx, org); err != nil || old == p {
+		old, err := policy(ctx, tx, org)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO policies (org, max_role, max_days, confirm_agents, no_screens) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (org) DO UPDATE SET max_role = excluded.max_role, max_days = excluded.max_days, confirm_agents = excluded.confirm_agents, no_screens = excluded.no_screens`, org, p.MaxRole, p.MaxDays, p.ConfirmAgents, p.NoScreens); err != nil {
+		if p.NoWikiAgents = old.NoWikiAgents; r.NoWikiAgents != nil {
+			p.NoWikiAgents = *r.NoWikiAgents
+		}
+		if old == p {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO policies (org, max_role, max_days, confirm_agents, no_screens, no_wiki_agents) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (org) DO UPDATE SET max_role = excluded.max_role, max_days = excluded.max_days, confirm_agents = excluded.confirm_agents, no_screens = excluded.no_screens, no_wiki_agents = excluded.no_wiki_agents`, org, p.MaxRole, p.MaxDays, p.ConfirmAgents, p.NoScreens, p.NoWikiAgents); err != nil {
 			return err
 		}
-		return note(ctx, tx, w, org, entry{Event: policyChange, Role: p.MaxRole, Result: fmt.Sprintf("maxRole=%s maxDays=%d confirmAgents=%t noScreens=%t", p.MaxRole, p.MaxDays, p.ConfirmAgents, p.NoScreens)})
+		return note(ctx, tx, w, org, entry{Event: policyChange, Role: p.MaxRole, Result: fmt.Sprintf("maxRole=%s maxDays=%d confirmAgents=%t noScreens=%t noWikiAgents=%t", p.MaxRole, p.MaxDays, p.ConfirmAgents, p.NoScreens, p.NoWikiAgents)})
 	})
 	return err
 }

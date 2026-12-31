@@ -98,20 +98,22 @@ type waitArgs struct {
 }
 
 // New creates the MCP server. launch opens the app if it is not running. If child is true,
-// the server offers no tools, so that sessions cannot spawn sessions endlessly. remote says that the user
+// the server only offers the wiki, so that sessions cannot spawn sessions endlessly. remote says that the user
 // has other computers. Otherwise, the only tool for them is remote_list, which adds the rest once there is one. tools says
 // which ones the user has turned on, and nil stands for the defaults, see Server.SetTools.
 func New(version string, c *control.Client, launch func(context.Context) error, child, remote bool, tools func(agenttools.Name) bool) *Server {
+	if child {
+		server := newServer(version, childInstructions, tools)
+		addWiki(server, c)
+		return server
+	}
 	text := instructions
 	if remote {
 		text += remoteInstructions
 	} else {
 		text += listInstructions
 	}
-	server := newServer(version, text, child, tools)
-	if child {
-		return server
-	}
+	server := newServer(version, text+" "+wikiInstructions, tools)
 
 	add(server, &mcp.Tool{Name: "create_project", Description: "Adds an existing folder to the app as an empty project, without opening a session. " +
 		"If the user has not said where the folder is, ask them for its path before calling this, and do not guess it. " +
@@ -373,6 +375,7 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			}
 			return fmt.Sprintf("session: %s\nstatus: %s\nThe window shows it, unless the user is busy there: then it has asked them whether to.", i.Address(), i.Status), nil
 		})
+	addWiki(server, c)
 	addShells(server, c, launch)
 	addRemoteList(server, c.Remote(), launch, remote)
 	if remote {
@@ -397,7 +400,10 @@ func add[In any](s *Server, t *mcp.Tool, refine func(map[string]*jsonschema.Sche
 	t.InputSchema = schema
 	name := agenttools.Name(t.Name)
 	s.register(name, func() {
-		mcp.AddTool(s.Server, t, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		mcp.AddTool(s.Server, t, func(ctx context.Context, r *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+			if p := r.Session.InitializeParams(); p != nil && p.ClientInfo != nil {
+				ctx = control.WithClient(ctx, p.ClientInfo.Name)
+			}
 			text, err := fn(control.WithTool(ctx, name), in)
 			if err != nil {
 				return nil, nil, err

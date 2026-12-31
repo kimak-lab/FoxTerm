@@ -43,5 +43,7 @@ export type {
 } from '../../../bindings/foxterm/internal/domain/worktree';
 export type { Home, ScreenShare, Share } from '../../../bindings/foxterm/internal/usecase/guests';
 export type { Account, InvitationState, Lock, Membership, View as AccountView } from '../../../bindings/foxterm/internal/usecase/orgs';
+export type { Exported as WikiExported, Open as WikiOpen, Page as WikiListed, Preview as WikiPreview, Question as WikiQuestion, Saved as WikiSaved, View as WikiView } from '../../../bindings/foxterm/internal/usecase/wiki';
+export type { Draft as WikiDraft, Hit as WikiHit } from '../../../bindings/foxterm/internal/domain/wiki';
 export type { Mode as SessionMode } from '../../../bindings/foxterm/internal/usecase/sessions';
-export type { Device as AccountDevice, Directory, Group, Invitation, LogEntry, MemberInfo, Organization, OrganizationDetails, Policy, Server as ServerInfo } from '../../../bindings/foxterm/protocol/api';
+export type { Device as AccountDevice, Directory, Group, Invitation, LogEntry, MemberInfo, Organization, OrganizationDetails, Policy, Server as ServerInfo, WikiPage, WikiRevision, WikiTrashed } from '../../../bindings/foxterm/protocol/api';

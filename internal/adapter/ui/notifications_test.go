@@ -747,7 +747,8 @@ func TestClickNeverWaits(t *testing.T) {
 
 // Opening a notification must never type into a terminal or answer its question. It gets nothing that
 // could do that: open has the sessions as values, and two functions. This test keeps it so, for all that
-// follows the terminals: only the service that the page calls may type and answer.
+// follows the terminals: only the service that the page calls may type and answer. The one for wikis also has an answer, about a
+// page that an agent wants to change.
 func TestClickCannotAnswer(t *testing.T) {
 	const service, notifier = "sessions.go", "notifications.go"
 	var names []string
@@ -778,6 +779,7 @@ func TestClickCannotAnswer(t *testing.T) {
 		ast.Inspect(tree, func(n ast.Node) bool {
 			if x, ok := n.(*ast.SelectorExpr); ok {
 				switch name := x.Sel.Name; {
+				case file == "wiki.go" && name == "Answer" && fmt.Sprint(x.X) == "&{s wiki}":
 				case name == "Input" || name == "Answer" || name == "Confirm" && fmt.Sprint(x.X) != "session":
 					t.Errorf("%s uses %v.%s", file, x.X, name)
 				case file == notifier && name == "Manager":

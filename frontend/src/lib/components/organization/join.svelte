@@ -92,6 +92,7 @@
 				<div class="grid gap-1 rounded-lg border px-4 py-3 text-sm">
 					<p class="font-medium wrap-anywhere">{found.invited.info.organization}</p>
 					<p class="text-muted-foreground wrap-anywhere">{t('You join as {role} on {server}.', { role: labelOf(found.invited.info.role), server: hostOf(found.address) })}</p>
+					<p class="text-muted-foreground">{t('Its wiki can be read and changed by everybody in it, and read by whoever runs the server.')}</p>
 				</div>
 			{:else if found}
 				<p class="rounded-lg border px-4 py-3 text-sm wrap-anywhere">

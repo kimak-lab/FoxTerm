@@ -154,19 +154,23 @@ func (s *Service) Hosts(ctx context.Context, w Who, org string) (out []api.Host,
 
 // Watch returns the version of each organization of who asks, once one of them is not in seen, or after a while. A version
 // is different when the members, their names, the groups, or the policy have changed, when somebody or a device was revoked, when
-// an Owner has looked at the members after a restore, or when a computer that shares something with them has changed.
-func (s *Service) Watch(ctx context.Context, w Who, seen map[string]string) (map[string]string, error) {
+// an Owner has looked at the members after a restore, or when a computer that shares something with them has changed. The
+// wiki has versions of its own, which are only looked at if seen has any, see api.Versions.
+func (s *Service) Watch(ctx context.Context, w Who, seen api.Versions) (api.Versions, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchTime)
 	defer cancel()
-	if len(seen) > maxSeen || !s.waiters.enter(w.Device) {
-		return nil, fail(api.CodeLimit, "Too many requests. Wait a moment.")
+	if len(seen.Organizations) > maxSeen || len(seen.Wiki) > maxSeen || !s.waiters.enter(w.Device) {
+		return api.Versions{}, fail(api.CodeLimit, "Too many requests. Wait a moment.")
 	}
 	defer s.waiters.exit(w.Device)
 	for {
 		// Before looking, so that nothing is missed in between.
-		woken, leave := s.waiters.join(append(slices.Collect(maps.Keys(seen)), w.Person)...)
+		woken, leave := s.waiters.join(append(slices.Collect(maps.Keys(seen.Organizations)), w.Person)...)
 		now, err := s.versions(ctx, w)
-		if err != nil || !maps.Equal(now, seen) {
+		if seen.Wiki == nil {
+			now.Wiki = nil
+		}
+		if err != nil || !maps.Equal(now.Organizations, seen.Organizations) || !maps.Equal(now.Wiki, seen.Wiki) {
 			leave()
 			if ctx.Err() != nil {
 				return seen, nil
@@ -183,18 +187,21 @@ func (s *Service) Watch(ctx context.Context, w Who, seen map[string]string) (map
 	}
 }
 
-func (s *Service) versions(ctx context.Context, w Who) (map[string]string, error) {
-	out := map[string]string{}
+func (s *Service) versions(ctx context.Context, w Who) (api.Versions, error) {
+	out := api.Versions{Organizations: map[string]string{}, Wiki: map[string]string{}}
 	err := s.store.In(ctx, store.Scope{Person: w.Person}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT o.id, o.epoch || '.' || o.number || '.' || o.changes || '.' || o.review || o.confirm || '.' || left(md5(o.root), 8) || '.' || left(md5(coalesce((SELECT string_agg(concat_ws(' ', h.device, h.member, h.addresses, h.port, h.relay, x.project), '|' ORDER BY h.device, x.project)
 			FROM hosts h CROSS JOIN LATERAL shared_with(h.org, h.device, m.id) x (project) WHERE h.org = o.id), '')), 16)
-				|| '.' || left(md5(coalesce((SELECT string_agg(h.device, '|' ORDER BY h.device) FROM hosts h WHERE h.org = o.id AND h.own AND h.member = m.id), '')), 16)
+				|| '.' || left(md5(coalesce((SELECT string_agg(h.device, '|' ORDER BY h.device) FROM hosts h WHERE h.org = o.id AND h.own AND h.member = m.id), '')), 16), o.wiki_tag || '.' || o.wiki
 			FROM organizations o JOIN members m ON m.org = o.id AND m.person = $1`, w.Person)
 		if err != nil {
 			return err
 		}
-		var id, v string
-		_, err = pgx.ForEachRow(rows, []any{&id, &v}, func() error { out[id] = v; return nil })
+		var id, v, wiki string
+		_, err = pgx.ForEachRow(rows, []any{&id, &v, &wiki}, func() error {
+			out.Organizations[id], out.Wiki[id] = v, wiki
+			return nil
+		})
 		return err
 	})
 	return out, err

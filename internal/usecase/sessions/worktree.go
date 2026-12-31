@@ -50,6 +50,27 @@ func (m *Manager) projectForLocked(cwd string) (*project, error) {
 	return nil, fmt.Errorf("This folder is in the worktrees of FoxTerm, but its project is not there anymore: %s", cwd)
 }
 
+// ProjectAt returns the project that a folder belongs to, for an agent that runs there outside of FoxTerm.
+func (m *Manager) ProjectAt(folder string) (session.Project, error) {
+	if err := m.Locked(); err != nil {
+		return session.Project{}, err
+	}
+	places := []string{folder}
+	if real, err := m.cfg.Folders.Resolve(folder); err == nil && real != folder {
+		places = append(places, real)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, place := range places {
+		if p, err := m.projectForLocked(place); err != nil {
+			return session.Project{}, err
+		} else if p != nil {
+			return m.projectLocked(p), nil
+		}
+	}
+	return session.Project{}, fmt.Errorf("This folder belongs to no project of FoxTerm: %s", folder)
+}
+
 // PrepareStart checks what can be checked before the folder of a new terminal exists, and fills in its
 // type and name. It returns the folder of the project.
 func (m *Manager) PrepareStart(o session.StartOptions) (session.StartOptions, string, error) {

@@ -212,6 +212,7 @@ func fakeClaude() {
 	}
 	fmt.Printf("FAKE source=%s model=%v ", source, slices.Contains(os.Args, "--model"))
 	fmt.Printf("nested=%q child=%s ", os.Getenv("CLAUDECODE"), os.Getenv(procenv.ChildMarker))
+	fmt.Printf("pid=%d ", os.Getpid())
 	fmt.Printf("mode=%s using=%s\n", flagValue("--permission-mode"), flagValue("--model"))
 	in := newPrompts() // before the session is ready
 	if cwd, _ := os.Getwd(); strings.HasSuffix(cwd, "untrusted") {

@@ -26,6 +26,7 @@ const catalog = "../frontend/src/lib/domain/i18n/messages.id.json"
 // rest is about how two programs talk, or is not in the app.
 var untranslated = []string{
 	"adapter/control/control.go",
+	"adapter/control/wiki.go",
 	"adapter/mcpserver/",
 	"adapter/remote/client/agents.go",
 	"adapter/remote/host/agents.go",
@@ -37,11 +38,13 @@ var untranslated = []string{
 	"domain/session/claude.go",
 	"domain/session/codex.go",
 	"domain/session/guard.go",
+	"domain/wiki/agents.go",
 	"fakecli/",
 	"infra/browser/filter.go",
 	"infra/browser/proxy.go",
 	"infra/screen/ei_linux.go",
 	"infra/screen/video_linux.go",
+	"usecase/wiki/agents.go",
 }
 
 // messageLiterals calls found for every literal in file that becomes the text of an error: what errors.New and

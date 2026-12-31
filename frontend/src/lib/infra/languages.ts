@@ -17,3 +17,6 @@ export function languageFor(path: string): LanguageDescription | null {
 	const name = path.slice(path.lastIndexOf('/') + 1);
 	return LanguageDescription.matchFilename(known, name) ?? LanguageDescription.matchFilename(known, name.toLowerCase());
 }
+
+/** The language that a block of code names, such as js or Python. */
+export const languageNamed = (name: string): LanguageDescription | null => LanguageDescription.matchLanguageName(known, name, false);

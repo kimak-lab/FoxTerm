@@ -55,7 +55,7 @@ func TestShow(t *testing.T) {
 	}
 	t.Cleanup(func() { l.Close() })
 	window := &fakeOrganizations{terminals: make(chan string, 10)}
-	go control.Serve(l, h.manager, nil, window, nil, func() { t.Error("the window came to the front") })
+	go control.Serve(l, h.manager, nil, window, nil, nil, func() { t.Error("the window came to the front") })
 	h.mcp = connect(t, control.NewClient(address), false)
 
 	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
@@ -95,7 +95,7 @@ func TestOrganizations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, h.manager, nil, &fakeOrganizations{shown: "Personal", homes: map[string]string{shop.ID: "Acme Inc."}}, nil, func() {})
+	go control.Serve(l, h.manager, nil, &fakeOrganizations{shown: "Personal", homes: map[string]string{shop.ID: "Acme Inc."}}, nil, nil, func() {})
 	h.mcp = connect(t, control.NewClient(address), false)
 
 	h.want(`^Personal\tshown\nAcme Inc\.$`, "list_organizations", nil)

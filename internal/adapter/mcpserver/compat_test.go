@@ -147,7 +147,7 @@ func compatApp(t *testing.T, hook []string) (h *harness, address string, env []s
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, nil, nil, nil, func() {})
+	go control.Serve(l, m, nil, nil, nil, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	return &harness{t: t, manager: m, client: control.NewClient(address)}, address,
 		append(os.Environ(), "XDG_RUNTIME_DIR="+dir, "FOXTERM_SOCKET=foxterm")

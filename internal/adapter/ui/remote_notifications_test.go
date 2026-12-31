@@ -101,7 +101,7 @@ func startOtherApp(t *testing.T, name string) *otherApp {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	go control.Serve(hookListener, a.manager, nil, nil, nil, func() {})
+	go control.Serve(hookListener, a.manager, nil, nil, nil, nil, func() {})
 	listener, err := net.Listen("unix", remote)
 	must(err)
 	go server.Serve(listener)

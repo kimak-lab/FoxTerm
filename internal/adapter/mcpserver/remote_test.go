@@ -251,16 +251,16 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 	if more, _ := names(connectWith(t, h.client, false, false, everyTool)); len(more) != len(local)+len(agenttools.InGroup(agenttools.Shells)) {
 		t.Errorf("with shells, there is %q", more)
 	}
-	// Sessions of FoxTerm have no tools at all.
-	if local, remote := names(connectTo(t, h.client, true, true)); len(local)+len(remote) > 0 {
+	// Sessions of FoxTerm only have the wiki.
+	if local, remote := names(connectTo(t, h.client, true, true)); len(local) != len(agenttools.InGroup(agenttools.Wiki)) || len(remote) > 0 {
 		t.Errorf("a session has %q %q", local, remote)
 	}
 }
 
-// An agent may choose the organization that the window shows, and see which one a project belongs to. The tools for that may
-// say the word, and nothing else about organizations.
+// An agent may choose the organization that the window shows, see which one a project belongs to, and use its wiki. The tools for
+// that may say the word, and nothing else about organizations.
 func organizationsMayBeChosen(tool string, all []byte) []byte {
-	if tool == "list_organizations" || tool == "switch_organization" || tool == "list_projects" {
+	if tool == "list_organizations" || tool == "switch_organization" || tool == "list_projects" || slices.Contains(agenttools.InGroup(agenttools.Wiki), agenttools.Name(tool)) {
 		return organizationWord.ReplaceAll(all, nil)
 	}
 	return all

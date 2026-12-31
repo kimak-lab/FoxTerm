@@ -124,6 +124,10 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 - In a terminal: `Ctrl+Shift+C` copies and `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex. `Ctrl+Enter` in Claude Code sends the messages you have queued right away, which needs version 2.1.275 or newer.
 - To attach files, drag them from the file manager onto a terminal. FoxTerm types their paths there without pressing Enter, and Claude Code and Codex turn the path of an image into an attachment. A terminal that waits for your answer takes no files, and neither does one on another computer, because the files are not there.
 
+### Wiki
+
+Each organization has a [wiki](docs/wiki.md): pages in Markdown that all of its members can read and change, on each of their computers. Open it at the top of the sidebar. The pages are on the server of the organization, and whoever runs it can read them.
+
 ### Worktrees
 
 To try something in a new session without touching the files you work on, choose **In a new worktree** in the New terminal dialog. FoxTerm makes a [git worktree](https://git-scm.com/docs/git-worktree) of the repository on a new branch, by default `foxterm/<terminal name>`, and opens the terminal there. If the project has several repositories, you choose one. This needs Git 2.31 or newer, and is for projects on this computer.
@@ -312,6 +316,19 @@ These tools are off by default. Turn them on in **Settings > MCP** if an agent s
 - Agents never see the shells that you open yourself.
 - An agent can read everything in a shell that it opened, also what you do there. Do not use it for secrets.
 
+### Tools for the wiki
+
+| Tool | Purpose |
+|---|---|
+| `wiki_search` | Finds pages of the [wiki](docs/wiki.md) that have all words of `query`. Without `query`, it lists the pages. `parent` limits both to the pages below one |
+| `wiki_read` | Reads one page, with the number of its revision |
+| `wiki_write` | Proposes a new page, or a change to one that the agent has read. You see what is different in the app window, and nothing is saved until you agree |
+
+- **These are the only tools that sessions inside FoxTerm get.** Agents outside of FoxTerm have them too.
+- An agent gets the wiki of the organization that its project belongs to, and cannot choose another one. Outside of FoxTerm, the folder that the agent runs in decides that, so it must be in a project.
+- You are asked about every change, also if **Confirm before sending** is off.
+- What an agent reads goes to the company that runs its model. An Owner or Admin can [keep agents out of the wiki](docs/wiki.md#agents).
+
 ### Tools for other computers
 
 An agent outside of FoxTerm always has `remote_list`. It gets the others if you have added another computer under [Remote access](#remote-access). If you add the first one while the agent is running, they come when it calls `remote_list`; if they do not, reconnect the MCP server in your CLI. They only work in projects that you allow on that computer.
@@ -352,7 +369,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - A project that still has terminals, including shells, cannot be removed over MCP. Remove it in the app window, or close its terminals first.
 - The `!` prefix and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
-- Inside a session, this MCP server offers no tools, so that sessions cannot spawn sessions endlessly.
+- Inside a session, this MCP server only offers the [tools for the wiki](#tools-for-the-wiki), so that sessions cannot spawn sessions endlessly.
 
 ## Files and environment variables
 
@@ -361,7 +378,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 | Linux | `$XDG_RUNTIME_DIR/foxterm/`, or `/run/user/<uid>/foxterm/` if the variable is not set | `~/.config/foxterm/` |
 | Windows | `%LOCALAPPDATA%\foxterm\` | `%APPDATA%\foxterm\` |
 
-The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log.
+The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log. The folder `wiki` has a copy of the [wiki](docs/wiki.md) of each organization, and what you have not saved there.
 
 `worktrees.json` lists the [worktrees](#worktrees) that FoxTerm made. They are in the folder `worktrees`: in `~/.config/foxterm/` on Linux, and in `%LOCALAPPDATA%\foxterm\` on Windows.
 

@@ -201,7 +201,9 @@ func TestOnlyTheDatabase(t *testing.T) {
 					}
 					return nil, err
 				})
-				try("set the policy", func(ctx context.Context) (any, error) { return nil, o.SetPolicy(ctx, w, org, api.Policy{MaxDays: 1}) })
+				try("set the policy", func(ctx context.Context) (any, error) {
+					return nil, o.SetPolicy(ctx, w, org, orgs.NewPolicy{Policy: api.Policy{MaxDays: 1}})
+				})
 				try("delete", func(ctx context.Context) (any, error) { return nil, o.Delete(ctx, w, org) })
 			}
 			try("cancel", func(ctx context.Context) (any, error) { return nil, o.Cancel(ctx, w, org, inv.ID) })

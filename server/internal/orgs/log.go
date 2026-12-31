@@ -46,6 +46,8 @@ const (
 	policyChange     = "policy-change"
 	restoreReview    = "restore-review"
 	restoreConfirm   = "restore-confirm"
+	wikiForever      = "wiki-delete-forever"
+	wikiRevision     = "wiki-delete-revision"
 	directoryOn      = "directory-on"
 	directoryToken   = "directory-token"
 	directoryOff     = "directory-off"
@@ -55,7 +57,7 @@ const (
 	directoryEnd     = "directory-user-end"     // nobody with it may join any more
 	directoryConnect = "directory-user-connect" // a member is somebody in the directory
 	directoryRefuse  = "directory-refuse"       // it has tried to remove an Owner
-	// key-change is written by store.SetKey.
+	// key-change is written by store.SetKey, and api.WikiExport and api.WikiImport are what an app tells.
 )
 
 // entry is what write_log in the database gets. It adds who has done it, with which device, and when.

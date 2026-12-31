@@ -101,6 +101,8 @@ type Server struct {
 	Provider string `json:"provider"`
 	// Relay says whether computers can connect over the internet with this server.
 	Relay bool `json:"relay,omitempty"`
+	// Wiki says whether organizations have a wiki here. Older servers do not.
+	Wiki bool `json:"wiki,omitempty"`
 }
 
 // The parameters of PathSignIn. The server sends the browser back to Redirect with ParamCode and ParamState.
@@ -242,6 +244,9 @@ type Policy struct {
 	ConfirmAgents bool `json:"confirmAgents,omitempty"`
 	// NoScreens keeps members from sharing their screens here.
 	NoScreens bool `json:"noScreens,omitempty"`
+	// NoWikiAgents keeps agents from the wiki: what they read goes to the company that runs their model. It is always sent. An
+	// app that does not is too old to know of it, and then the server leaves it as it is.
+	NoWikiAgents bool `json:"noWikiAgents"`
 }
 
 // LogEntry is something that has happened in an organization. It never has what is on a screen, what somebody has typed, a
@@ -397,6 +402,10 @@ type Host struct {
 // Versions has something for each organization that is different after every change that matters to who asks.
 type Versions struct {
 	Organizations map[string]string `json:"organizations"`
+	// Wiki has something for each organization that is different after every change of its wiki. It is apart from
+	// Organizations, because nothing else has to be asked for again then. The answer only has it if the request does, even if
+	// that is empty: an older app does not hear of a wiki.
+	Wiki map[string]string `json:"wiki,omitzero"`
 }
 
 // Addresses for the directory of a company, such as Okta or Microsoft Entra ID, which says who may be a member. All are for
@@ -458,6 +467,7 @@ const (
 	CodeNotFound  Code = "not_found"  // 404: also for what the one who asks may not know about
 	CodeLastOwner Code = "last_owner" // 409: an organization needs an Owner
 	CodeConflict  Code = "conflict"   // 409: such as a member who is invited again
+	CodeStale     Code = "stale"      // 409: somebody else has changed the page of a wiki since
 	CodeLimit     Code = "limit"      // 429: too many requests, see Retry-After
 	CodeReview    Code = "review"     // 409: an Owner or an operator has to look at the members after a restore
 	CodeInternal  Code = "internal"   // 500

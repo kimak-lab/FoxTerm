@@ -45,6 +45,12 @@ const (
 	ShellRun    Name = "shell_run"
 	ShellScreen Name = "shell_screen"
 	ShellStop   Name = "shell_stop"
+
+	// WikiSearch also lists the pages. These are the only tools that sessions in FoxTerm get, so none of them may ever open a
+	// session or run something.
+	WikiSearch Name = "wiki_search"
+	WikiRead   Name = "wiki_read"
+	WikiWrite  Name = "wiki_write"
 )
 
 // Group is what the settings show tools under.
@@ -59,6 +65,7 @@ const (
 	Computers     Group = "computers"
 	// Shells are off until the user turns them on: a command there does not go through the permissions of an AI CLI.
 	Shells Group = "shells"
+	Wiki   Group = "wiki"
 )
 
 // Tool is one of them.
@@ -76,6 +83,7 @@ var all = slices.Concat(
 	group(Reading, true, Wait, WaitAny, Screen),
 	group(Organizations, true, ListOrganizations, SwitchOrganization),
 	group(Computers, true, RemoteList, RemoteStart, RemoteRun, RemotePrompt, RemoteSend, RemoteWait, RemoteWaitAny, RemoteRead, RemoteStop),
+	group(Wiki, true, WikiSearch, WikiRead, WikiWrite),
 	group(Shells, false, ShellStart, ShellRun, ShellScreen, ShellStop),
 )
 

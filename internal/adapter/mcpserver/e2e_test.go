@@ -105,7 +105,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, &computers{}, nil, nil, func() {})
+	go control.Serve(l, m, &computers{}, nil, nil, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	c := control.NewClient(address)
 	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false), locked: &locked}
@@ -127,6 +127,7 @@ func TestLocked(t *testing.T) {
 		"create_project": {"path": t.TempDir()}, "update_project": {"name": "x", "new_name": "b"}, "delete_project": {"name": "x"}, "list": {}, "list_projects": {},
 		"list_organizations": {}, "switch_organization": {"name": "Acme"},
 		"run": {"name": name, "text": "x"}, "wait_any": {"names": []string{name}}, "remote_list": {}, "show": {"name": name},
+		"wiki_search": {}, "wiki_read": {"page": "x"}, "wiki_write": {"title": "x", "body": "x"},
 	}
 	n := 0
 	for _, tool := range tools.Tools {
@@ -1494,15 +1495,6 @@ func TestBrokenStoreIsKept(t *testing.T) {
 	}
 	if b, err := os.ReadFile(store + ".corrupt"); string(b) != "{corrupt" {
 		t.Fatal(string(b), err)
-	}
-}
-
-func TestChildSessionHasNoTools(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	r, err := connect(t, h.client, true).ListTools(t.Context(), nil)
-	if err == nil && len(r.Tools) > 0 {
-		t.Fatalf("the child session got %d tools", len(r.Tools))
 	}
 }
 

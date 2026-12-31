@@ -288,7 +288,7 @@ func TestPolicy(t *testing.T) {
 	want(t, "no such role", put(rani, api.Policy{MaxRole: "owner"}), api.CodeInvalid)
 	want(t, "too many days", put(rani, api.Policy{MaxDays: 3651}), api.CodeInvalid)
 	want(t, "days before now", put(rani, api.Policy{MaxDays: -1}), api.CodeInvalid)
-	p := api.Policy{MaxRole: "proposer", MaxDays: 30, ConfirmAgents: true, NoScreens: true}
+	p := api.Policy{MaxRole: "proposer", MaxDays: 30, ConfirmAgents: true, NoScreens: true, NoWikiAgents: true}
 	want(t, "an Admin", put(sari, p), "")
 	if d, c := details(t, budi, org).Policy, do[api.Certificates](t, budi, "POST", path(api.PathCertificates, org), nil).Policy; get() != p || d != p || c != p {
 		t.Errorf("%+v, %+v, %+v", get(), d, c)
@@ -301,6 +301,12 @@ func TestPolicy(t *testing.T) {
 	if now := version(); !maps.Equal(now, before) {
 		t.Error("everybody hears of nothing")
 	}
+	// An app from before the wiki does not know of a part of it.
+	want(t, "an old app", rani.Do(t.Context(), "PUT", path(api.PathPolicy, org), map[string]any{"maxDays": 30}, nil), "")
+	if p := get(); p != (api.Policy{MaxDays: 30, NoWikiAgents: true}) {
+		t.Errorf("an old app has changed what it does not know: %+v", p)
+	}
+	before = version()
 	want(t, "none again", put(rani, api.Policy{}), "")
 	if get() != (api.Policy{}) || maps.Equal(version(), before) {
 		t.Errorf("%+v", get())

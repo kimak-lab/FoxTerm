@@ -23,7 +23,9 @@ var indonesian = map[string]string{
 	"%s and more":         "%s dan lainnya",
 	"%s sees your screen": "%s melihat layar Anda",
 	"They see everything on it until they leave. To end this, choose Stop sharing the screen in the menu of FoxTerm in the tray, or in Settings > Remote access.": "Semua yang ada di layar terlihat sampai mereka keluar. Untuk mengakhirinya, pilih Berhenti berbagi layar di menu FoxTerm pada tray, atau di Pengaturan > Akses remote.",
-	"%s wants to connect": "%s ingin terhubung",
+	"%s wants to connect":                               "%s ingin terhubung",
+	"An agent wants to change the wiki":                 "Agen ingin mengubah wiki",
+	"Open FoxTerm to look at the change and to decide.": "Buka FoxTerm untuk melihat perubahannya dan memutuskan.",
 	"From a computer that you have not let in before. Open FoxTerm, and compare the code with them.":                                                             "Dari komputer yang belum pernah Anda izinkan. Buka FoxTerm, lalu cocokkan kodenya dengan mereka.",
 	"Over the internet, from a computer that you have not let in before. Open FoxTerm, and compare the code with them.":                                          "Lewat internet, dari komputer yang belum pernah Anda izinkan. Buka FoxTerm, lalu cocokkan kodenya dengan mereka.",
 	"To use your screen, mouse, and keyboard. From a computer that you have not let in before. Open FoxTerm, and compare the code with them.":                    "Untuk memakai layar, mouse, dan keyboard Anda. Dari komputer yang belum pernah Anda izinkan. Buka FoxTerm, lalu cocokkan kodenya dengan mereka.",
@@ -52,4 +54,6 @@ var indonesian = map[string]string{
 	"Choose a project folder":                "Pilih folder project",
 	"Choose a program":                       "Pilih program",
 	"Export the log":                         "Ekspor log",
+	"Export the wiki into a new folder in":   "Ekspor wiki ke folder baru di",
+	"Choose a folder with Markdown files":    "Pilih folder berisi file Markdown",
 }

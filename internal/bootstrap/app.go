@@ -156,6 +156,7 @@ func runApp(build Build) error {
 		Started:       sharing.guard,
 		Guests:        sharing.guests,
 		OrgComputers:  sharing.others,
+		Wiki:          sharing.wiki,
 		Relays:        sharing.relays,
 		Terminals:     client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers, sharing.others),
 		Worktrees:     worktrees.Sessions{Store: trees, Manager: manager},
@@ -182,7 +183,7 @@ func runApp(build Build) error {
 	// After that, or it would first tell the others that nothing is shared here.
 	sharing.start()
 	go func() {
-		if err := control.Serve(listener, manager, client.NewAgents(computers), window, window.AgentTool, window.Show); !errors.Is(err, net.ErrClosed) {
+		if err := control.Serve(listener, manager, client.NewAgents(computers), window, sharing.wiki, window.AgentTool, window.Show); !errors.Is(err, net.ErrClosed) {
 			log.Print(err)
 		}
 	}()

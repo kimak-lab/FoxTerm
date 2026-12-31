@@ -13,6 +13,7 @@
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { screenSharing } from '#lib/state/screen-sharing.svelte.ts';
 	import { shell } from '#lib/state/shell.svelte.ts';
+	import { wikiQuestions } from '#lib/state/wiki-questions.svelte.ts';
 	import { t } from '#lib/domain/i18n/index.ts';
 
 	const computer = $derived(projects.computer);
@@ -21,7 +22,7 @@
 <!-- The rows between the header and the terminals, and what only screen readers are told. -->
 <p class="sr-only" aria-live="polite">{browserUses.announcement}</p>
 <p class="sr-only" aria-live="polite">{follow.active ? t('{following}. Press Escape to stop.', { following: follow.text }) : follow.announcement}</p>
-{#if screenSharing.error && !shell.settingsOpen}
+{#if screenSharing.error && !shell.away}
 	<p class="text-destructive bg-destructive/10 border-b px-3 py-1 text-xs wrap-anywhere" role="alert">{screenSharing.error}</p>
 {/if}
 {#if browserUses.error}
@@ -54,6 +55,16 @@
 		<Button variant="outline" size="xs" aria-label={t('Compare the code of {name}', { name: shortName(r.name) })} onclick={() => (organizations.comparing = r.id)}>{t('Compare the code…')}</Button>
 	</div>
 {/each}
+{#each wikiQuestions.list as q (q.id)}
+	<div class="flex items-center gap-2 border-b bg-blue-500/10 py-1 pr-2 pl-3 text-xs" role="status">
+		<p class="min-w-0 flex-1 truncate" title={q.title}>
+			{q.new
+				? t('An agent wants to add the page {title} to the wiki of {organization}.', { title: q.title, organization: q.organization })
+				: t('An agent wants to change the page {title} in the wiki of {organization}.', { title: q.title, organization: q.organization })}
+		</p>
+		<Button variant="outline" size="xs" aria-label={t('Review the change of {title}', { title: q.title })} onclick={() => (wikiQuestions.reviewing = q.id)}>{t('Review…')}</Button>
+	</div>
+{/each}
 {#if shell.offered}
 	<div class="flex items-center gap-2 border-b bg-blue-500/10 py-1 pr-2 pl-3 text-xs" role="status">
 		<p class="min-w-0 flex-1 truncate">{t('An agent wants to show you the terminal {name}.', { name: shell.offered.name })}</p>
@@ -78,7 +89,7 @@
 		</Button>
 	</div>
 {/if}
-{#if computer && computer.status !== Connection.Online && !shell.settingsOpen}
+{#if computer && computer.status !== Connection.Online && !shell.away}
 	<div class="flex items-center gap-2 border-b bg-amber-500/10 py-1 pr-2 pl-3 text-xs" role="status">
 		<p class="min-w-0 flex-1">
 			{computer.name}: {connectionLabel(computer.status).replace('…', '')}.

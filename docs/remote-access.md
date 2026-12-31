@@ -144,7 +144,7 @@ An AI agent on the client, such as Claude Code, can open Claude Code and Codex s
 
 This can only be changed in the window on the host, not from the client and not over MCP.
 
-Run the agent on the client in a normal terminal, or in a shell of FoxTerm. Claude Code and Codex sessions that FoxTerm opened have no tools of FoxTerm, so that sessions cannot open sessions endlessly. Then ask it, for example: "Use foxterm to let Claude Code on desktop fix the failing test in online-shop."
+Run the agent on the client in a normal terminal, or in a shell of FoxTerm. Claude Code and Codex sessions that FoxTerm opened only have the tools for the [wiki](wiki.md#agents), so that sessions cannot open sessions endlessly. Then ask it, for example: "Use foxterm to let Claude Code on desktop fix the failing test in online-shop."
 
 ### What agents can do
 

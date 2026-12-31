@@ -2,7 +2,7 @@
 
 > Its security was not reviewed by anybody else yet, and anything can still change. If you can, keep it in your own network or VPN.
 
-The server that you run yourself, so that the people of an organization know each other's computers in [FoxTerm](../README.md). It says who somebody is and which computers are theirs. What they may do on a computer is only decided there, by its owner. It never sees what is in a terminal.
+The server that you run yourself, so that the people of an organization know each other's computers in [FoxTerm](../README.md). It says who somebody is and which computers are theirs. What they may do on a computer is only decided there, by its owner. It never sees what is in a terminal. It also has the [wiki](../docs/wiki.md) of each organization, which whoever runs it can read.
 
 FoxTerm [needs a server](../docs/organizations.md#foxterm-needs-an-organization) from version 0.15, and does not contact one until you sign in. No address is built in.
 

@@ -51,7 +51,11 @@ func setup(t *testing.T) (*Store, *pgx.Conn, string) {
 		INSERT INTO groups VALUES ('a', 'd-a', 'From there'), ('b', 'd-b', 'From there');
 		INSERT INTO directory_groups (org, id) VALUES ('a', 'd-a'), ('b', 'd-b');
 		INSERT INTO directory_users (org, id, user_name, address, active, member) VALUES ('a', 'u-ali', 'ali', 'ali@example.com', true, 'a-ali'), ('a', 'u-new', 'new', 'new@example.com', true, NULL), ('b', 'u-budi', 'budi', 'budi@example.com', true, NULL);
-		INSERT INTO directory_group_members VALUES ('a', 'd-a', 'u-new'), ('b', 'd-b', 'u-budi')`); err != nil {
+		INSERT INTO directory_group_members VALUES ('a', 'd-a', 'u-new'), ('b', 'd-b', 'u-budi');
+		INSERT INTO wiki_pages (org, id, place, title, body, change, revision) SELECT o, 'w-' || o, 1, 'Of ' || o, 'Text', 1, 2 FROM unnest(ARRAY['a', 'b']) o;
+		INSERT INTO wiki_pages (org, id, parent, place, title, body, change, deleted, deleted_with) VALUES ('a', 'w-old', 'w-a', 1, 'Old', '', 2, now() - '29 days'::interval, 'w-old');
+		INSERT INTO wiki_revisions (org, page, number, person, editor, title, body, size) SELECT o, 'w-' || o, n, 'sari', 'Name sari', 'Of ' || o, 'Text', 200 FROM unnest(ARRAY['a', 'b']) o, generate_series(1, 2) n;
+		UPDATE organizations SET wiki = 2, wiki_size = 400`); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Open(ctx, api+"&pool_max_conns=2")
@@ -80,7 +84,7 @@ func TestSees(t *testing.T) {
 	s, _, _ := setup(t)
 	all := map[string]string{"persons": "id", "devices": "id", "operators": "person", "organizations": "id", "members": "id", "invitations": "id", "revoked": "id", "hosts": "device", "shares": "project",
 		"groups": "id", "group_members": "member", "group_shares": "project", "policies": "org", "log": "event",
-		"directories": "org", "directory_users": "id", "directory_groups": "id", "directory_group_members": "user_id"}
+		"directories": "org", "directory_users": "id", "directory_groups": "id", "directory_group_members": "user_id", "wiki_pages": "id", "wiki_revisions": "page"}
 	for _, c := range []struct {
 		name  string
 		scope Scope
@@ -89,11 +93,11 @@ func TestSees(t *testing.T) {
 		{"nobody", Scope{}, nil},
 		{"only an organization", Scope{Org: "a"}, nil},
 		{"rani", Scope{Person: "rani"}, map[string]string{"persons": "rani", "devices": "pc-rani", "organizations": "a", "members": "a-rani", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "directory_groups": "d-a"}},
-		{"ali in a", Scope{Person: "ali", Org: "a"}, map[string]string{"persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali", "directory_groups": "d-a"}},
-		{"rani in a", Scope{Person: "rani", Org: "a"}, map[string]string{"persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali by-rani", "directory_groups": "d-a", "directories": "a", "directory_users": "u-ali u-new"}},
+		{"ali in a", Scope{Person: "ali", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali", "directory_groups": "d-a"}},
+		{"rani in a", Scope{Person: "rani", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali by-rani", "directory_groups": "d-a", "directories": "a", "directory_users": "u-ali u-new"}},
 		{"rani tries b", Scope{Person: "rani", Org: "b"}, map[string]string{"persons": "rani", "devices": "pc-rani", "organizations": "a", "members": "a-rani", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "directory_groups": "d-a"}},
-		{"sari in a", Scope{Person: "sari", Org: "a"}, map[string]string{"persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a b", "members": "a-ali a-rani a-sari b-sari", "invitations": "inv-a", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "directory_groups": "d-a d-b"}},
-		{"sari in b", Scope{Person: "sari", Org: "b"}, map[string]string{"persons": "budi sari", "devices": "pc-budi pc-sari", "organizations": "a b", "members": "a-sari b-budi b-sari", "invitations": "inv-b inv-old", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "log": "by-budi by-sari", "directory_groups": "d-a d-b", "directory_users": "u-budi"}},
+		{"sari in a", Scope{Person: "sari", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a b", "members": "a-ali a-rani a-sari b-sari", "invitations": "inv-a", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "directory_groups": "d-a d-b"}},
+		{"sari in b", Scope{Person: "sari", Org: "b"}, map[string]string{"wiki_pages": "w-b", "wiki_revisions": "w-b w-b", "persons": "budi sari", "devices": "pc-budi pc-sari", "organizations": "a b", "members": "a-sari b-budi b-sari", "invitations": "inv-b inv-old", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "log": "by-budi by-sari", "directory_groups": "d-a d-b", "directory_users": "u-budi"}},
 		{"directory", Scope{Org: "a", Directory: "dir-a"}, map[string]string{"persons": "ali rani sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "groups": "d-a", "group_members": "a-ali",
 			"directories": "a", "directory_users": "u-ali u-new", "directory_groups": "d-a", "directory_group_members": "u-new"}},
 		{"directory tries b", Scope{Org: "b", Directory: "dir-a"}, nil},
@@ -208,6 +212,20 @@ func TestCannotChange(t *testing.T) {
 		"join as an Admin":                 {Scope{Person: "new", Org: "a"}, `INSERT INTO members (id, org, person, role) VALUES ('x', 'a', 'new', 'admin')`},
 		"join without a verified address":  {Scope{Person: "vague", Org: "a"}, `INSERT INTO members (id, org, person, role) VALUES ('x', 'a', 'vague', 'member')`},
 		"join for another":                 {Scope{Person: "op", Org: "a"}, `INSERT INTO members (id, org, person, role) VALUES ('x', 'a', 'new', 'member')`},
+		"page in b":                        {rani, `INSERT INTO wiki_pages (org, id, place, title, body, change) VALUES ('b', 'x', 1, 'x', 'x', 9)`},
+		"page of b":                        {rani, `UPDATE wiki_pages SET body = 'x' WHERE org = 'b'`},
+		"page into b":                      {rani, `UPDATE wiki_pages SET org = 'b' WHERE org = 'a'`},
+		"write in b":                       {rani, `SELECT write_wiki('b', 'w-b', '')`},
+		"write as another":                 {rani, `INSERT INTO wiki_revisions (org, page, number, person, editor, title, body, size) VALUES ('a', 'w-a', 9, 'ali', 'x', 'x', 'x', 0)`},
+		"change what somebody wrote":       {rani, `UPDATE wiki_revisions SET body = 'x'`},
+		"name of who wrote a page":         {rani, `UPDATE wiki_pages SET editor = 'x'`},
+		"forget a revision":                {rani, `DELETE FROM wiki_revisions`},
+		"forget a page":                    {rani, `DELETE FROM wiki_pages`},
+		"a member wipes a revision":        {Scope{Person: "ali", Org: "a"}, `SELECT wipe_wiki_revision('a', 'w-a', 1)`},
+		"an Owner wipes one of b":          {rani, `SELECT wipe_wiki_revision('b', 'w-b', 1)`},
+		"a wiki without a limit":           {rani, `UPDATE organizations SET wiki_size = 0`},
+		"directory reads or writes a wiki": {directory, `UPDATE wiki_pages SET body = 'x'`},
+		"operator writes a wiki":           {op, `UPDATE wiki_pages SET body = 'x'`},
 		"turn the rules off":               {rani, `ALTER TABLE members DISABLE ROW LEVEL SECURITY`},
 		"other rules":                      {rani, `CREATE POLICY x ON members USING (true)`},
 		"own function":                     {rani, `CREATE OR REPLACE FUNCTION my_orgs() RETURNS SETOF text LANGUAGE sql AS 'SELECT ''b'''`},
@@ -382,5 +400,36 @@ func TestRefusesOtherDatabases(t *testing.T) {
 		t.Error(err)
 	} else {
 		x.Close()
+	}
+}
+
+// Only what is in the trash for 30 days goes away by itself, and only an Owner or Admin can wipe the rest.
+func TestWikiTrash(t *testing.T) {
+	s, owner, _ := setup(t)
+	ctx := t.Context()
+	number := func(scope Scope, q string) (n int64) {
+		t.Helper()
+		if err := s.In(ctx, scope, func(tx pgx.Tx) error { return tx.QueryRow(ctx, q).Scan(&n) }); err != nil {
+			t.Fatal(q, err)
+		}
+		return n
+	}
+	wipe := `SELECT wipe_wiki('a', '{w-a,w-old}')`
+	for name, scope := range map[string]Scope{"nobody": {}, "a member": {Person: "ali", Org: "a"}, "somebody in b": {Person: "budi", Org: "b"}, "somebody who says to be in a": {Person: "budi", Org: "a"}} {
+		if n := number(scope, wipe); n != 0 {
+			t.Errorf("%s has wiped %d pages", name, n)
+		}
+	}
+	if n := number(Scope{}, "SELECT empty_wiki_trash()"); n != 0 {
+		t.Error("too early:", n)
+	}
+	if _, err := owner.Exec(ctx, "UPDATE wiki_pages SET deleted = now() - '31 days'::interval WHERE id = 'w-old'"); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := number(Scope{}, "SELECT empty_wiki_trash()"), number(Scope{}, "SELECT empty_wiki_trash()"); a != 1 || b != 0 {
+		t.Error(a, b)
+	}
+	if got, err := s.texts(ctx, Scope{Person: "ali", Org: "a"}, "SELECT id || ' ' || title || ' ' || gone || ' ' || change FROM wiki_pages ORDER BY id"); err != nil || strings.Join(got, ", ") != "w-a Of a false 1, w-old  true 3" {
+		t.Error(got, err)
 	}
 }

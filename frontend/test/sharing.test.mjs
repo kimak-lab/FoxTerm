@@ -120,4 +120,5 @@ test('says who may see the screen, and for how long', () => {
 	assert.deepEqual(SCREEN_HOURS.map(screenHoursLabel), ['1 hour', '4 hours', '1 day', '7 days']);
 	assert.equal(expiryHours(4, 0), '1970-01-01T04:00:00.000Z');
 	assert.equal(policyText({ noScreens: true }), 'nobody can share their screen with others');
+	assert.equal(policyText({ noWikiAgents: true }), 'agents cannot use the wiki');
 });

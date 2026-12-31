@@ -635,3 +635,78 @@ export const composing = (view: EditorView) => view.composing || view.compositio
 
 /** Draws the cursors of the others again, because their names have changed, with the words of draftSetup. */
 export const redraw = (view: EditorView, words: StateEffect<unknown>) => view.dispatch({ effects: words });
+
+const wikiLook = EditorView.theme({
+	'.cm-content': { padding: '12px 0 40vh' },
+	'.cm-line': { padding: '0 16px' }
+});
+
+export interface WikiEditorOptions {
+	text: string;
+	label: string;
+	changed(text: string): void;
+	save(): void;
+}
+
+export interface WikiEditor {
+	/** Puts another text in place of all of it, or of a part. The user can undo that. */
+	replace(text: string): void;
+	/** Writes something at the cursor, in place of what is selected. */
+	insert(make: (selected: string) => string): void;
+	text(): string;
+	focus(): void;
+	destroy(): void;
+}
+
+/** An editor for a page of a wiki. Tab leaves it, as everywhere else in the window. */
+export function createWikiEditor(parent: HTMLElement, { text, label, changed, save }: WikiEditorOptions): WikiEditor {
+	const language = new Compartment();
+	const view = new EditorView({
+		parent,
+		state: EditorState.create({
+			doc: Text.of(textLines(text)),
+			extensions: [
+				history(),
+				drawSelection(),
+				highlightSpecialChars({ specialChars: HIDDEN_CHARS, render: mark }),
+				EditorView.lineWrapping,
+				EditorState.phrases.of(phrases()),
+				search({ top: true }),
+				keymap.of([{ key: 'Mod-s', run: () => (save(), true), preventDefault: true }, ...searchKeymap, ...historyKeymap, ...standardKeymap]),
+				syntaxHighlighting(highlight),
+				language.of([]),
+				EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'true' }),
+				EditorView.updateListener.of((u) => {
+					if (u.docChanged) changed(u.state.doc.toString());
+				}),
+				look,
+				wikiLook
+			]
+		})
+	});
+	let destroyed = false;
+	if (canColor(textLines(text)))
+		languageFor('page.md')
+			?.load()
+			.then((support) => {
+				if (!destroyed) view.dispatch({ effects: language.reconfigure(support) });
+			})
+			.catch(() => {});
+	return {
+		replace(next) {
+			const changes = textChanges(view.state.doc.toJSON(), textLines(next)).map((c) => ({ ...c, insert: Text.of(c.insert.split('\n')) }));
+			if (changes.length) view.dispatch({ changes, userEvent: 'input' });
+		},
+		insert(make) {
+			const { from, to } = view.state.selection.main;
+			view.dispatch(view.state.replaceSelection(make(view.state.sliceDoc(from, to))));
+			view.focus();
+		},
+		text: () => view.state.doc.toString(),
+		focus: () => view.focus(),
+		destroy() {
+			destroyed = true;
+			view.destroy();
+		}
+	};
+}

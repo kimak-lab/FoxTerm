@@ -59,8 +59,8 @@ export const settings = {
 	'Reset to defaults': 'Kembalikan ke awal',
 	'{on} of {count} on': '{on} dari {count} aktif',
 	'All tools in {group}': 'Semua tool di {group}',
-	'Sessions inside FoxTerm never get these tools, so that they cannot open sessions endlessly.':
-		'Session di dalam FoxTerm tidak pernah mendapat tool ini, supaya tidak bisa membuka session tanpa henti.',
+	'Sessions inside FoxTerm only get the tools for the wiki, so that they cannot open sessions endlessly. An agent only reaches the wiki of the organization that its project belongs to.':
+		'Session di dalam FoxTerm hanya mendapat tool wiki, supaya tidak bisa membuka session tanpa henti. Agen hanya menjangkau wiki milik organization dari project-nya.',
 	Sessions: 'Session',
 	'Prompts and keys': 'Prompt dan tombol',
 	'Waiting and reading': 'Menunggu dan membaca',
@@ -92,6 +92,9 @@ export const settings = {
 	'Waits for the first of several sessions there.': 'Menunggu yang tercepat dari beberapa session di sana.',
 	'Reads what a session there shows.': 'Membaca yang ditampilkan session di sana.',
 	'Closes a session that was opened from here.': 'Menutup session yang dibuka dari sini.',
+	'Lists the pages of the wiki, or searches them.': 'Menampilkan halaman wiki, atau mencarinya.',
+	'Reads a page. It goes to the company that runs the model of the agent.': 'Membaca sebuah halaman. Isinya terkirim ke perusahaan yang menjalankan model agen itu.',
+	'Proposes a new page or a change. You see it and decide, each time.': 'Mengusulkan halaman baru atau perubahan. Anda melihatnya dan memutuskan, setiap kali.',
 	'Shells|tools': 'Shell',
 	'Opens a shell of its own. Your shells stay out of reach.': 'Membuka shell milik agen sendiri. Shell Anda tetap tidak terjangkau.',
 	'Runs one command. You see it and decide, each time.': 'Menjalankan satu perintah. Anda melihatnya dan memutuskan, setiap kali.',

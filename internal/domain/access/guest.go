@@ -98,6 +98,8 @@ type Policy struct {
 	ConfirmAgents bool `json:"confirmAgents,omitempty"`
 	// NoScreens keeps members from sharing their screens there.
 	NoScreens bool `json:"noScreens,omitempty"`
+	// NoWikiAgents keeps agents from its wiki.
+	NoWikiAgents bool `json:"noWikiAgents,omitempty"`
 }
 
 // Under returns what is left of a grant under a policy.

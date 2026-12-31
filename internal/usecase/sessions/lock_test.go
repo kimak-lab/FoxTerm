@@ -16,7 +16,7 @@ import (
 // to see or to change a terminal.
 var open = map[string]string{
 	"Locked": "says it", "CloseViewers": "is for locking",
-	"Hook": "comes from the running programs", "HasAgent": "finds out who asks",
+	"Hook": "comes from the running programs", "HasAgent": "finds out who asks", "AgentOf": "finds out who asks",
 	"Stop": "ends something", "StopShell": "ends something", "Remove": "ends something", "Shutdown": "ends everything", "Withdraw": "ends a question",
 	"Disconnected": "takes something away", "Limit": "takes something away",
 	"Configure": "is for the settings", "Changed": "only tells the app", "MustConfirm": "asks a policy", "SharedAsked": "is about a draft that cannot be sent",

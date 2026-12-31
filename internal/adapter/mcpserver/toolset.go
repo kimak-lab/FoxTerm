@@ -20,13 +20,13 @@ type Server struct {
 	offered map[agenttools.Name]bool
 }
 
-func newServer(version, instructions string, child bool, on func(agenttools.Name) bool) *Server {
+func newServer(version, instructions string, on func(agenttools.Name) bool) *Server {
 	if on == nil {
 		on = agenttools.Choices(nil).On
 	}
 	return &Server{
 		// Also if all of them are off now.
-		Server: mcp.NewServer(&mcp.Implementation{Name: "foxterm", Version: version}, &mcp.ServerOptions{Instructions: instructions, HasTools: !child}),
+		Server: mcp.NewServer(&mcp.Implementation{Name: "foxterm", Version: version}, &mcp.ServerOptions{Instructions: instructions, HasTools: true}),
 		on:     on, tools: map[agenttools.Name]func(){}, offered: map[agenttools.Name]bool{},
 	}
 }

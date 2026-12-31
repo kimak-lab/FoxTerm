@@ -12,6 +12,7 @@
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import SharedIcon from '@lucide/svelte/icons/share-2';
+	import WikiIcon from '@lucide/svelte/icons/book-open';
 	import PeopleIcon from '@lucide/svelte/icons/users';
 	import { AutoScroller, Cursor, DragDropManager, PreventSelection } from '@dnd-kit/dom';
 	import { DragDropProvider } from '@dnd-kit/svelte';
@@ -21,7 +22,7 @@
 	import DragSource from '#lib/components/common/drag-source.svelte';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import ProjectMenu from '#lib/components/projects/project-menu.svelte';
-	import type { ProjectActions } from '#lib/state/shell.svelte.ts';
+	import { shell, type ProjectActions } from '#lib/state/shell.svelte.ts';
 	import OrganizationSwitcher from '#lib/components/organization/organization-switcher.svelte';
 	import TeamComputer from '#lib/components/organization/team-computer.svelte';
 	import TerminalMenu from '#lib/components/terminal/terminal-menu.svelte';
@@ -171,7 +172,7 @@
 									{...props}
 									{@attach attachHandle}
 									class={cn(props.class as string, 'data-open:bg-sidebar-accent pr-14')}
-									isActive={!settingsOpen && p.id === projects.project?.id}
+									isActive={!shell.away && p.id === projects.project?.id}
 									title={p.path}
 									aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
 									onclick={() => show(p)}
@@ -230,7 +231,7 @@
 													{...menu}
 													class={cn(menu.class as string, 'data-open:bg-sidebar-accent')}
 													size="sm"
-													isActive={!settingsOpen && p.id === projects.project?.id && info.name === projects.current?.name}
+													isActive={!shell.away && p.id === projects.project?.id && info.name === projects.current?.name}
 												>
 													{#snippet child({ props })}
 														<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(info)}>
@@ -266,9 +267,15 @@
 	<Sidebar.Root>
 		<Sidebar.Header class="h-11 flex-row items-center border-b px-3">
 			<img src={logo} alt="" class="size-5" />
-			<h1 class="text-sm font-medium">{t('Projects')}</h1>
+			<h1 class="text-sm font-medium">FoxTerm</h1>
 		</Sidebar.Header>
 		<OrganizationSwitcher />
+		<!-- Outside of what scrolls, so that it is always there. -->
+		<Sidebar.Menu class="border-b p-2">
+			<Sidebar.MenuItem>
+				<Sidebar.MenuButton isActive={shell.wikiOpen} onclick={() => (shell.wikiOpen = true)}><WikiIcon /> {t('Wiki')}</Sidebar.MenuButton>
+			</Sidebar.MenuItem>
+		</Sidebar.Menu>
 		<!-- Scrolling moves the projects under a pointer that stays where it is. -->
 		<Sidebar.Content bind:ref={list} onscroll={() => drag && aim(manager.dragOperation)}>
 			<Sidebar.Group>
@@ -309,7 +316,7 @@
 					</Sidebar.Menu>
 				</Sidebar.Group>
 			{/each}
-			{#each projects.team.filter((c) => shownIn(organizations.focus, c)) as c (c.id)}<TeamComputer computer={c} {settingsOpen} onshow={show} onselect={select} onnew={actions.newTerminal} />{/each}
+			{#each projects.team.filter((c) => shownIn(organizations.focus, c)) as c (c.id)}<TeamComputer computer={c} away={shell.away} onshow={show} onselect={select} onnew={actions.newTerminal} />{/each}
 		</Sidebar.Content>
 		<p class="sr-only" aria-live="polite">{announcement}</p>
 		<Sidebar.Footer>
