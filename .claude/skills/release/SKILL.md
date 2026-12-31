@@ -82,7 +82,7 @@ When `wait` says that the build waits for approval:
 1. Run `release.sh approve <tag>`. It refuses a release that is older than the published one. Do not approve in another way to get around that.
 2. Run `release.sh wait <tag>` again, until the run has ended with `success`. This includes the image of the server.
 3. `gh release edit <tag> --notes-file <file>`
-4. Check with `gh release view <tag> --json isPrerelease,assets,body`. There must be an archive for each of Linux and Windows on amd64 and arm64, and `SHA256SUMS`, `SHA256SUMS.sig`, and `SHA256SUMS.sshsig`. Except for a prerelease, `gh release view --json tagName` without a tag must show this one.
+4. Check with `gh release view <tag> --json isPrerelease,assets,body`. There must be an archive for Linux on amd64 and arm64 (Windows is not released for now, see `build.yml`), and `SHA256SUMS`, `SHA256SUMS.sig`, and `SHA256SUMS.sshsig`. Except for a prerelease, `gh release view --json tagName` without a tag must show this one.
 
 If only the job `Image` failed, the app is already released: run that job again with `gh run rerun <run> --failed`.
 

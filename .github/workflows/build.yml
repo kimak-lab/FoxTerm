@@ -56,8 +56,9 @@ jobs:
         include:
           - { os: linux, arch: amd64, runner: ubuntu-24.04 }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
-          - { os: windows, arch: amd64, runner: windows-2025 }
-          - { os: windows, arch: arm64, runner: windows-11-arm }
+          # Not released for now. To bring Windows back, change scripts/sign-release.sh too.
+          # - { os: windows, arch: amd64, runner: windows-2025 }
+          # - { os: windows, arch: arm64, runner: windows-11-arm }
     steps:
       - uses: actions/checkout@v7
         with:
