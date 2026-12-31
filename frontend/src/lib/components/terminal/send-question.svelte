@@ -7,7 +7,7 @@
 	import { formatNumber, t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
-		/** What an agent on another computer wants to send, or what one wants to run in a shell. */
+		/** What an agent on another computer or in another session wants to send, or what one wants to run in a shell. */
 		question: SendQuestion;
 		/** Whether it is a command for a shell. */
 		command?: boolean;
@@ -54,7 +54,9 @@
 	<div class="flex shrink-0 flex-wrap items-center gap-2">
 		<p id="{uid}-title" class="min-w-0 flex-1 basis-40 wrap-anywhere" role="status">
 			{!command
-				? t('An agent on {computer} wants to send this:', { computer: question.from })
+				? question.agent
+					? t('The agent in {session} wants to send this message:', { session: question.from })
+					: t('An agent on {computer} wants to send this:', { computer: question.from })
 				: computer === undefined
 					? t('An agent wants to run this command:')
 					: t('An agent wants to run this command on {computer}:', { computer })}
@@ -87,6 +89,12 @@
 		{/if}
 		{#if command}{t('It runs with your account. What is typed in the shell now is cleared first.')}{:else}{question.leftover ? t('This text is not in the terminal yet.') : t('Only this text is sent. It is not in the terminal yet.')}{/if}
 	</p>
+	{#if question.long}
+		<p class="flex shrink-0 gap-1.5" role="status">
+			<WarningIcon class="mt-px size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+			{t('Agents have answered each other several times without you. Send this only if they should go on.')}
+		</p>
+	{/if}
 	{#if question.leftover}
 		<div class="grid shrink-0 gap-1.5">
 			<p class="flex gap-1.5" role="status">

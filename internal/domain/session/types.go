@@ -106,7 +106,10 @@ type Info struct {
 	Origin *Origin `json:"origin,omitempty"`
 	// ByAgent means that the terminal is a shell that an agent on its computer opened, and that agents there can read it.
 	ByAgent bool `json:"byAgent,omitempty"`
-	// Question is what Confirm is about, if an agent on another computer asks, or one that wants to run a command in a shell.
+	// Messages is how many messages of other agents wait for the session.
+	Messages int `json:"messages,omitempty"`
+	// Question is what Confirm is about, if an agent on another computer asks, one in another session has sent a message, or one
+	// wants to run a command in a shell.
 	Question *SendQuestion `json:"question,omitempty"`
 	// Unsent is why the last text of an agent on another computer was not sent, or "".
 	Unsent Unsent `json:"unsent,omitempty"`
@@ -183,10 +186,14 @@ func (w WaitFor) Reached(s Status) bool {
 // MaxDraft is the longest draft that can be sent, in characters.
 const MaxDraft = 20_000
 
-// SendQuestion asks the user whether to send a text of an agent on another computer.
+// SendQuestion asks the user whether to send a text of an agent on another computer or in another session.
 type SendQuestion struct {
-	// From is the name of that computer.
+	// From is the name of that computer, or with Agent, of that session.
 	From string `json:"from"`
+	// Agent means that the text is a message of an agent in another session on this computer.
+	Agent bool `json:"agent,omitempty"`
+	// Long means that the user is asked because of how many messages have followed from each other.
+	Long bool `json:"long,omitempty"`
 	// Text is exactly what is typed if the user agrees.
 	Text string `json:"text"`
 	// Leftover means that the input of the CLI may hold other text, which would be sent as well. The

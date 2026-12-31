@@ -33,7 +33,7 @@ export type { Editor } from '../../../bindings/foxterm/internal/domain/editor';
 export type { File as ProjectFile, Folder } from '../../../bindings/foxterm/internal/domain/files';
 export type { Location, Server, Status as LanguageServers } from '../../../bindings/foxterm/internal/domain/lsp';
 export type { Status as ScreenStatus } from '../../../bindings/foxterm/internal/domain/screen';
-export type { Answer, Info, Project, Row as SavedRow, SendQuestion, StartOptions, Tile } from '../../../bindings/foxterm/internal/domain/session';
+export type { Answer, Info, Message, Project, Row as SavedRow, SendQuestion, StartOptions, Tile } from '../../../bindings/foxterm/internal/domain/session';
 export type { MutedProject, Notifications, Programs, Settings } from '../../../bindings/foxterm/internal/domain/settings';
 export type {
 	Branch,

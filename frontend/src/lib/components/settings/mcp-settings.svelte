@@ -18,6 +18,7 @@
 		[AgentToolGroup.Organizations]: 'Organizations',
 		[AgentToolGroup.Computers]: 'Other computers',
 		[AgentToolGroup.Wiki]: 'Wiki',
+		[AgentToolGroup.Messages]: 'Messages between agents',
 		[AgentToolGroup.Shells]: 'Shells|tools'
 	};
 	// The names stay as they are: agents and their logs use them too.
@@ -53,6 +54,8 @@
 		[AgentToolName.WikiSearch]: 'Lists the pages of the wiki, or searches them.',
 		[AgentToolName.WikiRead]: 'Reads a page. It goes to the company that runs the model of the agent.',
 		[AgentToolName.WikiWrite]: 'Proposes a new page or a change. You see it and decide, each time.',
+		[AgentToolName.ListPeers]: 'Lists the other open sessions of the project.',
+		[AgentToolName.SendMessage]: 'Sends a message to one of them. Its agent then works on it, with the permissions that it has.',
 		[AgentToolName.ShellStart]: 'Opens a shell of its own. Your shells stay out of reach.',
 		[AgentToolName.ShellRun]: 'Runs one command. You see it and decide, each time.',
 		[AgentToolName.ShellScreen]: 'Reads what a shell shows that an agent opened.',
@@ -137,5 +140,5 @@
 			</ul>
 		</section>
 	{/each}
-	<p class="text-muted-foreground text-sm">{t('Sessions inside FoxTerm only get the tools for the wiki, so that they cannot open sessions endlessly. An agent only reaches the wiki of the organization that its project belongs to.')}</p>
+	<p class="text-muted-foreground text-sm">{t('Sessions inside FoxTerm only get the tools for the wiki and for messages, so that they cannot open sessions endlessly. Only they get the ones for messages. An agent only reaches the wiki of the organization that its project belongs to.')}</p>
 </Field.Set>

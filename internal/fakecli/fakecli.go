@@ -296,6 +296,7 @@ func fakeCodex() {
 	}
 	fmt.Printf("CODEX source=%s model=%v child=%s\n", source, slices.Contains(os.Args, "-m"), os.Getenv(procenv.ChildMarker))
 	fmt.Printf("using=%s sandbox=%s\n", flagValue("-m"), flagValue("-s"))
+	fmt.Printf("pid=%d\n", os.Getpid())
 	in := newPrompts()
 	title("Ready")
 	title("⠋ Starting")

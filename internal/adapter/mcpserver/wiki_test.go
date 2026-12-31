@@ -182,9 +182,9 @@ func (h *wikiHarness) later(want, tool string, a args) chan struct{} {
 }
 
 // The rest could open a session in a session, without an end.
-func TestChildSessionOnlyHasTheWiki(t *testing.T) {
+func TestChildSessionOnlyHasTheWikiAndMessages(t *testing.T) {
 	t.Parallel()
-	want := []agenttools.Name{agenttools.WikiRead, agenttools.WikiSearch, agenttools.WikiWrite}
+	want := []agenttools.Name{agenttools.ListPeers, agenttools.SendMessage, agenttools.WikiRead, agenttools.WikiSearch, agenttools.WikiWrite}
 	for _, client := range []string{"claude-code", "codex-mcp-client"} {
 		for _, remote := range []bool{false, true} {
 			// Also if the user has turned on everything.
@@ -202,13 +202,20 @@ func TestChildSessionOnlyHasTheWiki(t *testing.T) {
 			if !slices.Equal(got, want) {
 				t.Errorf("%s: %q", client, got)
 			}
-			if text := c.InitializeResult().Instructions; strings.Contains(text, "start") || !strings.Contains(text, "wiki_search") {
+			if text := c.InitializeResult().Instructions; strings.Contains(text, "remote_") || strings.Contains(text, "After start") || !strings.Contains(text, "send_message") || !strings.Contains(text, "wiki_search") {
 				t.Error(text)
 			}
 			server.SetTools(func(n agenttools.Name) bool { return n != agenttools.WikiWrite })
 			got = offered(t, c)
 			slices.Sort(got)
-			if !slices.Equal(got, want[:2]) {
+			if !slices.Equal(got, want[:4]) {
+				t.Errorf("%s: %q", client, got)
+			}
+			// Messages are off until the user turns them on.
+			server.SetTools(agenttools.Choices(nil).On)
+			got = offered(t, c)
+			slices.Sort(got)
+			if !slices.Equal(got, want[2:]) {
 				t.Errorf("%s: %q", client, got)
 			}
 			c.Close()

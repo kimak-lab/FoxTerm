@@ -242,6 +242,9 @@ func (s *SettingsService) PickProgram(current string) (string, error) {
 func (s *SettingsService) apply() SettingsState {
 	state := s.Get()
 	s.manager.Configure(sessionOptions(state))
+	if !state.Settings.AgentTools.On(agenttools.SendMessage) {
+		s.manager.CancelMessages()
+	}
 	s.notifying(state.Settings.Notifications.Enabled)
 	s.window.SetBackgroundColour(windowColour(state.Dark))
 	if s.translated != nil {

@@ -63,6 +63,9 @@ var toolsOf = map[string][]agenttools.Name{
 	"wiki-read":   {agenttools.WikiRead},
 	"wiki-write":  {agenttools.WikiWrite},
 
+	"list-peers":   {agenttools.ListPeers},
+	"send-message": {agenttools.SendMessage},
+
 	"remote-list":   {agenttools.RemoteList},
 	"remote-start":  {agenttools.RemoteStart},
 	"remote-draft":  {agenttools.RemotePrompt, agenttools.RemoteRun},

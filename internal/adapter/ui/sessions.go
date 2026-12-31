@@ -262,6 +262,16 @@ func (s *SessionService) Answer(id, confirmID string, a session.Answer) error {
 	return b.Answer(id, confirmID, a)
 }
 
+// Messages returns the messages of agents that wait for a session on this computer.
+func (s *SessionService) Messages(id string) ([]session.Message, error) {
+	return s.manager.Messages(id)
+}
+
+// CancelMessage removes one of them.
+func (s *SessionService) CancelMessage(id, message string) error {
+	return s.manager.CancelMessage(id, message)
+}
+
 // Resize returns false if another viewer has control of the size.
 func (s *SessionService) Resize(id, viewer string, cols, rows int) (bool, error) {
 	b, err := s.terminals.Of(id)

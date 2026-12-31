@@ -82,6 +82,8 @@ func TestEveryToolIsInTheSettings(t *testing.T) {
 		known = append(known, tool.Name)
 	}
 	got := offered(t, client)
+	// Only sessions in FoxTerm get the ones for messages.
+	got = append(got, agenttools.InGroup(agenttools.Messages)...)
 	slices.Sort(known)
 	slices.Sort(got)
 	if !slices.Equal(got, known) {

@@ -335,10 +335,25 @@ These tools are off by default. Turn them on in **Settings > MCP** if an agent s
 | `wiki_read` | Reads one page, with the number of its revision |
 | `wiki_write` | Proposes a new page, or a change to one that the agent has read. You see what is different in the app window, and nothing is saved until you agree |
 
-- **These are the only tools that sessions inside FoxTerm get.** Agents outside of FoxTerm have them too.
+- **These and the [messages between agents](#messages-between-agents) are the only tools that sessions inside FoxTerm get.** Agents outside of FoxTerm have the ones for the wiki too.
 - An agent gets the wiki of the organization that its project belongs to, and cannot choose another one. Outside of FoxTerm, the folder that the agent runs in decides that, so it must be in a project.
 - You are asked about every change, also if **Confirm before sending** is off.
 - What an agent reads goes to the company that runs its model. An Owner or Admin can [keep agents out of the wiki](docs/wiki.md#agents).
+
+### Messages between agents
+
+With these tools, the Claude Code and Codex sessions that you open in FoxTerm can work together: ask Claude to let Codex review a change, for example. They are off by default. Turn them on in **Settings > MCP**. Both CLIs need the MCP server of FoxTerm, under the name `foxterm`.
+
+| Tool | Purpose |
+|---|---|
+| `list_peers` | Lists the other open sessions of the project, their status, and what became of the last message to each |
+| `send_message` | Sends a `message` to the session `to`. It does not wait: an answer comes back as a new prompt |
+
+- Only sessions inside FoxTerm get them, and only for sessions of the same project on this computer. Sessions that agents on your other computers opened are left out.
+- A message is typed into the other session like a prompt, once that session is idle. FoxTerm puts the name of the sender above it. The CLI cannot tell it from a prompt of yours in another way.
+- If **Confirm before sending** is on, FoxTerm shows you each message first. If it is off, you are still asked after more than 6 messages in a row without a prompt from you, and if there may be other text in the terminal.
+- Up to 10 messages can wait for one session. The title bar shows how many there are: select the number to read or remove them. They are lost when the session or FoxTerm closes.
+- **The other agent works with its own permissions**, which can go further than those of the one that asks. A message never answers a permission dialog.
 
 ### Tools for other computers
 

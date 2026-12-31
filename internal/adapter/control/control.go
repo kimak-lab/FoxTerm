@@ -45,6 +45,7 @@ type request struct {
 	Event    session.Event `json:"event"`
 	Remote   remoteRequest `json:"remote,omitzero"`
 	Wiki     wikiRequest   `json:"wiki,omitzero"`
+	Caller   Caller        `json:"caller,omitzero"` // for messages
 	// Tool is the one that the agent has called, or "" from a version before the user could turn them off.
 	Tool agenttools.Name `json:"tool,omitempty"`
 	// Organization is the name of the one that a new project belongs to.
@@ -70,6 +71,8 @@ type response struct {
 	Child  bool                 `json:"child,omitempty"`
 	Remote remoteResponse       `json:"remote,omitzero"`
 	Wiki   wikiResponse         `json:"wiki,omitzero"`
+	Peers  []session.Peer       `json:"peers,omitempty"`
+	Sent   session.MessageState `json:"sent,omitempty"`
 	Error  string               `json:"error,omitempty"`
 
 	Organizations []shown.Organization `json:"organizations,omitempty"`
@@ -281,6 +284,7 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 		return nil
 	})
 	serveWiki(handle, m, pages)
+	serveMessages(handle, m)
 	if remote != nil {
 		serveRemote(handle, remote)
 	}

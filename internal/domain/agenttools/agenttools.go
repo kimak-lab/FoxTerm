@@ -46,11 +46,15 @@ const (
 	ShellScreen Name = "shell_screen"
 	ShellStop   Name = "shell_stop"
 
-	// WikiSearch also lists the pages. These are the only tools that sessions in FoxTerm get, so none of them may ever open a
-	// session or run something.
+	// WikiSearch also lists the pages. These and the ones for messages are the only tools that sessions in FoxTerm get, so none
+	// of them may ever open or close a session, press keys, or run something by itself.
 	WikiSearch Name = "wiki_search"
 	WikiRead   Name = "wiki_read"
 	WikiWrite  Name = "wiki_write"
+
+	// Only sessions in FoxTerm get these.
+	ListPeers   Name = "list_peers"
+	SendMessage Name = "send_message"
 )
 
 // Group is what the settings show tools under.
@@ -66,6 +70,8 @@ const (
 	// Shells are off until the user turns them on: a command there does not go through the permissions of an AI CLI.
 	Shells Group = "shells"
 	Wiki   Group = "wiki"
+	// Messages are off until the user turns them on: they make another agent work, with the permissions that it has.
+	Messages Group = "messages"
 )
 
 // Tool is one of them.
@@ -84,6 +90,7 @@ var all = slices.Concat(
 	group(Organizations, true, ListOrganizations, SwitchOrganization),
 	group(Computers, true, RemoteList, RemoteStart, RemoteRun, RemotePrompt, RemoteSend, RemoteWait, RemoteWaitAny, RemoteRead, RemoteStop),
 	group(Wiki, true, WikiSearch, WikiRead, WikiWrite),
+	group(Messages, false, ListPeers, SendMessage),
 	group(Shells, false, ShellStart, ShellRun, ShellScreen, ShellStop),
 )
 

@@ -17,7 +17,7 @@ import (
 var open = map[string]string{
 	"Locked": "says it", "CloseViewers": "is for locking",
 	"Hook": "comes from the running programs", "HasAgent": "finds out who asks", "AgentOf": "finds out who asks",
-	"Stop": "ends something", "StopShell": "ends something", "Remove": "ends something", "Shutdown": "ends everything", "Withdraw": "ends a question",
+	"Stop": "ends something", "StopShell": "ends something", "Remove": "ends something", "Shutdown": "ends everything", "Withdraw": "ends a question", "CancelMessages": "ends questions",
 	"Disconnected": "takes something away", "Limit": "takes something away",
 	"Configure": "is for the settings", "Changed": "only tells the app", "MustConfirm": "asks a policy", "SharedAsked": "is about a draft that cannot be sent",
 	"Relocate": "needs HoldFolder first",

@@ -119,6 +119,15 @@ export const terminal = {
 
 	// The question before something is sent.
 	'An agent on {computer} wants to send this:': 'Sebuah agen di {computer} ingin mengirim ini:',
+	'The agent in {session} wants to send this message:': 'Agen di {session} ingin mengirim pesan ini:',
+	'Agents have answered each other several times without you. Send this only if they should go on.':
+		'Beberapa agen sudah saling membalas berkali-kali tanpa Anda. Kirim ini hanya jika mereka boleh melanjutkan.',
+	'{count} messages from other agents are waiting': '{count} pesan dari agen lain sedang menunggu',
+	'Waiting messages': 'Pesan yang menunggu',
+	'They are sent one by one, each time the session is ready.': 'Pesan dikirim satu per satu, setiap kali session siap.',
+	'No messages are waiting.': 'Tidak ada pesan yang menunggu.',
+	'From {session}': 'Dari {session}',
+	'Remove the message from {session}': 'Hapus pesan dari {session}',
 	'An agent wants to run this command:': 'Sebuah agen ingin menjalankan perintah ini:',
 	'An agent wants to run this command on {computer}:': 'Sebuah agen ingin menjalankan perintah ini di {computer}:',
 	"Don't run": 'Jangan jalankan',

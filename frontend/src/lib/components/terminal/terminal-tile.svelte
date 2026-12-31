@@ -34,6 +34,7 @@
 	import { shell } from '#lib/state/shell.svelte.ts';
 	import { answerControl, askControl, focusTerminal, pasteInto, setControlled, setQuestion, setViewOnly, showTerminal, takeControl } from '#lib/state/terminal.ts';
 	import { cn } from '#lib/utils.js';
+	import WaitingMessages from '#lib/components/terminal/waiting-messages.svelte';
 	import SendQuestion from '#lib/components/terminal/send-question.svelte';
 	import { t, tm } from '#lib/domain/i18n/index.ts';
 
@@ -226,6 +227,7 @@
 				<BrowserInUseIcon class="size-3.5" /><span class="sr-only">{t('Using the browser')}</span>
 			</span>
 		{/if}
+		{#if info.messages}<WaitingMessages id={info.id} count={info.messages} local={computer === undefined} />{/if}
 		<!-- Always here, and it takes only the space that is free: who comes and goes, and who types, moves nothing
 		else. It is not announced, so that a screen reader does not interrupt for it. -->
 		<div class={cn('flex min-w-0 flex-1 items-center justify-end gap-1 overflow-hidden px-0.5', here.length && 'min-w-6')}>

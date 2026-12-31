@@ -38,6 +38,7 @@ var untranslated = []string{
 	"domain/session/claude.go",
 	"domain/session/codex.go",
 	"domain/session/guard.go",
+	"domain/session/message.go",
 	"domain/wiki/agents.go",
 	"fakecli/",
 	"infra/browser/filter.go",

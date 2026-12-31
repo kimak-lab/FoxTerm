@@ -246,6 +246,9 @@ func (s *record) discardLocked() {
 	if s.question != nil {
 		s.question, s.submission = nil, noSubmission
 	}
+	if s.asked != nil { // it is asked about again later
+		s.asked.state, s.asked = session.MessageWaiting, nil
+	}
 	if s.draft != "" {
 		s.endDraftLocked()
 		s.unsent = session.Withdrawn
@@ -263,6 +266,12 @@ func (m *Manager) deliverLocked(s *record, a session.Answer, bracketed bool) err
 	text, err := session.KeysFor(s.question.Text, bracketed)
 	if err != nil {
 		return err
+	}
+	if msg := s.asked; msg != nil {
+		msg.chain = 1 // the user has seen it
+		s.takeMessageLocked(msg)
+		go m.deliverMessage(s, msg, text)
+		return nil
 	}
 	s.deliveringLocked()
 	go m.deliverDraft(s, text)
@@ -315,7 +324,7 @@ func (m *Manager) deliver(s *record, text string, by *session.Seat, done func(se
 		sent = step(func() {
 			m.submittedLocked(s)
 			if by != nil {
-				s.state.Sent(false)
+				s.sentByUserLocked()
 			}
 			s.input.push([]byte("\r"))
 		})

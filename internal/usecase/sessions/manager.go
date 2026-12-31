@@ -138,6 +138,16 @@ type record struct {
 	sharedAsked bool
 	// hold is who has control of the typing, see control.go.
 	hold hold
+
+	// inbox has the messages of other agents that were not delivered yet, see messages.go. asked is the one that question is
+	// about, and stays in it meanwhile. pumping means that something delivers them.
+	inbox   []*message
+	asked   *message
+	pumping bool
+	// lastFrom has the last message from each session, by its ID.
+	lastFrom map[string]*message
+	// chain is the one of the last message that was delivered, and 0 once the user sends something.
+	chain int
 }
 
 type Manager struct {
@@ -197,6 +207,7 @@ func (m *Manager) infoLocked(s *record) session.Info {
 		Status: s.state.Status(), SessionID: s.state.SessionID(), Resumable: s.state.Conversation() != "",
 		LastMessage: s.state.LastMessage(), Error: s.state.Err(), Waiting: s.state.Waiting(),
 		Origin: s.spec.Origin, ByAgent: s.spec.ByAgent, Unsent: s.unsent, BrowserError: s.browserError,
+		Messages: len(s.inbox),
 	}
 	if s.term != nil {
 		i.Controller = s.term.controlledBy()
@@ -212,7 +223,9 @@ func (m *Manager) infoLocked(s *record) session.Info {
 		case asking:
 			i.Status, i.ConfirmID = session.Confirm, s.confirmID
 			if s.question != nil {
-				i.Question = &session.SendQuestion{From: s.question.From, Text: s.question.Text, Leftover: s.leftover}
+				q := *s.question
+				q.Leftover = s.leftover
+				i.Question = &q
 			}
 		case submitted:
 			i.Status = session.Working
@@ -999,6 +1012,7 @@ func (m *Manager) AnswerFrom(id string, by session.Seat, confirmID string, a ses
 		}
 	case a.OK:
 		events = m.claimLocked(s, by)
+		s.chain = 0
 		m.submittedLocked(s)
 		s.input.push([]byte("\r"))
 	default:
@@ -1006,6 +1020,7 @@ func (m *Manager) AnswerFrom(id string, by session.Seat, confirmID string, a ses
 		if s.question != nil {
 			s.endDraftLocked()
 			s.question = nil
+			s.declineMessageLocked()
 		}
 		s.changedLocked()
 	}
@@ -1223,7 +1238,7 @@ func (m *Manager) InputFrom(id string, by session.Seat, viewer, data, confirmID 
 		// The Enter that answers the question of Submit sends the agent's text, and one in a dialog sends no
 		// prompt.
 		if open == "" && !s.state.InDialog() {
-			s.state.Sent(false)
+			s.sentByUserLocked()
 		}
 		s.enterLocked(seen)
 	}
