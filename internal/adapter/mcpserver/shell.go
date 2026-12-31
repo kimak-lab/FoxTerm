@@ -18,8 +18,9 @@ type shellArgs struct {
 }
 
 type shellStartArgs struct {
-	Name string `json:"name" jsonschema:"Terminal name within the project: lowercase letters, digits, and hyphens"`
-	Cwd  string `json:"cwd" jsonschema:"Absolute working folder. The shell joins the project that contains this folder; if there is none, a new project is created"`
+	Name         string `json:"name" jsonschema:"Terminal name within the project: lowercase letters, digits, and hyphens"`
+	Cwd          string `json:"cwd" jsonschema:"Absolute working folder. The shell joins the project that contains this folder; if there is none, a new project is created"`
+	Organization string `json:"organization,omitempty" jsonschema:"Name of the organization that the new project belongs to, as returned by list_organizations. Required if no project contains cwd. If there are several and the user has not said which one, ask them. Omit it if there is a project"`
 }
 
 type shellRunArgs struct {
@@ -43,7 +44,7 @@ func addShells(server *Server, c *control.Client, launch func(context.Context) e
 			if err := launch(ctx); err != nil {
 				return "", err
 			}
-			s, err := c.StartShell(ctx, a.Name, a.Cwd)
+			s, err := c.StartShell(ctx, a.Name, a.Cwd, a.Organization)
 			return reportShell(ctx, c, s, err)
 		})
 

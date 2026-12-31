@@ -29,6 +29,7 @@ var noTool = map[string]bool{"hook": true, "in-child": true, "show": true, "send
 // toolsOf has the tools that use each operation. For a request that does not name its tool, one of them has to be on.
 var toolsOf = map[string][]agenttools.Name{
 	"create-project":      {agenttools.CreateProject},
+	"create-project-in":   {agenttools.CreateProject},
 	"list-projects":       {agenttools.ListProjects},
 	"update-project":      {agenttools.UpdateProject},
 	"delete-project":      {agenttools.DeleteProject},
@@ -36,6 +37,7 @@ var toolsOf = map[string][]agenttools.Name{
 	"switch-organization": {agenttools.SwitchOrganization},
 
 	"start":        {agenttools.Start},
+	"start-in":     {agenttools.Start},
 	"resume":       {agenttools.Resume},
 	"rename":       {agenttools.Rename},
 	"list":         {agenttools.List},
@@ -50,11 +52,12 @@ var toolsOf = map[string][]agenttools.Name{
 	"screen": {agenttools.Screen, agenttools.Start, agenttools.Resume, agenttools.InputPrompt, agenttools.Send, agenttools.Key,
 		agenttools.Run, agenttools.Wait, agenttools.WaitAny},
 
-	"shell-start":  {agenttools.ShellStart},
-	"shell-run":    {agenttools.ShellRun},
-	"shell-wait":   {agenttools.ShellScreen},
-	"shell-screen": {agenttools.ShellScreen, agenttools.ShellStart, agenttools.ShellRun},
-	"shell-stop":   {agenttools.ShellStop},
+	"shell-start":    {agenttools.ShellStart},
+	"shell-start-in": {agenttools.ShellStart},
+	"shell-run":      {agenttools.ShellRun},
+	"shell-wait":     {agenttools.ShellScreen},
+	"shell-screen":   {agenttools.ShellScreen, agenttools.ShellStart, agenttools.ShellRun},
+	"shell-stop":     {agenttools.ShellStop},
 
 	"wiki-search": {agenttools.WikiSearch},
 	"wiki-read":   {agenttools.WikiRead},

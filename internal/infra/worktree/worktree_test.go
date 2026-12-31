@@ -695,7 +695,7 @@ func TestSessionsInWorktrees(t *testing.T) {
 	}
 
 	// Over MCP, the folder of the worktree joins the project. No new one is made.
-	got, err := a.client.Start(ctx, session.StartOptions{Name: "helper", Cwd: info.Cwd})
+	got, err := a.client.Start(ctx, session.StartOptions{Name: "helper", Cwd: info.Cwd}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -708,7 +708,7 @@ func TestSessionsInWorktrees(t *testing.T) {
 	// Also through a link to it.
 	link := filepath.Join(folder(t), "link")
 	if os.Symlink(info.Cwd, link) == nil {
-		got, err := a.client.Start(ctx, session.StartOptions{Name: "linked", Cwd: link})
+		got, err := a.client.Start(ctx, session.StartOptions{Name: "linked", Cwd: link}, "")
 		if err != nil || got.ProjectID != p.ID || len(a.manager.Projects()) != 1 {
 			t.Fatal("through a link:", err, a.manager.Projects())
 		}
@@ -721,7 +721,7 @@ func TestSessionsInWorktrees(t *testing.T) {
 	// A folder among the worktrees that is of none of them makes no project either.
 	stray := filepath.Join(f.data, "worktrees", "stray")
 	os.MkdirAll(stray, 0o700)
-	if _, err := a.client.Start(ctx, session.StartOptions{Name: "stray", Cwd: stray}); err == nil || len(a.manager.Projects()) != 1 {
+	if _, err := a.client.Start(ctx, session.StartOptions{Name: "stray", Cwd: stray}, ""); err == nil || len(a.manager.Projects()) != 1 {
 		t.Fatal("a stray folder:", err)
 	}
 	os.Remove(stray)
@@ -864,7 +864,7 @@ func TestProjectRemovedAndRepositoryMoved(t *testing.T) {
 		t.Fatalf("list: %+v", list)
 	}
 	// And its folder does not make a project over MCP.
-	if _, err := a.client.Start(ctx, session.StartOptions{Name: "x", Cwd: info.Cwd}); err == nil || len(a.manager.Projects()) != 1 {
+	if _, err := a.client.Start(ctx, session.StartOptions{Name: "x", Cwd: info.Cwd}, ""); err == nil || len(a.manager.Projects()) != 1 {
 		t.Fatal(err, a.manager.Projects())
 	}
 	f.remove(info.Worktree.ID)

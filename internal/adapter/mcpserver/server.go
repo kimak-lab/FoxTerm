@@ -32,7 +32,9 @@ type nameArgs struct {
 
 type createProjectArgs struct {
 	Path string `json:"path" jsonschema:"Absolute path to an existing folder, as given by the user"`
-	Name string `json:"name,omitempty" jsonschema:"Project name: lowercase letters, digits, and hyphens. Derived from the folder name if omitted"`
+	// Organization has no omitempty, so it is required.
+	Organization string `json:"organization" jsonschema:"Name of the organization that the project belongs to, as returned by list_organizations"`
+	Name         string `json:"name,omitempty" jsonschema:"Project name: lowercase letters, digits, and hyphens. Derived from the folder name if omitted"`
 }
 
 type projectArgs struct {
@@ -53,6 +55,7 @@ type startArgs struct {
 	Name           string `json:"name" jsonschema:"Terminal name within the project: lowercase letters, digits, and hyphens"`
 	Agent          string `json:"agent,omitempty" jsonschema:"AI CLI to run"`
 	Cwd            string `json:"cwd" jsonschema:"Absolute working folder. The session joins the project that contains this folder; if there is none, a new project is created"`
+	Organization   string `json:"organization,omitempty" jsonschema:"Name of the organization that the new project belongs to, as returned by list_organizations. Required if no project contains cwd. If there are several and the user has not said which one, ask them. Omit it if there is a project"`
 	Model          string `json:"model,omitempty" jsonschema:"Model alias or ID, for example sonnet for claude. If omitted, the one in the app settings"`
 	PermissionMode string `json:"permission_mode,omitempty" jsonschema:"Initial permission mode of the session. If omitted, the one in the app settings, which may be auto or leave it to the configuration of the CLI. codex does not support plan, and in every mode listed here it runs commands inside its sandbox without asking"`
 }
@@ -117,18 +120,19 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 
 	add(server, &mcp.Tool{Name: "create_project", Description: "Adds an existing folder to the app as an empty project, without opening a session. " +
 		"If the user has not said where the folder is, ask them for its path before calling this, and do not guess it. " +
-		"Not needed before start, which creates a missing project by itself: use this when the user asks for a project, " +
+		"Every project belongs to an organization: if there are several and the user has not said which one, ask them too. You cannot change it later. " +
+		"Not needed before start, which also creates a missing project: use this when the user asks for a project, " +
 		"wants to choose its name, or wants a subfolder of a project to be a project of its own."},
 		func(p map[string]*jsonschema.Schema) { p["name"].Pattern = session.NamePattern },
 		func(ctx context.Context, a createProjectArgs) (string, error) {
 			if err := launch(ctx); err != nil {
 				return "", err
 			}
-			p, err := c.CreateProject(ctx, a.Name, a.Path)
+			p, organization, err := c.CreateProject(ctx, a.Name, a.Path, a.Organization)
 			if err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("project: %s\npath: %s\nTo open a session in it, call start with this path as cwd.", p.Name, p.Path), nil
+			return fmt.Sprintf("project: %s\npath: %s\norganization: %s\nTo open a session in it, call start with this path as cwd.", p.Name, p.Path, organization), nil
 		})
 
 	add(server, &mcp.Tool{Name: "list_projects", Description: "Lists all projects with their folder, including projects without sessions. " +
@@ -229,7 +233,7 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			if err := launch(ctx); err != nil {
 				return "", err
 			}
-			i, err := c.Start(ctx, session.StartOptions{Kind: session.Kind(a.Agent), Name: a.Name, Cwd: a.Cwd, Model: a.Model, PermissionMode: a.PermissionMode})
+			i, err := c.Start(ctx, session.StartOptions{Kind: session.Kind(a.Agent), Name: a.Name, Cwd: a.Cwd, Model: a.Model, PermissionMode: a.PermissionMode}, a.Organization)
 			if err == nil && string(i.Kind) != a.Agent {
 				// An app from before Codex was supported ignores the kind.
 				_, err = c.Stop(ctx, i.Address())

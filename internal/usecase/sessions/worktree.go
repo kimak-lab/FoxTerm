@@ -50,6 +50,20 @@ func (m *Manager) projectForLocked(cwd string) (*project, error) {
 	return nil, fmt.Errorf("This folder is in the worktrees of FoxTerm, but its project is not there anymore: %s", cwd)
 }
 
+// ProjectFor returns the project that a new terminal in a folder joins, and false if one would be created for it.
+func (m *Manager) ProjectFor(cwd string) (session.Project, bool, error) {
+	if err := m.Locked(); err != nil {
+		return session.Project{}, false, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, err := m.projectForLocked(cwd)
+	if err != nil || p == nil {
+		return session.Project{}, false, err
+	}
+	return m.projectLocked(p), true, nil
+}
+
 // ProjectAt returns the project that a folder belongs to, for an agent that runs there outside of FoxTerm.
 func (m *Manager) ProjectAt(folder string) (session.Project, error) {
 	if err := m.Locked(); err != nil {

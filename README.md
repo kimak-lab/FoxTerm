@@ -278,7 +278,7 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in the
 
 | Tool | Purpose |
 |---|---|
-| `create_project` | Adds the existing folder `path` as an empty project, with an optional `name`. The agent asks you for the path if you have not given it |
+| `create_project` | Adds the existing folder `path` as an empty project of an `organization`, with an optional `name`. The agent asks you for the path if you have not given it, and for the organization if you are in several |
 | `list_projects` | Lists the projects and their folders, including projects without sessions. If you are in several organizations, also the one that each project belongs to |
 | `update_project` | Changes the name of a project with `new_name`, its folder with `path`, or both. Sessions keep running in the working folder they have, but their full names follow the new project name |
 | `delete_project` | Removes a project that has no terminals, without touching its folder |
@@ -296,7 +296,7 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in the
 | `show` | Shows a session in the app window, over the others of its project with `maximize`. The window does not come to the front, and what you type never moves there. If you have typed in the last seconds, or have the settings or a dialog open, FoxTerm asks you first |
 | `list_organizations`, `switch_organization` | Lists your organizations, and changes the one whose projects the window shows. Nothing stops, and agents keep reaching all projects |
 
-Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none. Use `create_project` to choose the project name yourself, or to make a subfolder of a project its own project.
+Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none. A new project needs an `organization`, also with `start` and `shell_start`: without one, they create nothing and list your organizations. Use `create_project` to choose the project name yourself, or to make a subfolder of a project its own project.
 
 You can turn each tool off in **Settings > MCP**. It then disappears from the list that agents get, also while they are connected, but some AI CLIs only notice that after you reconnect the MCP server.
 

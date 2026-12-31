@@ -47,6 +47,8 @@ type request struct {
 	Wiki     wikiRequest   `json:"wiki,omitzero"`
 	// Tool is the one that the agent has called, or "" from a version before the user could turn them off.
 	Tool agenttools.Name `json:"tool,omitempty"`
+	// Organization is the name of the one that a new project belongs to.
+	Organization string `json:"organization,omitempty"`
 }
 
 // Project is one in the list for agents. Its organization is not in session.Project, which other computers get too.
@@ -71,6 +73,8 @@ type response struct {
 	Error  string               `json:"error,omitempty"`
 
 	Organizations []shown.Organization `json:"organizations,omitempty"`
+	// Organization is the one of the project that was created.
+	Organization string `json:"organization,omitempty"`
 }
 
 // whileLocked are the operations that also work while FoxTerm is locked. Agents get an error from all others, so that not even
@@ -111,8 +115,14 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 	}
 	// shells reports whether agents may use the shells that they have opened. Without any tool for that, they do not hear of them.
 	shells := func() bool { return slices.ContainsFunc(agenttools.InGroup(agenttools.Shells), tools) }
-	handle("create-project", func(_ context.Context, in request, out *response) (err error) {
-		out.Project, err = m.CreateProject(in.Name, in.Cwd)
+	created := &newProjects{m: m, window: window}
+	// The operations with an organization have a name of their own, so that an older app, which would ignore it, refuses them.
+	placed := func(op string, fn func(context.Context, request, *response) error) {
+		handle(op, fn)
+		handle(op+placedOp, fn)
+	}
+	placed("create-project", func(_ context.Context, in request, out *response) (err error) {
+		out.Project, out.Organization, err = created.create(in.Name, in.Cwd, in.Organization)
 		return err
 	})
 	handle("list-projects", func(_ context.Context, _ request, out *response) error {
@@ -147,9 +157,14 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 		out.Organizations = []shown.Organization{o}
 		return err
 	})
-	handle("start", func(ctx context.Context, in request, out *response) (err error) {
+	placed("start", func(ctx context.Context, in request, out *response) (err error) {
+		undo, err := created.before(in.Cwd, in.Organization)
+		if err != nil {
+			return err
+		}
 		i, err := m.StartAgent(in.StartOptions)
 		if err != nil {
+			undo()
 			return err
 		}
 		out.Info, err = m.WaitReady(ctx, i.Address())
@@ -226,8 +241,14 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 		}
 		return err
 	})
-	handle("shell-start", func(ctx context.Context, in request, out *response) (err error) {
-		out.Shell, err = m.StartShell(ctx, in.Name, in.Cwd)
+	placed("shell-start", func(ctx context.Context, in request, out *response) (err error) {
+		undo, err := created.before(in.Cwd, in.Organization)
+		if err != nil {
+			return err
+		}
+		if out.Shell, err = m.StartShell(ctx, in.Name, in.Cwd); err != nil {
+			undo()
+		}
 		return err
 	})
 	handle("shell-run", func(ctx context.Context, in request, out *response) (err error) {
@@ -317,10 +338,21 @@ func (c *Client) call(ctx context.Context, op string, in request) (response, err
 	return out, nil
 }
 
-// CreateProject registers a folder as a project. An empty name is derived from the folder name.
-func (c *Client) CreateProject(ctx context.Context, name, path string) (session.Project, error) {
-	r, err := c.call(ctx, "create-project", request{StartOptions: session.StartOptions{Name: name, Cwd: path}})
-	return r.Project, err
+// placedOp ends the names of the operations that say which organization a new project belongs to.
+const placedOp = "-in"
+
+func (c *Client) callPlaced(ctx context.Context, op string, in request) (response, error) {
+	if in.Organization != "" {
+		op += placedOp
+	}
+	return c.call(ctx, op, in)
+}
+
+// CreateProject registers a folder as a project of an organization, and also returns the name of that. An empty name is
+// derived from the folder name.
+func (c *Client) CreateProject(ctx context.Context, name, path, organization string) (session.Project, string, error) {
+	r, err := c.callPlaced(ctx, "create-project", request{StartOptions: session.StartOptions{Name: name, Cwd: path}, Organization: organization})
+	return r.Project, r.Organization, err
 }
 
 func (c *Client) Projects(ctx context.Context) ([]Project, error) {
@@ -354,8 +386,9 @@ func (c *Client) ShowOrganization(ctx context.Context, name string) (shown.Organ
 	return r.Organizations[0], nil
 }
 
-func (c *Client) Start(ctx context.Context, o session.StartOptions) (session.Info, error) {
-	r, err := c.call(ctx, "start", request{StartOptions: o})
+// Start opens a session. organization is for the project if there is none for the folder yet, and can be empty otherwise.
+func (c *Client) Start(ctx context.Context, o session.StartOptions, organization string) (session.Info, error) {
+	r, err := c.callPlaced(ctx, "start", request{StartOptions: o, Organization: organization})
 	return r.Info, err
 }
 
@@ -423,10 +456,11 @@ func (c *Client) List(ctx context.Context) ([]session.Info, []session.AgentShell
 	return r.List, r.Shells, err
 }
 
-func (c *Client) StartShell(ctx context.Context, name, cwd string) (session.AgentShell, error) {
+// StartShell opens a shell, with an organization as in Start.
+func (c *Client) StartShell(ctx context.Context, name, cwd, organization string) (session.AgentShell, error) {
 	in := named(name)
-	in.Cwd = cwd
-	r, err := c.call(ctx, "shell-start", in)
+	in.Cwd, in.Organization = cwd, organization
+	r, err := c.callPlaced(ctx, "shell-start", in)
 	return r.Shell, err
 }
 

@@ -145,6 +145,20 @@ func TestMoveProject(t *testing.T) {
 		t.Error("a name without a store")
 	}
 
+	// An agent chooses one for a new project, and cannot move it after that.
+	if err := placeProject(store, "new", guests.Place{Account: "b", Org: "acme"}); err != nil || name("new") != "Another" {
+		t.Error(err, name("new"))
+	}
+	if placeProject(store, "new", guests.Place{Account: "a", Org: "acme"}) == nil || name("new") != "Another" {
+		t.Error("an agent moved a project")
+	}
+	if placeProject(nil, "new", guests.Place{Account: "a", Org: "acme"}) == nil {
+		t.Error("placed without a store")
+	}
+	if err := store.ForgetProject("new"); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := s.MoveProject("shop", "", ""); err != nil || len(s.ProjectHomes()) != 0 {
 		t.Error(err, s.ProjectHomes())
 	}

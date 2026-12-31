@@ -71,8 +71,18 @@ func (s *Service) Show(account, org string) error {
 	return s.cfg.Shown.Write(body)
 }
 
-// ShowNamed is Show for whoever only knows the name, as Choices gives it. Letter case does not matter.
+// ShowNamed is Show for whoever only knows the name, see Named.
 func (s *Service) ShowNamed(name string) (Choice, error) {
+	c, err := s.Named(name)
+	if err != nil {
+		return Choice{}, err
+	}
+	c.Shown = true
+	return c, s.Show(c.Account, c.Org)
+}
+
+// Named returns the organization with a name, as Choices gives it. Letter case does not matter.
+func (s *Service) Named(name string) (Choice, error) {
 	list, err := s.Choices()
 	if err != nil {
 		return Choice{}, err
@@ -87,13 +97,11 @@ func (s *Service) ShowNamed(name string) (Choice, error) {
 	}
 	switch {
 	case len(list) == 0:
-		return Choice{}, errors.New("There is no organization to show.")
+		return Choice{}, errors.New("There is no organization.")
 	case len(found) != 1:
 		return Choice{}, fmt.Errorf("There is no organization %q. There are: %s.", name, strings.Join(names, ", "))
 	}
-	c := found[0]
-	c.Shown = true
-	return c, s.Show(c.Account, c.Org)
+	return found[0], nil
 }
 
 // shownLocked reads it once. A file that makes no sense counts as none, and then the first one is shown.

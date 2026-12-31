@@ -47,7 +47,7 @@ func newSwitched(t *testing.T) (*harness, *switches, string) {
 	}
 	t.Cleanup(func() { l.Close() })
 	user := &switches{}
-	go control.Serve(l, h.manager, &computers{}, nil, nil, user.on, func() {})
+	go control.Serve(l, h.manager, &computers{}, &fakeOrganizations{shown: "Personal"}, nil, user.on, func() {})
 	h.client = control.NewClient(address)
 	h.mcp = connectWith(t, h.client, false, false, everyTool)
 	return h, user, address

@@ -257,10 +257,10 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 	}
 }
 
-// An agent may choose the organization that the window shows, see which one a project belongs to, and use its wiki. The tools for
+// An agent may choose the organization that the window shows, see which one a project belongs to, say which one a new project does, and use its wiki. The tools for
 // that may say the word, and nothing else about organizations.
 func organizationsMayBeChosen(tool string, all []byte) []byte {
-	if tool == "list_organizations" || tool == "switch_organization" || tool == "list_projects" || slices.Contains(agenttools.InGroup(agenttools.Wiki), agenttools.Name(tool)) {
+	if slices.Contains([]string{"list_organizations", "switch_organization", "list_projects", "create_project", "start", "shell_start"}, tool) || slices.Contains(agenttools.InGroup(agenttools.Wiki), agenttools.Name(tool)) {
 		return organizationWord.ReplaceAll(all, nil)
 	}
 	return all

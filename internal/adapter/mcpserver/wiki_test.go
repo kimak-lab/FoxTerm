@@ -123,7 +123,7 @@ func newWikiHarness(t *testing.T) *wikiHarness {
 		t.Fatal(ok, err)
 	}
 	t.Cleanup(func() { l.Close() })
-	go control.Serve(l, h.manager, nil, nil, h.wiki, h.user.on, func() {})
+	go control.Serve(l, h.manager, nil, &fakeOrganizations{shown: "Personal"}, h.wiki, h.user.on, func() {})
 	for _, name := range []string{"shop", "blog"} {
 		for deadline := time.Now().Add(5 * time.Second); ; {
 			if v, err := h.wiki.Look("me", name); err == nil && v.Ready {

@@ -71,8 +71,8 @@ func (a *App) ShowTerminal(projectID, name string, maximize bool) {
 	a.app.Event.Emit("session-shown", AgentShow{projectID, name, maximize})
 }
 
-// Organizations, ShowOrganization, and OrganizationOf are for agents, see shown.Window. They can only change what the
-// window shows: OrganizationsService stays with the UI.
+// Organizations and the methods below are for agents, see shown.Window. They can only change what the window shows, and
+// where a new project belongs: OrganizationsService stays with the UI.
 func (a *App) Organizations() ([]shown.Organization, error) {
 	list, err := a.parts.Organizations.Choices()
 	out := make([]shown.Organization, len(list))
@@ -80,6 +80,31 @@ func (a *App) Organizations() ([]shown.Organization, error) {
 		out[i] = shown.Organization{Name: c.Name, Shown: c.Shown}
 	}
 	return out, err
+}
+
+func (a *App) FindOrganization(name string) (shown.Organization, error) {
+	c, err := a.parts.Organizations.Named(name)
+	return shown.Organization{Name: c.Name, Shown: c.Shown}, err
+}
+
+// PlaceProject refuses a project that already belongs to an organization: moving one ends what is shared of it, which only
+// the user decides.
+func (a *App) PlaceProject(projectID, organization string) error {
+	c, err := a.parts.Organizations.Named(organization)
+	if err != nil {
+		return err
+	}
+	return placeProject(a.parts.Guests, projectID, guests.Place{Account: c.Account, Org: c.Org})
+}
+
+func placeProject(store *guests.Store, projectID string, to guests.Place) error {
+	if store == nil {
+		return errNotSharing
+	}
+	if store.Home(projectID) != (guests.Place{}) {
+		return errors.New("This project already belongs to an organization. Only the user can move it, in the app window.")
+	}
+	return store.SetHome(projectID, to)
 }
 
 // ShowOrganization also tells the page, which follows.

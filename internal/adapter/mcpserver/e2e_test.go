@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -105,7 +106,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, &computers{}, nil, nil, nil, func() {})
+	go control.Serve(l, m, &computers{}, &fakeOrganizations{shown: "Personal"}, nil, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	c := control.NewClient(address)
 	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false), locked: &locked}
@@ -177,8 +178,13 @@ func connectWith(t *testing.T, c *control.Client, child, remote bool, tools func
 	return s
 }
 
+// call chooses the organization for new projects, unless args has one.
 func (h *harness) call(tool string, args map[string]any) (string, bool) {
 	h.t.Helper()
+	if _, chosen := args["organization"]; !chosen && (tool == "create_project" || tool == "start" || tool == "shell_start") {
+		args = maps.Clone(args)
+		args["organization"] = "Personal"
+	}
 	r, err := h.mcp.CallTool(h.t.Context(), &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		h.t.Fatalf("%s: %v", tool, err)
@@ -705,7 +711,7 @@ func TestAutoModeIsOnlyForUI(t *testing.T) {
 	h := newHarness(t)
 	cwd := folder(t, "shop")
 	h.deny("start", args{"name": "a", "cwd": cwd, "permission_mode": session.AutoMode})
-	if _, err := h.client.Start(t.Context(), session.StartOptions{Name: "a", Cwd: cwd, PermissionMode: session.AutoMode}); err == nil {
+	if _, err := h.client.Start(t.Context(), session.StartOptions{Name: "a", Cwd: cwd, PermissionMode: session.AutoMode}, "Personal"); err == nil {
 		t.Fatal("the socket accepted auto mode")
 	}
 	if p := h.manager.Projects(); len(p) != 0 {
@@ -758,7 +764,7 @@ func TestDefaultModeSendsNoFlag(t *testing.T) {
 	h := newHarness(t)
 	cwd := folder(t, "shop")
 	h.deny("start", args{"name": "a", "cwd": cwd, "permission_mode": session.DefaultMode})
-	if _, err := h.client.Start(t.Context(), session.StartOptions{Name: "a", Cwd: cwd, PermissionMode: session.DefaultMode}); err == nil {
+	if _, err := h.client.Start(t.Context(), session.StartOptions{Name: "a", Cwd: cwd, PermissionMode: session.DefaultMode}, "Personal"); err == nil {
 		t.Fatal("the socket accepted the default mode")
 	}
 	exe, err := os.Executable()
@@ -1266,12 +1272,16 @@ func TestToolsInOlderApp(t *testing.T) {
 	t.Cleanup(func() { l.Close() })
 	go http.Serve(l, http.NewServeMux())
 	c := control.NewClient(l.Addr().String())
-	_, create := c.CreateProject(t.Context(), "", dir)
+	_, _, create := c.CreateProject(t.Context(), "", dir, "")
+	// An app that would ignore the organization must not create the project somewhere else.
+	_, _, placed := c.CreateProject(t.Context(), "", dir, "Acme")
+	_, start := c.Start(t.Context(), session.StartOptions{Name: "a", Cwd: dir}, "Acme")
+	_, shell := c.StartShell(t.Context(), "a", dir, "Acme")
 	_, list := c.Projects(t.Context())
 	_, update := c.UpdateProject(t.Context(), "shop", "store", "")
 	_, rename := c.Rename(t.Context(), "shop/a", "b")
 	_, prompt := c.Prompt(t.Context(), "shop/a", "x")
-	for _, err := range []error{create, list, update, rename, prompt, c.DeleteProject(t.Context(), "shop")} {
+	for _, err := range []error{create, placed, start, shell, list, update, rename, prompt, c.DeleteProject(t.Context(), "shop")} {
 		if err == nil || !strings.Contains(err.Error(), "older version") {
 			t.Error(err)
 		}
