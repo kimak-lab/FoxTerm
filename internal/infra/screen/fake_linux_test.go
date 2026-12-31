@@ -123,6 +123,14 @@ func (d *fakeDesktop) owner(types []string, mine bool) {
 	_ = d.conn.Emit(portalPath, clipboardInterface+".SelectionOwnerChanged", session, options{"mime_types": dbus.MakeVariant(types), "session_is_owner": dbus.MakeVariant(mine)})
 }
 
+// emptied says that nobody has the clipboard anymore, such as after a program has ended. GNOME leaves out the types then.
+func (d *fakeDesktop) emptied() {
+	d.mu.Lock()
+	session := d.session
+	d.mu.Unlock()
+	_ = d.conn.Emit(portalPath, clipboardInterface+".SelectionOwnerChanged", session, options{"session_is_owner": dbus.MakeVariant(false)})
+}
+
 // paste asks for the clipboard, as another program does.
 func (d *fakeDesktop) paste(mime string) <-chan []byte {
 	d.mu.Lock()

@@ -104,8 +104,12 @@ func (c *clipboard) changed(o options) {
 	}
 }
 
-// mimeTypes also takes a structure around the list, which some versions of the portal send.
+// mimeTypes also takes a structure around the list, which some versions of the portal send. There is no list at all
+// when the clipboard is empty, and Store panics without a value.
 func mimeTypes(v dbus.Variant) []string {
+	if v.Value() == nil {
+		return nil
+	}
 	var list []string
 	if v.Store(&list) == nil {
 		return list

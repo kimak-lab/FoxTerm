@@ -56,6 +56,7 @@ func TestClipboardOfDesktop(t *testing.T) {
 	}
 
 	d.owner(nil, false) // one copy can come with this first
+	d.emptied()
 	d.copy(map[string][]byte{"text/plain": []byte("old"), "text/plain;charset=utf-8": []byte("héllo"), "text/html": []byte("<b>")})
 	if got := next(); !slices.Equal(got, []screen.ClipKind{screen.ClipText}) {
 		t.Errorf("%q", got)
