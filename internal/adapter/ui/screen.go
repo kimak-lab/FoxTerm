@@ -84,7 +84,7 @@ func (s *screenWindows) serve(conn *application.StreamConn) {
 		return
 	}
 	if c, err := s.get(id); err == nil {
-		c.ServeScreen(conn)
+		c.ServeScreen(conn, systemKeys(w))
 	}
 }
 

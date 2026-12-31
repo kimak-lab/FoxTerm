@@ -297,7 +297,11 @@ To show only one window, choose **Share a window…** on the host instead. Devic
 
 ### Watch and control
 
-**Take control** sends your mouse and keyboard to the host. Between your own devices it is taken at once, without asking. Other devices that watch see your pointer with your name. Your keys go to the host while the picture has the keyboard, and `Ctrl+Alt+Shift+X` brings it back to your window. Your own desktop takes some shortcuts first, such as Super and Alt+Tab. **Send keys** sends those. The keyboard layout is the one of the host.
+**Take control** sends your mouse and keyboard to the host. Between your own devices it is taken at once, without asking. Other devices that watch see your pointer with your name. Your keys go to the host while the picture has the keyboard, and `Ctrl+Alt+Shift+X` brings it back to your window. The keyboard layout is the one of the host. While you have control, you only see the mouse of the host over the picture, so it follows yours with the delay of the network.
+
+On Linux, shortcuts that your own desktop usually takes, such as Super, Alt+Tab, and Alt+F4, go to the host too while the picture has the keyboard. GNOME asks you first whether FoxTerm may do that ("Allow inhibiting shortcuts"). A click on the bar at the top brings them back to your computer, and a click on the picture gives them to the host again. `Super+Escape` always brings them back in GNOME. The host then sees only Super, and may open its overview.
+
+If your desktop keeps these shortcuts, because you refused or because it has no way to hand them over, **Send keys** appears and sends them. That is always so on Windows and macOS.
 
 If the client loses its connection or its window loses the focus, the host releases all keys that were held. A device that has control and is silent for four seconds loses it.
 

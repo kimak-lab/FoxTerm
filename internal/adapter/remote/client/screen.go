@@ -31,6 +31,14 @@ type ScreenView interface {
 	Close() error
 }
 
+// SystemKeys are the keys that the desktop of this computer takes before the window of the page gets them, such as
+// Super and Alt+Tab.
+type SystemKeys interface {
+	// Take asks the desktop for them, or gives them back. It must not wait. changed is told when the desktop hands
+	// them over and when it takes them back, and may be told nothing if it refuses.
+	Take(take bool, changed func(got bool))
+}
+
 const (
 	// The first byte of a message to the page says what follows: JSON, or a picture. That has a byte which
 	// is 1 if the picture needs no other one, then the width and height that are shown, with two bytes
@@ -62,7 +70,7 @@ const (
 )
 
 // screenNews is a JSON message to the page. Type is "state", which has all of the first part, "pointers",
-// "delay", "moves", or "notice".
+// "delay", "moves", "keys", or "notice".
 type screenNews struct {
 	Type string `json:"type"`
 
@@ -78,12 +86,15 @@ type screenNews struct {
 	Delay int64 `json:"delay,omitempty"`
 	// Moves are the files on their way between the two computers.
 	Moves []clipMoveNews `json:"moves,omitempty"`
+	// Got says whether the page gets the keys of SystemKeys.
+	Got bool `json:"got,omitempty"`
 }
 
 // screenMessage is a message of the page.
 type screenMessage struct {
-	// Type is "drawn" for each picture, "visible", "pointer", "control", "input", "retry", or "move". That has
-	// the ID of a clipMoveNews, and Take says whether it may go on.
+	// Type is "drawn" for each picture, "visible", "pointer", "control", "input", "retry", "keys", or "move". That
+	// has the ID of a clipMoveNews, and Take says whether it may go on. For "keys", it says whether the page wants
+	// those of SystemKeys.
 	Type    string `json:"type"`
 	Visible bool   `json:"visible"`
 	Take    bool   `json:"take"`
@@ -96,6 +107,7 @@ type screenMessage struct {
 type screenViewer struct {
 	client *Client
 	view   ScreenView
+	keys   SystemKeys // nil if there is no way to get them
 	ctx    context.Context
 	cancel context.CancelFunc
 	wake   chan struct{} // there may be a connection for terminals now
@@ -125,9 +137,9 @@ type screenViewer struct {
 }
 
 // ServeScreen shows the screen of the host in a page, until the connection to the page ends. Only one is
-// served at a time: a new one ends the one before.
-func (c *Client) ServeScreen(view ScreenView) {
-	v := &screenViewer{client: c, view: view, wake: make(chan struct{}, 1), retry: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
+// served at a time: a new one ends the one before. keys can be nil.
+func (c *Client) ServeScreen(view ScreenView, keys SystemKeys) {
+	v := &screenViewer{client: c, view: view, keys: keys, wake: make(chan struct{}, 1), retry: make(chan struct{}, 1), acks: make(chan struct{}, 1)}
 	v.ctx, v.cancel = context.WithCancel(c.ctx)
 	v.ready = sync.NewCond(&v.mu)
 	c.mu.Lock()
@@ -157,6 +169,9 @@ func (c *Client) ServeScreen(view ScreenView) {
 		}
 	}
 	v.cancel()
+	if keys != nil {
+		keys.Take(false, nil)
+	}
 	v.work.Wait()
 	_ = view.Close()
 	c.mu.Lock()
@@ -255,8 +270,17 @@ func (v *screenViewer) showOf(l *link, event bool, n screenNews) {
 // receive takes a message of the page. It must not wait for the network: what the user does gets the time
 // at which it arrives here.
 func (v *screenViewer) receive(m screenMessage) {
-	if m.Type == "retry" {
+	switch m.Type {
+	case "retry":
 		poke(v.retry)
+		return
+	case "keys":
+		changed := func(got bool) { v.tell(screenNews{Type: "keys", Got: got}) }
+		if v.keys != nil {
+			v.keys.Take(m.Take, changed)
+		} else if m.Take {
+			changed(false)
+		}
 		return
 	}
 	v.mu.Lock()

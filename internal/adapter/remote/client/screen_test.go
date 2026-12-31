@@ -33,6 +33,7 @@ type page struct {
 	pointers []api.ScreenPointerOf
 	delay    int64
 	notices  []string
+	keys     []bool           // what it was told about SystemKeys
 	moves    []clipMoveNews   // the last ones
 	seen     [][]clipMoveNews // all of them
 	ended    chan struct{}    // the app or the window has closed it
@@ -74,6 +75,8 @@ func (p *page) Send(m []byte) error {
 		p.seen = append(p.seen, n.Moves)
 	case "notice":
 		p.notices = append(p.notices, n.Message)
+	case "keys":
+		p.keys = append(p.keys, n.Got)
 	}
 	return nil
 }
@@ -119,9 +122,11 @@ func (p *page) is(status ScreenStatus) func() bool {
 	return func() bool { return p.state().Status == status }
 }
 
-func showScreen(t *testing.T, c *Client, lazy bool) *page {
+func showScreen(t *testing.T, c *Client, lazy bool) *page { return showScreenWith(t, c, lazy, nil) }
+
+func showScreenWith(t *testing.T, c *Client, lazy bool, keys SystemKeys) *page {
 	p := &page{t: t, in: make(chan []byte, 1000), lazy: lazy, ended: make(chan struct{}), served: make(chan struct{})}
-	go func() { c.ServeScreen(p); close(p.served) }()
+	go func() { c.ServeScreen(p, keys); close(p.served) }()
 	t.Cleanup(func() { p.Close(); <-p.served })
 	return p
 }
@@ -195,6 +200,58 @@ func TestScreenInput(t *testing.T) {
 	eventually(t, "the screen again", p.is(ScreenOn))
 	p.send(`{"type":"control","take":true}`)
 	eventually(t, "the reason", func() bool { p.mu.Lock(); defer p.mu.Unlock(); return len(p.notices) == 1 })
+}
+
+// fakeKeys is a desktop that hands over its keys at once.
+type fakeKeys struct {
+	mu      sync.Mutex
+	taken   []bool
+	changed func(bool)
+}
+
+func (k *fakeKeys) Take(take bool, changed func(bool)) {
+	k.mu.Lock()
+	k.taken, k.changed = append(k.taken, take), changed
+	k.mu.Unlock()
+	if take {
+		changed(true)
+	}
+}
+
+func (k *fakeKeys) got() []bool { k.mu.Lock(); defer k.mu.Unlock(); return slices.Clone(k.taken) }
+
+func (p *page) toldKeys(want ...bool) func() bool {
+	return func() bool { p.mu.Lock(); defer p.mu.Unlock(); return slices.Equal(p.keys, want) }
+}
+
+// The keys of the desktop have to come back also when there is no connection to the host, and with the window.
+func TestScreenSystemKeys(t *testing.T) {
+	a, _ := newScreenHost(t)
+	n := newNetwork(a.open)
+	c, _ := a.client(n.Open)
+	keys := &fakeKeys{}
+	p := showScreenWith(t, c, false, keys)
+	eventually(t, "the screen", p.is(ScreenOn))
+	n.set(false, true)
+	eventually(t, "no connection", p.is(ScreenWaiting))
+	p.send(`{"type":"keys","take":true}`)
+	eventually(t, "the keys", p.toldKeys(true))
+	keys.changed(false) // the desktop takes them back
+	eventually(t, "the loss of the keys", p.toldKeys(true, false))
+	p.send(`{"type":"keys","take":false}`)
+	p.send(`{"type":"keys","take":true}`)
+	eventually(t, "the keys again", p.toldKeys(true, false, true))
+	p.Close()
+	<-p.served
+	if got := keys.got(); !slices.Equal(got, []bool{true, false, true, false}) {
+		t.Errorf("the desktop was asked %v", got)
+	}
+
+	// Without a way to get them.
+	p = showScreen(t, c, false)
+	p.send(`{"type":"keys","take":false}`)
+	p.send(`{"type":"keys","take":true}`)
+	eventually(t, "the answer", p.toldKeys(false))
 }
 
 func TestScreenPointersOfOthers(t *testing.T) {

@@ -5,6 +5,8 @@ import { addInput, decoderProblem, failures, readScreenMessage, type FileMove, t
 /** How long moves wait for more of them. Keys and buttons do not wait. */
 const MOVE_EVERY = 8;
 const POINT_EVERY = 40;
+/** How long the desktop has to hand over its keys. It does not tell when the user refuses. */
+const KEYS_WITHIN = 1000;
 
 /** The screen of another computer, for a window that shows nothing else. */
 export class RemoteScreen {
@@ -17,6 +19,12 @@ export class RemoteScreen {
 	moves = $state.raw<FileMove[]>([]);
 	/** What did not work. */
 	notice = $state('');
+	/** This window gets the keys that the desktop usually takes itself, such as Super and Alt+Tab. */
+	hasKeys = $state(false);
+	/** The desktop has taken them back, as with Super+Escape in GNOME. */
+	lostKeys = $state(false);
+	/** The desktop keeps them, so there has to be another way to send them. It stays while they are not wanted. */
+	needsSendKeys = $state(false);
 	/** Says why there is nothing more to see, in the language of the page at that time. */
 	#failed = $state.raw<() => string>();
 	/** The size of what is shown, or 0 while there is nothing to see. */
@@ -46,6 +54,8 @@ export class RemoteScreen {
 	#inputTimer?: ReturnType<typeof setTimeout>;
 	#point?: { x: number; y: number; away?: boolean };
 	#pointTimer?: ReturnType<typeof setTimeout>;
+	#wantsKeys = false;
+	#keysTimer?: ReturnType<typeof setTimeout>;
 
 	/** Connects, and draws on a canvas. Returns a function that ends it. */
 	connect(canvas: HTMLCanvasElement) {
@@ -71,6 +81,7 @@ export class RemoteScreen {
 			document.removeEventListener('visibilitychange', visible);
 			clearTimeout(this.#inputTimer);
 			clearTimeout(this.#pointTimer);
+			clearTimeout(this.#keysTimer);
 			stream.onclose = null;
 			stream.close();
 			this.#ready = false;
@@ -88,6 +99,31 @@ export class RemoteScreen {
 		if (take) this.point();
 		else this.input({ kind: 'release' });
 		this.#send({ type: 'control', take });
+	}
+
+	/** Asks the desktop for the keys that it usually takes itself, or gives them back. */
+	takeKeys(take: boolean) {
+		if (take === this.#wantsKeys) return;
+		this.#wantsKeys = take;
+		this.hasKeys = this.lostKeys = false;
+		clearTimeout(this.#keysTimer);
+		if (take) this.#keysTimer = setTimeout(() => (this.needsSendKeys = true), KEYS_WITHIN);
+		this.#send({ type: 'keys', take });
+	}
+
+	/** Asks again for keys that the desktop has taken back. Not after the user has refused. */
+	takeLostKeys() {
+		if (!this.lostKeys) return;
+		this.#wantsKeys = false;
+		this.takeKeys(true);
+	}
+
+	#gotKeys(got: boolean) {
+		if (!this.#wantsKeys) return;
+		clearTimeout(this.#keysTimer);
+		this.lostKeys = this.hasKeys && !got;
+		this.hasKeys = got;
+		this.needsSendKeys = !got;
 	}
 
 	/** Lets files go on, or cancels them. */
@@ -152,6 +188,9 @@ export class RemoteScreen {
 			case 'moves':
 				this.moves = message.moves ?? [];
 				break;
+			case 'keys':
+				this.#gotKeys(!!message.got);
+				break;
 			case 'notice':
 				this.notice = message.message;
 				break;
@@ -161,6 +200,7 @@ export class RemoteScreen {
 	/** Lets go of what belongs to a connection that has ended. */
 	#forget() {
 		this.#dropDecoder();
+		this.takeKeys(false);
 		this.#inputs = [];
 		this.moves = [];
 		this.pointers = [];

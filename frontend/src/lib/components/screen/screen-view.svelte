@@ -10,7 +10,7 @@
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { BADGE_COLORS, colorOf, type Someone } from '#lib/domain/people.ts';
 	import { RemoteScreen } from '#lib/state/screen.svelte.ts';
-	import { clipboardProblem, controlText, drawnSize, LEAVE_KEYS, leavesScreen, moveText, notches, partOf, pressAll, SHORTCUTS, type ScreenViewer } from '#lib/domain/screen.ts';
+	import { clipboardProblem, controlText, drawnSize, LEAVE_KEYS, leavesScreen, moveText, notches, partOf, pressAll, remoteKey, SHORTCUTS, type ScreenViewer } from '#lib/domain/screen.ts';
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { cn } from '#lib/utils.js';
 	import PersonBadge from '#lib/components/common/person-badge.svelte';
@@ -25,6 +25,8 @@
 	let ratio = $state(window.devicePixelRatio);
 	let fit = $state(true);
 	let keysOpen = $state(false);
+	/** The screen has the keyboard, or gets it back together with the window. */
+	let active = $state(false);
 
 	const info = $derived(screen.info);
 	const others = $derived(info?.viewers.filter((v) => !v.you) ?? []);
@@ -80,6 +82,21 @@
 		untrack(letGo);
 	});
 
+	/**
+	 * Not whether the window has the keyboard: the desktop asks the user in a window of its own whether this one gets
+	 * all keys, and must not lose the question because of that.
+	 */
+	const look = () => setTimeout(() => (active = !!surface && document.activeElement === surface));
+
+	$effect(() => {
+		const wanted = screen.controlling && active;
+		untrack(() => screen.takeKeys(wanted));
+	});
+	$effect(() => {
+		// The key that did it goes up without this window.
+		if (screen.lostKeys) untrack(release);
+	});
+
 	function take(control: boolean) {
 		screen.control(control);
 		if (control) surface?.focus({ preventScroll: true });
@@ -100,16 +117,17 @@
 			return;
 		}
 		// The other computer repeats a key that is held by itself.
-		if (e.repeat || !e.code) return;
+		const key = remoteKey(e.code, screen.hasKeys);
+		if (e.repeat || !key) return;
 		keys.add(heldKey(e));
-		screen.input({ kind: 'key', key: e.code, down: true });
+		screen.input({ kind: 'key', key, down: true });
 	}
 
 	function onkeyup(e: KeyboardEvent) {
 		if (!screen.controlling) return;
 		e.preventDefault();
 		e.stopPropagation();
-		if (keys.delete(heldKey(e))) screen.input({ kind: 'key', key: e.code, down: false });
+		if (keys.delete(heldKey(e))) screen.input({ kind: 'key', key: remoteKey(e.code, true), down: false });
 	}
 
 	const place = (e: MouseEvent) => partOf(e, canvas!.getBoundingClientRect());
@@ -125,6 +143,7 @@
 		e.preventDefault();
 		surface?.focus({ preventScroll: true });
 		if (!screen.controlling) return;
+		screen.takeLostKeys();
 		held |= buttonBit(e.button);
 		screen.input({ kind: 'move', ...place(e) }, { kind: 'button', button: e.button, down: true });
 		if (dragging) return;
@@ -180,7 +199,7 @@
 				<PointerIcon />
 				{screen.controlling ? t('Release control') : t('Take control')}
 			</Button>
-			{#if screen.controlling}
+			{#if screen.controlling && screen.needsSendKeys}
 				<Popover.Root bind:open={keysOpen}>
 					<Popover.Trigger>
 						{#snippet child({ props })}
@@ -248,13 +267,14 @@
 	{/each}
 	<div class={cn('relative min-h-0 flex-1 bg-neutral-900', fit ? 'overflow-hidden' : 'overflow-auto')} {@attach measure}>
 		<!-- All keys and clicks on it belong to the other computer, which has its own names for what is there. -->
+		<!-- With control, its mouse is part of the picture and has the right shape, so the one of this computer would be a second one. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 		<div
 			bind:this={surface}
 			role="application"
 			aria-label={t('Screen of {name}', { name })}
 			tabindex="0"
-			class={cn('relative m-auto outline-none', screen.controlling && 'focus-visible:ring-2 focus-visible:ring-blue-500', !shown && 'invisible')}
+			class={cn('relative m-auto outline-none', screen.controlling && 'cursor-none focus-visible:ring-2 focus-visible:ring-blue-500', !shown && 'invisible')}
 			style="width: {drawn.width}px; height: {drawn.height}px; top: {Math.max(0, (space.height - drawn.height) / 2)}px"
 			{onkeydown}
 			{onkeyup}
@@ -262,7 +282,11 @@
 			{onmousedown}
 			onmouseleave={() => !screen.controlling && screen.point()}
 			oncontextmenu={(e) => e.preventDefault()}
-			onblur={release}
+			onfocus={look}
+			onblur={() => {
+				release();
+				look();
+			}}
 			{@attach wheel}
 		>
 			<canvas bind:this={canvas} class="block size-full" aria-hidden="true"></canvas>

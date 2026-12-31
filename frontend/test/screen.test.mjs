@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addInput, clipboardProblem, controlText, decoderProblem, drawnSize, failures, leavesScreen, moveText, notches, partOf, pressAll, readScreenMessage, SHORTCUTS } from '../src/lib/domain/screen.ts';
+import { addInput, clipboardProblem, controlText, decoderProblem, drawnSize, failures, leavesScreen, moveText, notches, partOf, pressAll, readScreenMessage, remoteKey, SHORTCUTS } from '../src/lib/domain/screen.ts';
 
 const text = (value) => new Uint8Array([0, ...new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value))]);
 
@@ -11,6 +11,7 @@ test('reads the messages of the app', () => {
 	assert.deepEqual({ ...picture, data: [...picture.data] }, { type: 'picture', key: true, width: 1920, height: 1080, data: [5, 6, 7] });
 	assert.equal(readScreenMessage(new Uint8Array([1, 0, 0, 1, 0, 1, 4])).key, false);
 	assert.deepEqual(readScreenMessage(text({ type: 'delay', delay: 3 })), { type: 'delay', delay: 3 });
+	assert.deepEqual(readScreenMessage(text({ type: 'keys', got: true })), { type: 'keys', got: true });
 	for (const bad of [new Uint8Array(), new Uint8Array([1, 1, 0, 0, 0, 0]), new Uint8Array([2, 1]), text('{'), text('null'), text({ type: 'x' })]) {
 		assert.equal(readScreenMessage(bad), undefined);
 	}
@@ -63,6 +64,14 @@ test('lets go of the keys of a shortcut in the other order', () => {
 	assert.ok(SHORTCUTS.some((s) => s.label === 'Super') && SHORTCUTS.some((s) => s.label === 'Alt+Tab'));
 	assert.ok(leavesScreen({ ctrlKey: true, altKey: true, shiftKey: true, code: 'KeyX' }));
 	assert.ok(!leavesScreen({ ctrlKey: true, altKey: false, shiftKey: true, code: 'KeyX' }));
+});
+
+test('sends the Super key only if the desktop does not act on it', () => {
+	assert.equal(remoteKey('OSLeft', true), 'MetaLeft');
+	assert.equal(remoteKey('OSRight', true), 'MetaRight');
+	assert.equal(remoteKey('OSLeft', false), '');
+	assert.equal(remoteKey('KeyA', false), 'KeyA');
+	assert.equal(remoteKey('MetaLeft', false), 'MetaLeft');
 });
 
 test('says who has control', () => {

@@ -65,6 +65,8 @@ export type ScreenMessage =
 	| { type: 'pointers'; pointers?: Pointer[] }
 	| { type: 'delay'; delay: number }
 	| { type: 'moves'; moves?: FileMove[] }
+	/** Whether this window gets the keys that the desktop usually takes itself. */
+	| { type: 'keys'; got?: boolean }
 	| { type: 'notice'; message: string };
 
 const PICTURE_HEAD = 6;
@@ -78,7 +80,7 @@ export function readScreenMessage(data: Uint8Array): ScreenMessage | undefined {
 	if (data[0] !== 0) return;
 	try {
 		const message = JSON.parse(new TextDecoder().decode(data.subarray(1)));
-		if (['state', 'pointers', 'delay', 'moves', 'notice'].includes(message?.type)) return message;
+		if (['state', 'pointers', 'delay', 'moves', 'keys', 'notice'].includes(message?.type)) return message;
 	} catch {
 		// Not for this window.
 	}
@@ -128,7 +130,17 @@ export const leavesScreen = (e: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'shif
 	e.ctrlKey && e.altKey && e.shiftKey && e.code === 'KeyX';
 export const LEAVE_KEYS = 'Ctrl+Alt+Shift+X';
 
-/** Shortcuts that the desktop of this computer usually takes before the window gets them. */
+/**
+ * The name of a key for the other computer, or nothing if the key stays here. WebKitGTK has older names for the
+ * Super key than the host, and gets it also when the desktop acts on it. Without this, it would do something on
+ * both computers.
+ */
+export function remoteKey(code: string, hasKeys: boolean) {
+	if (code !== 'OSLeft' && code !== 'OSRight') return code;
+	return hasKeys ? code.replace('OS', 'Meta') : '';
+}
+
+/** Shortcuts to choose from, for when the desktop of this computer takes them before the window gets them. */
 export const SHORTCUTS: { label: string; keys: string[] }[] = [
 	{ label: 'Super', keys: ['MetaLeft'] },
 	{ label: 'Alt+Tab', keys: ['AltLeft', 'Tab'] },
