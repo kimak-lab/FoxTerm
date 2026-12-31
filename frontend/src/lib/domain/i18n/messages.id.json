@@ -447,6 +447,8 @@
 	"The previous process has not stopped yet. Try again in a moment.": "Proses sebelumnya belum berhenti. Coba lagi sebentar lagi.",
 	"The app is shutting down.": "Aplikasi sedang ditutup.",
 	"The folder of the worktree is gone: %s. Open Worktrees in the menu of the project to make it again.": "Folder worktree sudah hilang: %s. Buka Worktree di menu project untuk membuatnya lagi.",
+	"A slash alone only opens the list of commands. Type the whole command, or use input_prompt.": "Garis miring saja hanya membuka daftar perintah. Ketik perintahnya secara lengkap, atau gunakan input_prompt.",
+	"The text was typed, but not submitted: %w": "Teks sudah diketik, tetapi belum dikirim: %w",
 	"The user turned off confirming, so the list of commands is not available. Type the whole command instead.": "Pengguna mematikan konfirmasi, jadi daftar perintah tidak tersedia. Ketik perintah lengkapnya.",
 	"The question has changed. Check the terminal and answer again.": "Pertanyaannya sudah berubah. Periksa terminal dan jawab lagi.",
 	"There is nothing to confirm anymore.": "Tidak ada lagi yang perlu dikonfirmasi.",

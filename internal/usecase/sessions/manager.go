@@ -853,6 +853,37 @@ func (m *Manager) MustConfirm(projectID string) bool {
 // Submit asks the user to confirm on behalf of MCP, and Confirm then presses Enter. If the user takes
 // too long, the question stays open. With SkipConfirm it presses Enter right away.
 func (m *Manager) Submit(ctx context.Context, name string) (session.Info, error) {
+	return m.submit(ctx, name, false)
+}
+
+// Prompt is Type and then Submit, for an agent that does not look at the screen in between. If the input
+// of the CLI may hold other text, which would be submitted as well, it asks the user even with SkipConfirm.
+func (m *Manager) Prompt(ctx context.Context, name, text string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
+	if strings.TrimSpace(text) == "/" {
+		return session.Info{}, errors.New("A slash alone only opens the list of commands. Type the whole command, or use input_prompt.")
+	}
+	s, err := m.byName(name)
+	if err != nil {
+		return session.Info{}, err
+	}
+	m.mu.Lock()
+	other := s.leftover // Type sets it too
+	m.mu.Unlock()
+	if _, err := m.Type(name, text); err != nil {
+		return session.Info{}, err
+	}
+	i, err := m.submit(ctx, name, other)
+	if err != nil {
+		return session.Info{}, fmt.Errorf("The text was typed, but not submitted: %w", err)
+	}
+	return i, nil
+}
+
+// submit is Submit. With ask, it asks the user even with SkipConfirm.
+func (m *Manager) submit(ctx context.Context, name string, ask bool) (session.Info, error) {
 	if err := m.Locked(); err != nil {
 		return session.Info{}, err
 	}
@@ -866,7 +897,7 @@ func (m *Manager) Submit(ctx context.Context, name string) (session.Info, error)
 		s.sending.Unlock()
 		return session.Info{}, err
 	}
-	if m.skipConfirm(s) {
+	if !ask && m.skipConfirm(s) {
 		defer s.sending.Unlock()
 		m.update(s, func() {
 			if err = s.agentMayLocked(); err == nil {

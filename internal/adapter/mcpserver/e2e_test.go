@@ -104,7 +104,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, nil, nil, func() {})
+	go control.Serve(l, m, &computers{}, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	c := control.NewClient(address)
 	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false), locked: &locked}
@@ -125,6 +125,7 @@ func TestLocked(t *testing.T) {
 		"wait": {"name": name}, "screen": {"name": name}, "resume": {"name": name}, "rename": {"name": name, "new_name": "b"},
 		"create_project": {"path": t.TempDir()}, "update_project": {"name": "x", "new_name": "b"}, "delete_project": {"name": "x"}, "list": {}, "list_projects": {},
 		"list_organizations": {}, "switch_organization": {"name": "Acme"},
+		"run": {"name": name, "text": "x"}, "wait_any": {"names": []string{name}}, "remote_list": {},
 	}
 	n := 0
 	for _, tool := range tools.Tools {
@@ -394,6 +395,96 @@ func TestSendNeedsConfirmation(t *testing.T) {
 	if h.manager.Confirm(id, question, true) == nil {
 		t.Fatal("confirmed twice")
 	}
+}
+
+func TestRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	run := func(text string) args { return args{"name": "shop/a", "text": text, "timeout_seconds": 10} }
+
+	go h.answer("shop/a", true)
+	h.want(`status: idle.*last answer:\necho: one$`, "run", run("one"))
+	h.deny("run", run("/"))
+	h.deny("run", run("!ls"))
+
+	// Time runs out while the user has not answered.
+	h.want(`Time ran out.*shop/a \(confirm\)\n\n.*has not confirmed`, "wait_any", args{"names": []string{h.unconfirmed("shop/a", "two")}, "timeout_seconds": 1})
+	h.deny("run", run("x"))
+	h.answer("shop/a", false)
+	h.want(`declined to send`, "wait", args{"name": "shop/a", "timeout_seconds": 5})
+}
+
+func TestRunDeclined(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	go h.answer("shop/a", false)
+	h.want(`status: idle\n.*declined to send`, "run", args{"name": "shop/a", "text": "one"})
+}
+
+func TestRunWithoutConfirmation(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.want(`status: idle`, "start", args{"name": "a", "cwd": folder(t, "shop")})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.manager.Configure(session.Options{Claude: exe, Codex: exe, SkipConfirm: true})
+	run := func(text string) args { return args{"name": "shop/a", "text": text, "timeout_seconds": 10} }
+	h.want(`status: idle.*echo: one$`, "run", run("one"))
+
+	// The agent has not seen what else is in the terminal, so the user has to look.
+	if err := h.manager.Input(h.manager.List()[0].ID, "rest ", ""); err != nil {
+		t.Fatal(err)
+	}
+	go h.answer("shop/a", true)
+	h.want(`status: idle.*echo: rest two$`, "run", run("two"))
+	h.want(`status: idle.*echo: three$`, "run", run("three"))
+
+	h.want(`status: permission.*waiting for permission: .*answer it themselves`, "run", run("need permission"))
+	h.deny("run", run("x"))
+}
+
+// unconfirmed leaves a session waiting for the user to confirm a text, and returns its name.
+func (h *harness) unconfirmed(name, text string) string {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(h.t.Context(), 500*time.Millisecond)
+	defer cancel()
+	_, _ = h.client.Prompt(ctx, name, text)
+	h.eventually("question about "+name, func() bool {
+		return slices.ContainsFunc(h.manager.List(), func(i session.Info) bool { return i.Address() == name && i.Status == session.Confirm })
+	})
+	return name
+}
+
+func TestWaitAny(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	dir := folder(t, "shop")
+	for _, name := range []string{"a", "b", "c"} {
+		h.want(`status: idle`, "start", args{"name": name, "cwd": dir})
+	}
+	wait := func(names ...string) args { return args{"names": names, "timeout_seconds": 10} }
+
+	h.want(`^session: shop/a\nstatus: idle.*\n\nsession: shop/b\nstatus: idle`, "wait_any", wait("shop/a", "shop/b"))
+	h.unconfirmed("shop/a", "one")
+	h.want(`^session: shop/b\n.*\n\nnot done yet: shop/a$`, "wait_any", wait("shop/a", "shop/b"))
+	h.want(`^Time ran out, and none of the sessions is done\.\n\nnot done yet: shop/a \(confirm\)\n\nWhere the status is confirm,`, "wait_any",
+		args{"names": []string{"shop/a"}, "timeout_seconds": 1})
+
+	// It returns when the first one finishes, long before time runs out.
+	h.unconfirmed("shop/b", "two")
+	go h.answer("shop/b", true)
+	h.want(`^session: shop/b\nstatus: idle.*echo: two\n\nnot done yet: shop/a$`, "wait_any", args{"names": []string{"shop/a", "shop/b"}, "timeout_seconds": 600})
+
+	// A wrong name is only about itself.
+	h.want(`^session: shop/x\nerror: .*\n\nsession: shop/c\nstatus: idle`, "wait_any", wait("shop/x", "shop/c"))
+	h.deny("wait_any", wait("shop/x", "shop/y"))
+	h.deny("wait_any", wait("shop/c", "shop/c"))
+	h.deny("wait_any", wait("c"))
+	h.deny("wait_any", args{"names": []string{}})
 }
 
 // An answer that arrives late, for example over a slow network, must not answer the next question.
@@ -1169,7 +1260,8 @@ func TestToolsInOlderApp(t *testing.T) {
 	_, list := c.Projects(t.Context())
 	_, update := c.UpdateProject(t.Context(), "shop", "store", "")
 	_, rename := c.Rename(t.Context(), "shop/a", "b")
-	for _, err := range []error{create, list, update, rename, c.DeleteProject(t.Context(), "shop")} {
+	_, prompt := c.Prompt(t.Context(), "shop/a", "x")
+	for _, err := range []error{create, list, update, rename, prompt, c.DeleteProject(t.Context(), "shop")} {
 		if err == nil || !strings.Contains(err.Error(), "older version") {
 			t.Error(err)
 		}

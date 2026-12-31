@@ -132,7 +132,7 @@ An AI agent on the client, such as Claude Code, can open Claude Code and Codex s
 
 ### Turn it on
 
-1. On the client, [connect your agent to FoxTerm](../README.md#connect-your-agents). If it was already running when you added your first other computer, let it reconnect to the MCP server, because the tools for other computers are only there if there is one.
+1. On the client, [connect your agent to FoxTerm](../README.md#connect-your-agents). If it was already running when you added your first other computer, ask it to call `remote_list`, which adds the other tools for other computers. If it still does not have them, let it reconnect to the MCP server.
 2. On the host, open **Settings > Remote access**, and choose **Agents…** next to the client.
 3. Choose what its agents may use, and save:
 
@@ -173,7 +173,7 @@ If you do not want to choose **Send** for each prompt, open **Agents…** next t
 > [!WARNING]
 > Nobody then reads a prompt before it runs on the host. If something misleads the agent on the client, it can make sessions on the host change files, run what their permission mode allows, and use up your quota, without you noticing.
 
-- `remote_send` then types exactly the text that the agent wrote, and presses Enter. Neither computer shows the question.
+- `remote_send` and `remote_run` then type exactly the text that the agent wrote, and press Enter. Neither computer shows the question.
 - If something else may be in the input of the terminal, you are still asked. This is also the case after a slash command that starts no turn, such as `/clear`, because FoxTerm cannot tell whether it left something open.
 - Permission dialogs, plans, questions, the dialog to trust a folder, and logins stay yours to answer. Nothing is sent while one is open. Text that does not show, and the other text that FoxTerm refuses, is still refused.
 - A prompt that already waits for your answer when you turn this on still waits for it.
@@ -413,4 +413,4 @@ An agent can report these:
 | desktop is not connected | Agents do nothing while there is no connection, also not later. Their sessions keep running |
 | It is not known whether this was done | The connection was lost before the host answered. Look at the session before the agent tries again |
 
-If the agent has no `remote_` tools, add the host on the client first, let the agent reconnect to the MCP server, and check that it does not run in a Claude Code or Codex session of FoxTerm.
+If the agent only has `remote_list`, add the host on the client first, and ask the agent to call `remote_list` again. If the other `remote_` tools still do not come, let it reconnect to the MCP server. If it has no `remote_` tools at all, check that it does not run in a Claude Code or Codex session of FoxTerm.

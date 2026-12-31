@@ -241,14 +241,14 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 		return local, remote
 	}
 	local, none := names(connect(t, h.client, false))
-	if len(none) > 0 {
+	if !slices.Equal(none, []string{"remote_list"}) {
 		t.Errorf("without another computer, there is %q", none)
 	}
 	same, remote := names(h.mcp)
 	if !slices.Equal(local, same) || len(local) == 0 {
 		t.Errorf("%q and %q", local, same)
 	}
-	want := []string{"remote_list", "remote_prompt", "remote_read", "remote_send", "remote_start", "remote_stop", "remote_wait"}
+	want := []string{"remote_list", "remote_prompt", "remote_read", "remote_run", "remote_send", "remote_start", "remote_stop", "remote_wait", "remote_wait_any"}
 	if !slices.Equal(remote, want) {
 		t.Errorf("%q", remote)
 	}

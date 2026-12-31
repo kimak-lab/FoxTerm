@@ -277,10 +277,12 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in the
 | `start` | Opens a session in `cwd`, with an `agent` (`claude` or `codex`), a `model`, and a `permission_mode` (`manual`, `acceptEdits`, or, for Claude only, `plan`). An omitted `model` or `permission_mode` comes from the settings |
 | `resume` | Reopens a `saved` or `ended` session and continues its conversation |
 | `rename` | Gives a session a `new_name` within its project. It keeps running and keeps its place on screen |
+| `run` | Sends a prompt or slash command and waits for the answer: `input_prompt`, `send`, and `wait` in one call. Asks you to confirm like `send`, and always if there may be other text in the terminal |
 | `input_prompt` | Types a prompt or slash command without submitting it; only while `idle` |
 | `send` | Asks you to confirm in the app window, unless you turned that off in the settings, then presses Enter; only while `idle` |
 | `key` | Presses keys, such as `Up`, `Down`, `Escape`, or `Shift+Tab` to switch the permission mode |
 | `wait` | Waits until the session finishes or needs something, then returns the last answer |
+| `wait_any` | Waits for up to 20 sessions at once, until at least one of them finishes or needs something |
 | `screen` | Reads the screen and scrollback |
 | `list`, `stop` | List and close sessions |
 | `list_organizations`, `switch_organization` | Lists your organizations, and changes the one whose projects the window shows. Nothing stops, and agents keep reaching all projects |
@@ -289,15 +291,17 @@ Sessions are referred to by their full name, `project/terminal`, for example `on
 
 ### Tools for other computers
 
-An agent gets these if you have added another computer under [Remote access](#remote-access). They only work in projects that you allow on that computer.
+An agent outside of FoxTerm always has `remote_list`. It gets the others if you have added another computer under [Remote access](#remote-access). If you add the first one while the agent is running, they come when it calls `remote_list`; if they do not, reconnect the MCP server in your CLI. They only work in projects that you allow on that computer.
 
 | Tool | Purpose |
 |---|---|
 | `remote_list` | Lists your other computers, the projects that agents may use there, and the sessions that agents opened from here |
 | `remote_start` | Opens a session called `name` in a `project` on a `computer`, with an `agent`, a `model`, and a `permission_mode` as for `start`. If `auto` or `default` is chosen in the settings there, the session gets `manual` |
+| `remote_run` | Sends a prompt or slash command and waits for the answer: `remote_prompt`, `remote_send`, and `remote_wait` in one call. It replaces text that was not sent yet |
 | `remote_prompt` | Writes a prompt or slash command without typing it into the terminal. More text is added on a new line, or replaces the first with `replace` |
 | `remote_send` | Shows you all of that text in the app window, on either computer. If you choose **Send**, it is typed and submitted. If not, it is discarded. If you [turned that off](docs/remote-access.md#send-prompts-without-asking) on that computer, it is sent right away, unless there may be other text in the terminal |
 | `remote_wait` | Waits until the session finishes or needs something, then returns the last answer |
+| `remote_wait_any` | Waits for up to 20 sessions at once, until at least one of them finishes or needs something |
 | `remote_read` | Reads the screen, up to 200 lines of scrollback, and the text that was not sent yet |
 | `remote_stop` | Closes a session that agents opened from here |
 
@@ -310,7 +314,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 ## Limitations
 
 - Permission, plan approval, and folder trust dialogs can only be answered in the app window. All MCP input is rejected while such a dialog is open.
-- Nothing that an agent types is submitted until you choose **Send** above the terminal, or press Enter in it yourself. If you choose **Don't send**, the text stays typed. You can turn this off in the settings. Agents then cannot open the list of slash commands by typing only `/`, because nobody would check which command they choose. The `key` tool can press Enter only in a multiple-choice question of Claude Code.
+- Nothing that an agent types is submitted until you choose **Send** above the terminal, or press Enter in it yourself. If you choose **Don't send**, the text stays typed. You can turn this off in the settings. `run` then still asks you if there may be other text in the terminal. Agents then cannot open the list of slash commands by typing only `/`, because nobody would check which command they choose. The `key` tool can press Enter only in a multiple-choice question of Claude Code.
 - Claude Code tells only through its terminal title that a permission was granted. If the title is turned off, or a new version changes it, the status stays `permission` until the tool finishes running. Tested with Claude Code 2.1.358.
 - Codex questions are shown as `permission` too, so only the user can answer them.
 - For Codex, the notification that a turn has finished needs its `Stop` hook, so approve the hooks with `/hooks`. The terminal title does not tell a finished turn from one that you interrupted, so approve the `Interrupt` hook too, or an interrupted turn may be reported as finished.

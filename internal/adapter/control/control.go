@@ -148,6 +148,11 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 		out.Info, err = m.Submit(ctx, in.Name)
 		return err
 	})
+	// An operation of its own, so that an older app, which would not look for other text, refuses it.
+	handle("prompt", func(ctx context.Context, in request, out *response) (err error) {
+		out.Info, err = m.Prompt(ctx, in.Name, in.Text)
+		return err
+	})
 	// Clients from before the user had to confirm typed and submitted in one step.
 	handle("send", func(context.Context, request, *response) error {
 		return errors.New("This MCP server is older than the running app. Ask the user to reconnect it.")
@@ -306,6 +311,14 @@ func (c *Client) Type(ctx context.Context, name, text string) (session.Info, err
 // Submit asks the user to confirm pressing Enter.
 func (c *Client) Submit(ctx context.Context, name string) (session.Info, error) {
 	r, err := c.call(ctx, "submit", named(name))
+	return r.Info, err
+}
+
+// Prompt types text and then asks the user to confirm pressing Enter.
+func (c *Client) Prompt(ctx context.Context, name, text string) (session.Info, error) {
+	in := named(name)
+	in.Text = text
+	r, err := c.call(ctx, "prompt", in)
 	return r.Info, err
 }
 

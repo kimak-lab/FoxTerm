@@ -816,6 +816,54 @@ func TestSendAsksAboutOtherText(t *testing.T) {
 	}
 }
 
+// The agent does not look at the screen before Prompt submits, so the user has to if there may be more on it.
+func TestPromptAsksAboutOtherText(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if i, err := m.Prompt(ctx, "shop/a", "one"); err != nil || i.Status != session.Working || d.typed() != pasted("one") {
+		t.Fatal(i.Status, err)
+	}
+	for _, name := range []string{"UserPromptSubmit", "Stop"} {
+		if err := m.Hook("a", session.Event{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := m.Prompt(ctx, "shop/a", " / "); err == nil || d.typed() != "" {
+		t.Error("opened the list of commands", err)
+	}
+
+	if err := m.Input("a", "rest", ""); err != nil {
+		t.Fatal(err)
+	}
+	d.typed()
+	short, stop := context.WithTimeout(ctx, 2*pasteDelay)
+	defer stop()
+	i, err := m.Prompt(short, "shop/a", "two")
+	if got := d.typed(); err != nil || i.Status != session.Confirm || got != strings.TrimSuffix(pasted("two"), "\r") {
+		t.Fatalf("%s %v, typed %q", i.Status, err, got)
+	}
+	if _, err := m.Prompt(ctx, "shop/a", "three"); err == nil || d.typed() != "" {
+		t.Error("typed while the user is asked", err)
+	}
+}
+
+func TestPromptThatIsNotSubmitted(t *testing.T) {
+	t.Parallel()
+	m, d := newDelegated(t)
+	time.AfterFunc(pasteDelay/3, func() {
+		_ = m.Hook("a", session.Event{Name: "PermissionRequest", Tool: "Bash", Key: "k"})
+	})
+	_, err := m.Prompt(t.Context(), "shop/a", "one")
+	if err == nil || !strings.Contains(err.Error(), "typed, but not submitted") {
+		t.Error(err)
+	}
+	if got := d.typed(); got != strings.TrimSuffix(pasted("one"), "\r") {
+		t.Errorf("typed %q", got)
+	}
+}
+
 func TestSessionChangesWhileSending(t *testing.T) {
 	t.Parallel()
 	m, d := newDelegated(t)
