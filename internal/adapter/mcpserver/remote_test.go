@@ -24,7 +24,7 @@ var features = map[string][]string{
 	"notifications":    {"notify", "notices"},
 	"files":            {"files"},
 	"worktrees":        {"worktree", "worktrees"},
-	"shared drafts":    {"shared", "comments"},
+	"shared drafts":    {"shared"},
 	"browser":          {"browser"},
 	"language support": {"lsp"},
 	"organizations":    {"org", "orgs", "orgserver"},
@@ -139,10 +139,6 @@ var organizationWord = regexp.MustCompile(`(?i)organi[sz]ations?`)
 
 var aboutOrganizations = regexp.MustCompile(`(?i)organi[sz]ation|invit(e|ation)|sign.?in([^a-z]|$)|(^|[^a-z])(log.?in|account|member)s?([^a-z]|$)`)
 
-// aboutComments matches the names, descriptions, and arguments of tools for the comments that people write
-// on sessions.
-var aboutComments = regexp.MustCompile(`(?i)(^|[^a-z])comments?([^a-z]|$)`)
-
 // An agent must not learn who else is connected, or where they are. Package host has that, which the
 // code of agents does not use, see TestAgentsCannotReachRemoteAccess.
 func TestNoOperationForRemoteAccess(t *testing.T) {
@@ -186,9 +182,6 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			"draft", "shared-draft", "draft-open", "draft-push", "draft-close", "open-draft", "push-draft", "close-draft",
 			"remote-draft-open", "remote-draft-push", "agent-draft-open", "agent-draft-push",
 			"draft-send", "draft-ask", "send-draft", "ask-to-send", "remote-draft-send", "remote-draft-ask", "agent-draft-send", "agent-draft-ask",
-			// And the comments that people write to each other.
-			"comment", "comments", "comment-counts", "comment-list", "comment-add", "comment-resolve", "comment-delete",
-			"list-comments", "add-comment", "resolve-comment", "delete-comment", "remote-comments", "agent-comment-list", "agent-comment-add",
 			// The screen of a computer is only for people: no agent sees it, shares it, or uses its mouse and keyboard.
 			"screens", "share-screen", "share-window", "stop-screen", "allow-screen", "set-up-screen", "open-screen", "watch-screen", "screen-status",
 			"screen-open", "screen-close", "screen-ack", "screen-pointer", "screen-control", "screen-input", "take-back-screen",
@@ -221,7 +214,7 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) || aboutPeople.Match(all) || aboutControl.Match(all) || aboutSharedDraft.Match(all) || aboutComments.Match(all) || aboutOrganizations.Match(organizationsMayBeChosen(tool.Name, all)) {
+			if aboutPorts.Match(all) || aboutNotifications.Match(all) || aboutBrowser.Match(all) || aboutLanguage.Match(all) || aboutPeople.Match(all) || aboutControl.Match(all) || aboutSharedDraft.Match(all) || aboutOrganizations.Match(organizationsMayBeChosen(tool.Name, all)) {
 				t.Errorf("%s: %s", tool.Name, all)
 			}
 			text := strings.ToLower(tool.Name + " " + tool.Description)

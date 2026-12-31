@@ -19,7 +19,6 @@
 	import { on } from '#lib/infra/events.ts';
 	import { browserPanel } from '#lib/state/browser-panel.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
-	import { comments } from '#lib/state/comments.svelte.ts';
 	import { controls } from '#lib/state/control.svelte.ts';
 	import { filesPanel } from '#lib/state/files.svelte.ts';
 	import { follow } from '#lib/state/follow.svelte.ts';
@@ -49,7 +48,6 @@
 	$effect(() => browserUses.connect());
 	$effect(() => presence.connect());
 	$effect(() => controls.connect());
-	$effect(() => comments.connect());
 	$effect(() => screenSharing.connect());
 	$effect(() => organizations.connect());
 	$effect(() => follow.connect(() => shell.peopleButton?.focus()));

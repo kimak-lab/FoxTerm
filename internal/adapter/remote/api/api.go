@@ -59,9 +59,6 @@ const (
 	FeatureOwnJoin = "own-join"
 	// FeatureNearby means that a host answers Nearby.
 	FeatureNearby = "nearby"
-	// FeatureComments means that the app knows the operations for comments. A client must not send them to
-	// a host without it. A host sends the event CommentsChanged only to a client that has asked for it.
-	FeatureComments = "comments"
 	// FeatureScreen means that the app can share the screen of its computer, see ScreenOpen. Only a host has
 	// it, and only on a system where that is possible at all. A client must not send the operations to a host
 	// without it.
@@ -76,7 +73,7 @@ const (
 
 // Hello is what this app starts a connection with.
 func Hello(app string) wire.Hello {
-	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents, FeaturePorts, FeatureFiles, FeaturePresence, FeatureControl, FeatureFollow, FeatureDrafts, FeatureDraftSend, FeatureComments}}
+	return wire.Hello{Protocol: Protocol, App: app, OS: runtime.GOOS, Features: []string{FeatureAgents, FeaturePorts, FeatureFiles, FeaturePresence, FeatureControl, FeatureFollow, FeatureDrafts, FeatureDraftSend}}
 }
 
 // PortsHello is what a client starts its connection for ports with.
@@ -171,23 +168,6 @@ const (
 	DraftSend = "draft-send"
 	// DraftAsk has DraftAskArgs, and asks those who may send the draft to do so. It sends nothing.
 	DraftAsk = "draft-ask"
-)
-
-// Operations for comments on the sessions of the host, which the host keeps. CommentCounts and CommentList
-// only read, and the others change the comments, which a role that can only watch must not. There is none
-// for agents, and nothing of a comment reaches a terminal.
-const (
-	// CommentCounts is answered empty. From then on, the event CommentsChanged has the counts, now and
-	// after every change.
-	CommentCounts = "comment-counts"
-	// CommentList has OfTerminal, and is answered with CommentThreads.
-	CommentList = "comment-list"
-	// CommentAdd has CommentAddArgs.
-	CommentAdd = "comment-add"
-	// CommentResolve has CommentResolveArgs.
-	CommentResolve = "comment-resolve"
-	// CommentDelete has CommentDeleteArgs.
-	CommentDelete = "comment-delete"
 )
 
 // Operations for the screen of the host, on a connection with FeatureScreenOnly. Several can watch it at the
@@ -419,8 +399,6 @@ const (
 	ControlNews = "control-news"
 	// DraftChanged has a DraftState of a draft that the receiver has opened.
 	DraftChanged = "draft"
-	// CommentsChanged has CommentCountList, all of it that the receiver may see.
-	CommentsChanged = "comments"
 	// ScreenChanged has a ScreenState.
 	ScreenChanged = "screen-state"
 	// ScreenPointers has ScreenPointerList, all pointers of the others every time.
@@ -554,70 +532,6 @@ type (
 		Who    string `json:"who"`
 		Person Person `json:"person"`
 		DraftSelection
-	}
-	// CommentCount is a terminal that has comments.
-	CommentCount struct {
-		Terminal string `json:"terminal"`
-		// Open is how many threads are not resolved.
-		Open int `json:"open"`
-		// Version changes with every change of the comments of the terminal.
-		Version uint64 `json:"version"`
-	}
-	// CommentCountList is the data of CommentsChanged.
-	CommentCountList struct {
-		Terminals []CommentCount `json:"terminals"`
-	}
-	// CommentThreads answers CommentList, the oldest thread first.
-	CommentThreads struct {
-		Threads []CommentThread `json:"threads"`
-	}
-	// CommentThread is a comment and its replies.
-	CommentThread struct {
-		ID string `json:"id"`
-		// Quote is text of the terminal that the thread is about, or empty.
-		Quote      string         `json:"quote,omitempty"`
-		Resolved   bool           `json:"resolved,omitempty"`
-		ResolvedBy *CommentWriter `json:"resolvedBy,omitempty"`
-		Comments   []Comment      `json:"comments"`
-	}
-	// CommentWriter is who has done something with a comment.
-	CommentWriter struct {
-		// Person has the ID of who it is, and a name unless it is the owner.
-		Person Person `json:"person"`
-		// Device is the name of the device, or empty for the app window of the host.
-		Device string `json:"device,omitempty"`
-		// You is set for what was done on the device of the receiver.
-		You bool `json:"you,omitempty"`
-	}
-	// Comment is one text of a thread. All of it is untrusted text.
-	Comment struct {
-		ID     string        `json:"id"`
-		Author CommentWriter `json:"author"`
-		// At is when it was written, on the clock of the host and in milliseconds.
-		At   int64  `json:"at"`
-		Text string `json:"text"`
-		// Deleted is set for a first comment that was deleted while it had replies. It has no text.
-		Deleted bool `json:"deleted,omitempty"`
-		// MayDelete is set if the receiver can delete it: its own, or all of them for the owner.
-		MayDelete bool `json:"mayDelete,omitempty"`
-	}
-	// CommentAddArgs starts a thread, or replies to Thread, and then has no Quote. See package shared for
-	// the limits. The host ends the connection on text that is longer.
-	CommentAddArgs struct {
-		Terminal string `json:"terminal"`
-		Thread   string `json:"thread,omitempty"`
-		Quote    string `json:"quote,omitempty"`
-		Text     string `json:"text"`
-	}
-	CommentResolveArgs struct {
-		Terminal string `json:"terminal"`
-		Thread   string `json:"thread"`
-		Resolved bool   `json:"resolved"`
-	}
-	CommentDeleteArgs struct {
-		Terminal string `json:"terminal"`
-		Thread   string `json:"thread"`
-		Comment  string `json:"comment"`
 	}
 	// ScreenState is who watches the screen, and what they can do.
 	ScreenState struct {

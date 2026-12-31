@@ -5,16 +5,11 @@ import (
 	"testing"
 
 	"foxterm/internal/domain/session"
-	"foxterm/internal/usecase/sessions"
 )
 
 // The user can rename every terminal in the app window, also a shell, which agents cannot even see.
 func TestRenameTerminal(t *testing.T) {
-	type renamed struct{ project, from, to string }
-	var told []renamed
-	a := newApp(t, func(c *sessions.Config) {
-		c.OnRenamed = func(project, from, to string) { told = append(told, renamed{project, from, to}) }
-	})
+	a := newApp(t)
 	shell, agent := a.open(session.Shell), a.open(session.Claude)
 	tiles := func(names ...string) []session.Row {
 		row := session.Row{Height: 100}
@@ -39,10 +34,6 @@ func TestRenameTerminal(t *testing.T) {
 	}
 	if got := a.Projects()[0].Layout; !reflect.DeepEqual(got, tiles("api", "server")) {
 		t.Errorf("layout: %+v", got)
-	}
-	want := []renamed{{shell.ProjectID, shell.Name, "server"}, {shell.ProjectID, agent.Name, "api"}}
-	if !reflect.DeepEqual(told, want) {
-		t.Errorf("told: %+v", told)
 	}
 
 	for _, name := range []string{"api", "", "Server", "a/b"} {

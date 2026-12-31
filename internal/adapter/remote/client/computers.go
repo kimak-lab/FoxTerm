@@ -61,8 +61,6 @@ type ComputersConfig struct {
 	OnControlNews func(api.News)
 	// OnDraft, if set, is told what has changed in a shared draft that was opened, see Config.OnDraft.
 	OnDraft func(api.DraftState)
-	// OnComments, if set, is called when CommentCounts may have changed.
-	OnComments func()
 	// OnProjects, if set, is told all projects of a computer, with its IDs, each time it sends them, and
 	// none once it is removed.
 	OnProjects func(computer string, projects []session.Project)
@@ -259,8 +257,7 @@ func (c *Computers) start(hosts *Hosts, h Host) error {
 	one := Start(Config{
 		Host: h, Key: key, desk: c.desk, own: c.way(h), onWhere: c.keepWhere, App: c.cfg.App, Open: c.cfg.Open, OnOutput: c.cfg.OnOutput, OnChange: c.cfg.OnChange,
 		OnPresence: c.cfg.OnPresence, OnControl: c.cfg.OnControl, OnControlNews: c.cfg.OnControlNews,
-		OnDraft:    c.cfg.OnDraft,
-		OnComments: c.cfg.OnComments,
+		OnDraft: c.cfg.OnDraft,
 		OnProjects: func(projects []session.Project) {
 			c.keepPorts(h.ID, projects)
 			c.onProjects(h.ID, projects)

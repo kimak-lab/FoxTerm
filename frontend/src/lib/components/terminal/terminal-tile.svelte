@@ -3,7 +3,6 @@
 	import AgentIcon from '@lucide/svelte/icons/bot';
 	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
 	import EyeIcon from '@lucide/svelte/icons/eye';
-	import CommentIcon from '@lucide/svelte/icons/message-square';
 	import GripIcon from '@lucide/svelte/icons/grip-vertical';
 	import FitIcon from '@lucide/svelte/icons/scaling';
 	import MaximizeIcon from '@lucide/svelte/icons/maximize-2';
@@ -15,12 +14,9 @@
 	import { on } from '#lib/infra/events.ts';
 	import type { Answer, Info } from '#lib/domain/types.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
-	import { comments } from '#lib/state/comments.svelte.ts';
-	import { commentsLabel } from '#lib/domain/comments.ts';
 	import { controlChoice, controlText } from '#lib/domain/control.ts';
 	import { controls } from '#lib/state/control.svelte.ts';
 	import { closeDraft, openDrafts, showDraft } from '#lib/state/drafts.svelte.ts';
-	import Comments from '#lib/components/terminal/comments.svelte';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import PersonBadge from '#lib/components/common/person-badge.svelte';
 	import SharedDraft from '#lib/components/terminal/shared-draft.svelte';
@@ -100,14 +96,8 @@
 	const drafting = $derived(openDrafts.has(info.id));
 	/** The shared draft is for working with others, on sessions of an AI CLI. */
 	const draftable = $derived(projects.roleOf(id) !== 'viewer' && info.kind !== Kind.Shell && (drafting || !!owner || presence.hadCompany(info.id)));
-	const commenting = $derived(comments.open.has(info.id));
-	const unresolved = $derived(comments.of(info.id)?.open ?? 0);
-	/** A user who works alone, without comments, sees no button for them. */
-	const commentable = $derived(!owner && (commenting || (comments.supported(info.id) && (!!comments.of(info.id) || presence.hadCompany(info.id)))));
 	/** Which guests watch it, which they cannot hide. */
 	const watched = $derived(watchingText(organizations.watching(info.id)));
-	/** On another computer, whoever is not there can read the comment later, so it can always be written. */
-	const quotable = $derived(!owner && !commenting && comments.selected(info.id) && comments.supported(info.id) && (commentable || info.id.includes(':')));
 	/** How many badges a tile has room for. The rest is counted. */
 	const BADGES = 2;
 	const dropArea: Record<Side, string> = {
@@ -253,20 +243,6 @@
 		</div>
 		<span class={cn('shrink-0', statusColor(info))}>{statusLabel(info.status)}</span>
 		<div data-action class="flex shrink-0">
-			{#if commentable}
-				<Button
-					variant="ghost"
-					size={unresolved ? 'xs' : 'icon-xs'}
-					aria-label={commentsLabel(info.name, unresolved)}
-					aria-pressed={commenting}
-					title={commenting ? t('Close the comments') : t('Comments')}
-					class={commenting ? 'bg-muted' : ''}
-					onclick={() => (commenting ? comments.close(info.id) : comments.show(info))}
-				>
-					<CommentIcon />
-					{#if unresolved}<span aria-hidden="true">{unresolved}</span>{/if}
-				</Button>
-			{/if}
 			{#if draftable}
 				<Button
 					variant="ghost"
@@ -384,14 +360,6 @@
 		{/if}
 		{#if drafting && info.kind !== Kind.Shell && projects.roleOf(id) !== 'viewer'}
 			{#key id}<SharedDraft terminal={info} {offline} />{/key}
-		{/if}
-		{#if quotable}
-			<Button size="xs" class="absolute top-1 right-3 z-10 shadow-md" aria-label={t('Comment on the selected text of {name}', { name: info.name })} onclick={() => comments.show(info)}>
-				<CommentIcon /> {t('Comment')}
-			</Button>
-		{/if}
-		{#if commenting}
-			{#key id}<Comments terminal={info} {offline} />{/key}
 		{/if}
 	</div>
 

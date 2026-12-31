@@ -45,10 +45,6 @@ var rights = map[Role][]string{
 		// Type the shared draft into the terminal and press Enter, and ask for that. A role that only writes in
 		// drafts gets "draft-ask", but not "draft-send". There is none for agents.
 		"draft-send", "draft-ask",
-		// Read the comments on sessions, and write them: add, resolve, and delete. A role that can only watch
-		// gets "comment-counts" and "comment-list", but not the others. There is none for agents.
-		"comment-counts", "comment-list",
-		"comment-add", "comment-resolve", "comment-delete",
 		// These read the folders and files of projects. There is none for agents, and a role that only
 		// sees terminals must not get them: a whole project is much more than a screen.
 		"files-list", "files-read", "files-more", "files-exist",

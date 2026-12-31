@@ -1,11 +1,5 @@
 /** Texts of the rules of the page, see index.ts. */
 export const domain = {
-	// Comments.
-	'This computer': 'Komputer ini',
-	'{name} (you)': '{name} (Anda)',
-	'Delete the comment of {name}': 'Hapus komentar {name}',
-	'Comments on {name}, {count} not resolved': 'Komentar di {name}, {count} belum selesai',
-
 	// Control of a terminal.
 	'The owner': 'Pemilik',
 	'{name} asks for control.': '{name} meminta kendali.',

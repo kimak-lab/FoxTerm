@@ -222,14 +222,6 @@ Nothing is sent while the session works, or waits for a permission or an answer,
 
 Undo takes back only what you wrote yourself. **Clear** empties the draft for everyone, and asks first if it has text of others. A draft holds up to 20,000 characters. The computer that runs the terminal keeps it in memory, so it is gone when the terminal is closed, or FoxTerm on that computer quits. While the connection is down, the draft is read-only. Text of yours that did not reach the computer before the draft was replaced is shown to you to copy. Both computers need a version of FoxTerm with this.
 
-## Leave comments
-
-Write a comment on a terminal, and others can read it later, also if you are not connected at the same time. While someone else is connected to a computer, its terminals have a button for **comments**, and afterwards the ones that have comments keep it, with the number of those that are not resolved. To comment on something in the terminal, select it and choose **Comment**, or **Quote selection** in the panel. Everyone can reply and **Resolve** a thread. You can delete your own comments, and the owner of the computer that runs the terminal can delete all of them.
-
-Comments are only text. Nothing of them is typed into a terminal or sent to Claude Code or Codex, and agents cannot read or write them. A web address in a comment shows where it leads, and opens in your browser.
-
-The computer that runs the terminals keeps the comments until they are deleted, in `comments.json` next to its `settings.json`, which only your user can read. They belong to a project and the name of a terminal: they stay when the terminal is opened again or renamed, and when FoxTerm restarts. Closing a terminal keeps them too, and a new terminal with the same name in the project shows them. Removing the project deletes them, also when an agent on that computer removes it. A comment has up to 4,000 characters and a quote 2,000, and the computer keeps at most 500 comments of a person and 200 on one terminal. The access log names who added, resolved, or deleted a comment, but not the text. Both computers need a version of FoxTerm with this.
-
 ## Open a port of the host
 
 A dev server on the host that listens on `localhost`, such as Vite on port 5173, can be opened in the browser of the client. FoxTerm carries the connections over its own, so the dev server does not have to listen on the network, and you do not set up a tunnel. Both computers need a version of FoxTerm that has this.

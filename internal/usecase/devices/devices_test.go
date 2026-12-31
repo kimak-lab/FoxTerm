@@ -102,24 +102,6 @@ func TestRights(t *testing.T) {
 		}
 	}
 
-	comments := []string{"comment-counts", "comment-list", "comment-add", "comment-resolve", "comment-delete"}
-	for _, op := range comments {
-		if err := s.Can(d.ID, op); err != nil {
-			t.Errorf("%q: %v", op, err)
-		}
-		if err := s.Can(access.DeviceID(newDevice(t)), op); !errors.Is(err, access.ErrUnknownDevice) {
-			t.Errorf("%q of an unknown device: %v", op, err)
-		}
-		if err := s.Can(d.ID, access.AgentPrefix+op); !errors.Is(err, access.ErrNoRight) {
-			t.Errorf("%q of agents: %v", op, err)
-		}
-	}
-	for _, op := range access.Owner.Operations() {
-		if strings.HasPrefix(op, access.AgentPrefix) && strings.Contains(op, "comment") {
-			t.Errorf("agents have an operation for comments: %q", op)
-		}
-	}
-
 	reading := []string{"files-list", "files-read", "files-more", "files-exist"}
 	for _, op := range reading {
 		if err := s.Can(d.ID, op); err != nil {

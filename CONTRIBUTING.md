@@ -71,7 +71,7 @@ The code has layers, and imports only go inwards, to the domain:
 | Location | Contents |
 |---|---|
 | `internal/domain/session` | Projects, terminals, their status, and the input guards |
-| `internal/domain/shared` | The authority of the shared draft that several people write together, and the rules for comments. It knows nothing about the network |
+| `internal/domain/shared` | The authority of the shared draft that several people write together. It knows nothing about the network |
 | `internal/domain/notify` | Which terminals the user sees, and when to tell them about a session that needs them |
 | `internal/domain/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
 | `internal/domain/editor` | What an editor is started with to open a project, also one on another computer |
@@ -80,7 +80,7 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/domain/shown` | What agents can do with the window, and all that they know about organizations: their names, which one the window shows, and which one a project belongs to |
 | `internal/domain/org` | The servers that the user is signed in to, and what their addresses and invitations look like |
 | `internal/usecase/sessions` | The running terminals: starting them, typing, control, and storing projects |
-| `internal/usecase/{comments,devices,worktrees,notices}` | Comments on sessions, approved devices, worktrees of sessions, and what notifications say |
+| `internal/usecase/{devices,worktrees,notices}` | Approved devices, worktrees of sessions, and what notifications say |
 | `internal/usecase/orgs` | Signing in to servers, managing organizations there, keeping up with them, and whether FoxTerm is locked |
 | `internal/usecase/guests` | What is shared with whom, and who is still a member. Its files are what decides about access |
 | `internal/adapter/ui` | The window, the tray, notifications, and the API for the page. The page can call every exported method of a service |

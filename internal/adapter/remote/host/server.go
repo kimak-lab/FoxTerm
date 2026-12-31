@@ -22,7 +22,6 @@ import (
 	"foxterm/internal/domain/files"
 	"foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
-	"foxterm/internal/usecase/comments"
 	"foxterm/internal/usecase/devices"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/sessions"
@@ -64,9 +63,6 @@ type Config struct {
 	Identify func(access.Device) session.Person
 	// drafts has the shared drafts, which the Switch keeps while there is no server.
 	drafts *drafts
-	// comments is like drafts, for the comments. OnComments is called when a device has changed them.
-	comments   *commentKeeper
-	OnComments func()
 	// Screen shares the screen of this computer. It is nil on a system where that is not possible.
 	Screen screen.System
 	// ClipFiles copies files between the clipboards of the two computers. Without it, only text and images are.
@@ -85,11 +81,10 @@ type Config struct {
 }
 
 type Server struct {
-	cfg      Config
-	drafts   *drafts
-	comments *commentKeeper
-	screens  *screens // nil if there is no Config.Screen
-	digs     []dig    // see mayDig
+	cfg     Config
+	drafts  *drafts
+	screens *screens // nil if there is no Config.Screen
+	digs    []dig    // see mayDig
 
 	mu      sync.Mutex
 	conns   []*conn
@@ -147,13 +142,7 @@ func New(cfg Config) *Server {
 	if cfg.drafts == nil {
 		cfg.drafts = newDrafts(cfg.Manager, func(e access.Event) { s.log(e) }, nil)
 	}
-	if cfg.OnComments == nil {
-		cfg.OnComments = func() {}
-	}
-	if cfg.comments == nil {
-		cfg.comments = newComments(cfg.Manager, comments.Open(nil), func(e access.Event) { cfg.Access.Log.Add(e) })
-	}
-	s = &Server{cfg: cfg, drafts: cfg.drafts, comments: cfg.comments, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]budget{}, turnedOff: map[turnedOff]bool{}, editorsStopped: map[string]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}, guestsAsked: map[access.Guest]time.Time{}, guestsRefused: map[access.Guest]time.Time{}}
+	s = &Server{cfg: cfg, drafts: cfg.drafts, revoked: make(chan struct{}), ports: map[string]*conn{}, budgets: map[string]budget{}, turnedOff: map[turnedOff]bool{}, editorsStopped: map[string]bool{}, files: map[string]*deviceFiles{}, follows: map[string]following{}, guestsAsked: map[access.Guest]time.Time{}, guestsRefused: map[access.Guest]time.Time{}}
 	s.screens = newScreens(s, cfg.Screen)
 	return s
 }

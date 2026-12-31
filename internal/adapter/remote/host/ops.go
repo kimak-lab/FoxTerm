@@ -100,14 +100,6 @@ var ops = map[string]op{
 	api.ScreenClipWindow: {ordered: true, late: true, run: with((*conn).portWindow)},
 	api.ScreenClipClose:  {ordered: true, late: true, run: with((*conn).portClose)},
 
-	// The counts come as an event, so that older ones cannot arrive after newer ones. The others save a
-	// file, so they run side by side with what is typed.
-	api.CommentCounts:  {ordered: true, late: true, run: with((*conn).commentCounts)},
-	api.CommentList:    {late: true, run: with((*conn).commentList)},
-	api.CommentAdd:     {run: with((*conn).commentAdd)},
-	api.CommentResolve: {run: with((*conn).commentResolve)},
-	api.CommentDelete:  {run: with((*conn).commentDelete)},
-
 	// The list comes as an event, so that an older one cannot arrive after a newer one.
 	"projects": {late: true, run: with(func(c *conn, _ struct{}) (any, error) {
 		c.mu.Lock()

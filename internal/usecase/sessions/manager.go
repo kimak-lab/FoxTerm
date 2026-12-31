@@ -64,9 +64,8 @@ type Config struct {
 	// OnMoved is called when a project has got another folder, without the lock of the Manager. It can be
 	// nil.
 	OnMoved func(projectID, from, to string)
-	// OnRenamed and OnProjectRemoved, if set, are told before OnChange, for what is kept by the names of
-	// terminals or by the ID of a project. name is the name that the project had.
-	OnRenamed        func(projectID, from, to string)
+	// OnProjectRemoved, if set, is told before OnChange, for what is kept by the ID of a project. name is the
+	// name that the project had.
 	OnProjectRemoved func(projectID, name string)
 	// Locked returns why nobody may use the terminals now, or nil, see lock.go. It is called at any time, so it must not wait
 	// for anything. It can be nil.
@@ -477,16 +476,12 @@ func (m *Manager) rename(s *record, name string) (session.Info, error) {
 		m.mu.Unlock()
 		return session.Info{}, errTerminalExists(name, s.project)
 	}
-	from := s.spec.Name
-	if from != name {
+	if from := s.spec.Name; from != name {
 		s.project.layout = session.RenameTile(s.project.layout, from, name)
 		s.spec.Name = name
 	}
 	info := m.infoLocked(s)
 	m.mu.Unlock()
-	if from != name && m.cfg.OnRenamed != nil {
-		m.cfg.OnRenamed(info.ProjectID, from, name)
-	}
 	m.changed()
 	return info, nil
 }

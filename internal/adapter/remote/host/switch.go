@@ -3,7 +3,6 @@ package host
 import (
 	"context"
 	"errors"
-	"log"
 	"net"
 	"net/netip"
 	"sync"
@@ -15,8 +14,6 @@ import (
 	"foxterm/internal/domain/files"
 	"foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
-	"foxterm/internal/domain/store"
-	"foxterm/internal/usecase/comments"
 	"foxterm/internal/usecase/devices"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/sessions"
@@ -28,9 +25,8 @@ type Switch struct {
 	cfg SwitchConfig
 
 	// setting keeps two changes apart.
-	setting  sync.Mutex
-	drafts   *drafts
-	comments *commentKeeper
+	setting sync.Mutex
+	drafts  *drafts
 
 	mu       sync.Mutex
 	store    *devices.Store
@@ -61,10 +57,6 @@ type SwitchConfig struct {
 	OnDraft func(api.DraftState)
 	// OnNews is for the server, see Config.OnNews.
 	OnNews func(api.News)
-	// Comments is the file that keeps the comments, see comments.Open, and OnComments is called when the app
-	// window may have to read them again.
-	Comments   store.File
-	OnComments func()
 	// Screen shares the screen of this computer, see Config.Screen.
 	Screen screen.System
 	// ClipFiles is the one of Config.
@@ -84,11 +76,7 @@ func NewSwitch(cfg SwitchConfig) *Switch {
 	if cfg.OnControl == nil {
 		cfg.OnControl = func() {}
 	}
-	if cfg.OnComments == nil {
-		cfg.OnComments = func() {}
-	}
 	w := &Switch{cfg: cfg}
-	w.comments = newComments(cfg.Manager, comments.Open(cfg.Comments), w.logIfAny)
 	// Also while remote access is off, the window has its drafts, and they stay.
 	w.drafts = newDrafts(cfg.Manager, w.logIfAny, cfg.OnDraft)
 	return w
@@ -135,69 +123,6 @@ func (w *Switch) AskDraft(a api.DraftAskArgs) error {
 // CloseDraft removes the cursor of the app window, which is not told about the draft anymore.
 func (w *Switch) CloseDraft(terminal string) { w.drafts.leave(w.drafts.window, terminal) }
 
-// The comments of this computer, for the app window. They work also while remote access is off.
-
-// CommentCounts returns the terminals that have comments.
-func (w *Switch) CommentCounts() []api.CommentCount { return w.comments.counts(everyProject).Terminals }
-
-// Comments returns the comments of a terminal.
-func (w *Switch) Comments(terminal string) (api.CommentThreads, error) {
-	return w.comments.list(terminal, w.comments.window())
-}
-
-// AddComment starts a thread, or replies to one.
-func (w *Switch) AddComment(a api.CommentAddArgs) error {
-	return w.commented(w.comments.add(a, w.comments.window()))
-}
-
-// ResolveComment marks a thread as done, or takes that back.
-func (w *Switch) ResolveComment(a api.CommentResolveArgs) error {
-	return w.commented(w.comments.resolve(a, w.comments.window()))
-}
-
-// DeleteComment removes a comment of anyone.
-func (w *Switch) DeleteComment(a api.CommentDeleteArgs) error {
-	return w.commented(w.comments.delete(a, w.comments.window()))
-}
-
-// commented tells everyone after a change of the app window here, or of the manager.
-func (w *Switch) commented(err error) error {
-	if err == nil {
-		if s, off := w.running(); off == nil {
-			s.commentsChanged()
-		}
-		w.cfg.OnComments()
-	}
-	return err
-}
-
-// TerminalRenamed keeps the comments of a terminal that has another name. It does nothing on nil, like
-// Changed.
-func (w *Switch) TerminalRenamed(projectID, from, to string) {
-	if w == nil {
-		return
-	}
-	if err := w.commented(w.comments.store.Rename(projectID, from, to)); err != nil {
-		log.Printf("the comments of %s did not follow its new name: %v", from, err)
-	}
-}
-
-// ProjectRemoved deletes the comments of a project that is removed. It does nothing on nil, like Changed.
-func (w *Switch) ProjectRemoved(projectID, name string) {
-	if w == nil {
-		return
-	}
-	terminals, err := w.comments.store.RemoveProject(projectID)
-	if err != nil {
-		log.Printf("cannot delete the comments of project %s: %v", name, err)
-		return
-	}
-	for _, terminal := range terminals {
-		w.logIfAny(access.Event{Event: "comment-delete", Result: "ok: project removed", Project: name, Terminal: terminal})
-	}
-	_ = w.commented(nil)
-}
-
 // Set turns remote access on, on a port, or off. Turning it off or changing the port ends all connections.
 func (w *Switch) Set(on bool, port int) error {
 	w.setting.Lock()
@@ -232,7 +157,7 @@ func (w *Switch) set(on bool, port int) error {
 	}
 	next := New(Config{Manager: w.cfg.Manager, Access: store, App: w.cfg.App, Defaults: w.cfg.Defaults, OnChange: w.cfg.OnChange,
 		OnPresence: w.cfg.OnPresence, OnControl: w.cfg.OnControl, OnNews: w.cfg.OnNews, Identify: w.cfg.Identify, drafts: w.drafts,
-		comments: w.comments, OnComments: w.cfg.OnComments, Screen: w.cfg.Screen, Editors: w.cfg.Editors, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs, Port: port, Sharing: w.cfg.Sharing})
+		Screen: w.cfg.Screen, Editors: w.cfg.Editors, ClipFiles: w.cfg.ClipFiles, Files: w.cfg.Files, Addrs: w.cfg.Addrs, Port: port, Sharing: w.cfg.Sharing})
 	next.expel() // what has changed while it was off
 	// Before the old port is closed, which stays if this one cannot be used.
 	opened, err := w.cfg.Listen(port, next.Admit)

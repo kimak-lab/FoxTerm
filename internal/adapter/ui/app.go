@@ -114,7 +114,6 @@ type App struct {
 	looked                                   chan struct{} // what the user sees has changed
 	peopleChanged                            chan struct{}
 	controlChanged                           chan struct{} // who has control of a terminal
-	commentsChanged                          chan struct{}
 	editorsChanged                           chan struct{} // the ones at the gate
 	organizationsChanged                     chan struct{} // the servers that the user is signed in to
 	orgComputersChanged                      chan struct{} // the ones of other members
@@ -135,7 +134,7 @@ func New(cfg Config) *App {
 	return &App{
 		cfg: cfg, prefs: loadSettings(cfg.Settings), visible: &notify.Visible{},
 		changed: soon(), remoteChanged: soon(), computersChanged: soon(), looked: soon(), peopleChanged: soon(),
-		controlChanged: soon(), commentsChanged: soon(), editorsChanged: soon(), organizationsChanged: soon(), orgComputersChanged: soon(), chosen: soon(),
+		controlChanged: soon(), editorsChanged: soon(), organizationsChanged: soon(), orgComputersChanged: soon(), chosen: soon(),
 	}
 }
 
@@ -154,8 +153,7 @@ func (a *App) RemoteAccess() (on bool, port int) {
 // SessionsChanged is told about every change of the projects and terminals of this computer.
 func (a *App) SessionsChanged() {
 	wake(a.changed)
-	wake(a.commentsChanged) // a terminal that is reopened has another ID
-	wake(a.controlChanged)  // a terminal that has ended is not anyone's anymore
+	wake(a.controlChanged) // a terminal that has ended is not anyone's anymore
 }
 
 // RemoteChanged is told about changes of what other computers do here, and ComputersChanged of the computers that
@@ -163,11 +161,9 @@ func (a *App) SessionsChanged() {
 func (a *App) RemoteChanged()    { wake(a.remoteChanged) }
 func (a *App) ComputersChanged() { wake(a.computersChanged) }
 
-// PeopleChanged is told when others are elsewhere, ControlChanged when others have control of terminals, and
-// CommentsChanged when there are other comments.
-func (a *App) PeopleChanged()   { wake(a.peopleChanged) }
-func (a *App) ControlChanged()  { wake(a.controlChanged) }
-func (a *App) CommentsChanged() { wake(a.commentsChanged) }
+// PeopleChanged is told when others are elsewhere, and ControlChanged when others have control of terminals.
+func (a *App) PeopleChanged()  { wake(a.peopleChanged) }
+func (a *App) ControlChanged() { wake(a.controlChanged) }
 
 // EditorsChanged is told when editors connect to other computers, or when the user is asked about one.
 func (a *App) EditorsChanged() { wake(a.editorsChanged) }

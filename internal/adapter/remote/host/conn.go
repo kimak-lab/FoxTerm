@@ -75,7 +75,6 @@ type conn struct {
 	controls     chan struct{} // what the device is told about control may have changed
 	sentControls []byte        // the last one, only for the goroutine that writes
 	drafts       *draftReader  // the shared drafts that the device has open, see shared.go
-	comments     commentsFeed  // see comments.go
 
 	running chan struct{}
 	agents  chan struct{} // like running, for agents
@@ -124,7 +123,6 @@ func newConn(s *Server, raw net.Conn, tls *wire.Conn, address string) *conn {
 	}
 	c.open(raw, tls)
 	c.drafts = newDraftReader(c.device)
-	c.comments.wake = make(chan struct{}, 1)
 	c.quiet = quiet{r: tls, changed: func() {
 		s.presenceChanged()
 		s.screens.silent(ownScreen{c})
@@ -199,7 +197,6 @@ func (c *conn) run() {
 	go c.sendPeople()
 	go c.sendControls()
 	go c.sendDrafts()
-	go c.sendComments()
 	var from io.Reader = c.tls
 	if c.presenceKnown || c.screenOnly {
 		from = &c.quiet // only such a client sends a sign of life often enough
@@ -376,7 +373,7 @@ func (c *conn) start(fn func()) {
 }
 
 func (c *conn) markChanged() {
-	for _, changed := range []chan struct{}{c.changed, c.portsChanged, c.controls, c.comments.wake} {
+	for _, changed := range []chan struct{}{c.changed, c.portsChanged, c.controls} {
 		select {
 		case changed <- struct{}{}:
 		default:

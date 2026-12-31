@@ -99,12 +99,7 @@ func runApp(build Build) error {
 		OnMoved: func(projectID, from, to string) {
 			trees.Moved(context.Background(), projectID, from, to)
 		},
-		// The comments follow the names of terminals, and go with their project.
-		OnRenamed: func(projectID, from, to string) { remote.TerminalRenamed(projectID, from, to) },
-		OnProjectRemoved: func(projectID, name string) {
-			remote.ProjectRemoved(projectID, name)
-			sharing.projectRemoved(projectID)
-		},
+		OnProjectRemoved: func(projectID, _ string) { sharing.projectRemoved(projectID) },
 		// A policy of an organization where the project is shared can ask for it.
 		MustConfirm: func(projectID string) bool { return sharing.mustConfirm(projectID) },
 		Locked:      func() error { return sharing.refused() },
@@ -135,7 +130,6 @@ func runApp(build Build) error {
 		Vault: vault, Listen: sharing.listen, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
 		Defaults: window.RemoteDefaults, OnChange: sharing.remoteChanged, OnPresence: window.PeopleChanged,
 		OnControl: window.ControlChanged, OnDraft: window.Draft, OnNews: window.News,
-		Comments: storage.At(filepath.Join(data, "comments.json")), OnComments: window.CommentsChanged,
 		Screen: shared, ClipFiles: copied, Editors: editorhost.System{Env: env}, Sharing: sharing.gate(),
 	})
 	sharing.remote = remote
@@ -143,7 +137,7 @@ func runApp(build Build) error {
 		Folder: vault, App: build.Version, Open: client.Dial,
 		OnOutput: window.Output, OnChange: window.ComputersChanged, OnProjects: window.ProjectsOf,
 		OnPresence: window.PeopleChanged, OnControl: window.ControlChanged, OnControlNews: window.News,
-		OnDraft: window.Draft, OnComments: window.CommentsChanged,
+		OnDraft:   window.Draft,
 		Clipboard: ui.Clipboard(), ClipFiles: copied, Internet: sharing.internet(),
 	})
 	sharing.computers = computers

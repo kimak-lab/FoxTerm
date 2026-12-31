@@ -56,18 +56,8 @@ export function setLinkAsker(ask: typeof askLink) {
 	askLink = ask;
 }
 
-/** Told whether a terminal has text selected, when that changes. */
-let onSelected: (id: string, selected: boolean) => void = () => {};
-
-export function setSelectionListener(fn: typeof onSelected) {
-	onSelected = fn;
-}
-
-/** The text that is selected in a terminal, or "". */
-export const selectedText = (id: string) => views.get(id)?.selection() ?? '';
-
-/** Opens a link that was clicked in a terminal, or in what is written about it. */
-export const openLink = (id: string) => (_: MouseEvent, url: string) => {
+/** Opens a link that was clicked in a terminal. */
+const openLink = (id: string) => (_: MouseEvent, url: string) => {
 	if (!/^https?:\/\//i.test(url)) return;
 	const link = isRemote(id) ? loopbackLink(url) : undefined;
 	if (link) openPort(id, link);
@@ -139,7 +129,6 @@ interface View {
 	focus: () => void;
 	/** Does nothing until the terminal takes typing. */
 	paste: (text: string) => void;
-	selection: () => string;
 	setViewOnly: (value: boolean) => void;
 	restyle: (options: ITerminalOptions) => void;
 	/** Fits the terminal to its tile. */
@@ -297,7 +286,6 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		linkHandler: { activate: openLink(id) }
 	});
 	const fit = new FitAddon();
-	term.onSelectionChange(() => onSelected(id, term.hasSelection()));
 	term.loadAddon(fit);
 	term.loadAddon(new WebLinksAddon(openLink(id)));
 	// After the one for addresses, which comes first where the two overlap.
@@ -466,7 +454,6 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		paste: (text) => {
 			if (ready && !viewOnly) term.paste(text);
 		},
-		selection: () => term.getSelection(),
 		setViewOnly(value) {
 			if (viewOnly === value) return;
 			term.options.disableStdin = viewOnly = value;
@@ -492,7 +479,6 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 			clearTimeout(settling);
 			observer.disconnect();
 			term.dispose();
-			onSelected(id, false);
 			if (scrolled) onScrolled(id, 0);
 			if (viewer) void SessionService.Detach(viewer);
 		}

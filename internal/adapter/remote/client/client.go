@@ -63,8 +63,6 @@ type Config struct {
 	// OnDraft is told, in order, what has changed in a shared draft that was opened, with the ID of the
 	// terminal.
 	OnDraft func(api.DraftState)
-	// OnComments is called when CommentCounts has changed.
-	OnComments func()
 
 	// desk is the clipboard of this computer, or nil if FoxTerm cannot use it.
 	desk *clipDesk
@@ -144,9 +142,6 @@ type Client struct {
 	controls []api.Control
 	// nextDraft is when changes of a shared draft can be sent again, see shared.go.
 	nextDraft time.Time
-	// comments is what the host says about the comments on its terminals, with its IDs, see comments.go. It
-	// is nil while offline, and for a host without them.
-	comments []api.CommentCount
 	// screen is the window that shows the screen of the host, or nil, see screen.go.
 	screen *screenViewer
 	// relayed and direct say how the connection goes, see State.
@@ -379,7 +374,6 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	// back.
 	defer c.setPeople(nil)
 	defer c.setControls(nil)
-	defer c.setComments(nil)
 	// Nothing of this connection may arrive after the next one has started.
 	defer func() { l.close(errLost); <-read }()
 
@@ -452,9 +446,6 @@ func (c *Client) session(ctx context.Context) (online bool, err error) {
 	}
 	if compared {
 		go l.keepAlive()
-	}
-	if slices.Contains(l.features, api.FeatureComments) {
-		l.tell(api.CommentCounts, nil) // the counts come as events from now on
 	}
 	c.mu.Lock()
 	c.os = hello.OS
@@ -628,11 +619,6 @@ func (c *Client) event(name string, data []byte) {
 		var list api.Controls
 		if json.Unmarshal(data, &list) == nil {
 			c.setControls(cleanControls(list.Terminals))
-		}
-	case api.CommentsChanged:
-		var list api.CommentCountList
-		if json.Unmarshal(data, &list) == nil {
-			c.setComments(cleanComments(list.Terminals))
 		}
 	case api.DraftChanged:
 		var draft api.DraftState

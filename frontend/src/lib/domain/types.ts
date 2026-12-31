@@ -3,10 +3,6 @@
 export type { AddResult, Internet, SettingsState, Update } from '../../../bindings/foxterm/internal/adapter/ui';
 export type { Question as EditorQuestion, State as EditorConnections } from '../../../bindings/foxterm/internal/adapter/editorgate';
 export type {
-	Comment,
-	CommentCount,
-	CommentThread,
-	CommentWriter,
 	Control,
 	DraftCursor,
 	DraftOpenArgs,
