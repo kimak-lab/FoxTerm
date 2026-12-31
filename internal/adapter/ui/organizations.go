@@ -58,8 +58,8 @@ func (s *OrganizationsService) Choices() ([]orgs.Choice, error) { return s.orgs.
 // Show keeps which organization the window shows.
 func (s *OrganizationsService) Show(account, org string) error { return s.orgs.Show(account, org) }
 
-// Organizations and ShowOrganization are for agents, see shown.Window. They can only change what the window shows:
-// OrganizationsService stays with the UI.
+// Organizations, ShowOrganization, and OrganizationOf are for agents, see shown.Window. They can only change what the
+// window shows: OrganizationsService stays with the UI.
 func (a *App) Organizations() ([]shown.Organization, error) {
 	list, err := a.parts.Organizations.Choices()
 	out := make([]shown.Organization, len(list))
@@ -77,6 +77,18 @@ func (a *App) ShowOrganization(name string) (shown.Organization, error) {
 	}
 	a.app.Event.Emit("organization-shown", c)
 	return shown.Organization{Name: c.Name, Shown: true}, nil
+}
+
+// OrganizationOf gives the same names as Organizations, also if two have the same one.
+func (a *App) OrganizationOf(projectID string) string {
+	return organizationOf(a.parts.Guests, func() ([]orgs.Membership, error) {
+		list, err := a.parts.Organizations.Choices()
+		out := make([]orgs.Membership, len(list))
+		for i, c := range list {
+			out[i] = orgs.Membership{Account: c.Account, Org: c.Org, Name: c.Name}
+		}
+		return out, err
+	}, projectID)
 }
 
 // Accounts returns the servers that the user has signed in to, without asking them.

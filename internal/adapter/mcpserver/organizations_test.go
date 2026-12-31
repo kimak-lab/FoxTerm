@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"foxterm/internal/adapter/control"
@@ -11,7 +12,10 @@ import (
 	"foxterm/internal/infra/socket"
 )
 
-type fakeOrganizations struct{ shown string }
+type fakeOrganizations struct {
+	shown string
+	homes map[string]string
+}
 
 func (f *fakeOrganizations) Organizations() ([]choice.Organization, error) {
 	return []choice.Organization{{Name: "Personal", Shown: f.shown == "Personal"}, {Name: "Acme Inc.", Shown: f.shown == "Acme Inc."}}, nil
@@ -24,6 +28,8 @@ func (f *fakeOrganizations) ShowOrganization(name string) (choice.Organization, 
 	f.shown = name
 	return choice.Organization{Name: name, Shown: true}, nil
 }
+
+func (f *fakeOrganizations) OrganizationOf(projectID string) string { return f.homes[projectID] }
 
 func TestOrganizations(t *testing.T) {
 	h := newHarness(t)
@@ -38,7 +44,12 @@ func TestOrganizations(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	t.Cleanup(func() { l.Close() })
-	go control.Serve(l, h.manager, nil, &fakeOrganizations{shown: "Personal"}, func() {})
+	path := t.TempDir()
+	shop, err := h.manager.CreateProject("shop", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go control.Serve(l, h.manager, nil, &fakeOrganizations{shown: "Personal", homes: map[string]string{shop.ID: "Acme Inc."}}, func() {})
 	h.mcp = connect(t, control.NewClient(address), false)
 
 	h.want(`^Personal\tshown\nAcme Inc\.$`, "list_organizations", nil)
@@ -46,4 +57,6 @@ func TestOrganizations(t *testing.T) {
 	h.want(`^The window now shows: Acme Inc\.$`, "switch_organization", map[string]any{"name": "Acme Inc."})
 	h.want(`^Personal\nAcme Inc\.\tshown$`, "list_organizations", nil)
 	h.deny("switch_organization", map[string]any{"name": "Globex"})
+
+	h.want(`^shop\t`+regexp.QuoteMeta(shop.Path)+`\tAcme Inc\.$`, "list_projects", nil)
 }

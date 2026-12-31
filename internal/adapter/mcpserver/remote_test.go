@@ -258,10 +258,10 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 	}
 }
 
-// An agent may choose the organization that the window shows. The two tools for that may say the word, and nothing else
-// about organizations.
+// An agent may choose the organization that the window shows, and see which one a project belongs to. The tools for that may
+// say the word, and nothing else about organizations.
 func organizationsMayBeChosen(tool string, all []byte) []byte {
-	if tool == "list_organizations" || tool == "switch_organization" {
+	if tool == "list_organizations" || tool == "switch_organization" || tool == "list_projects" {
 		return organizationWord.ReplaceAll(all, nil)
 	}
 	return all

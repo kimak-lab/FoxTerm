@@ -12,9 +12,9 @@ import (
 // A project of this computer belongs to at most one organization, its home. It keeps the user from sharing a project with
 // the wrong one, and lets the window show only the projects of one. It is no boundary: agents see all projects.
 //
-// It is kept here and not in session.Project, which also goes to agents and to other computers of the user. Neither may
-// know which projects belong to which. Agents only know the names of the organizations, to choose the one that the window
-// shows. No server hears of it.
+// It is kept here and not in session.Project, which also goes to other computers of the user: they may not know which
+// projects belong to which. Agents on this computer only get the names, see shown.Window, and cannot move a project. No
+// server hears of it.
 
 // Home says which organization a project belongs to.
 type Home struct {

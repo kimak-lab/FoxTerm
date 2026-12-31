@@ -108,6 +108,7 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 		})
 
 	add(server, &mcp.Tool{Name: "list_projects", Description: "Lists all projects with their folder, including projects without sessions. " +
+		"If the user is in several organizations, the name of the one that the project belongs to comes last. " +
 		"To open a session in one, call start with its folder as cwd.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		nil,
 		func(ctx context.Context, _ struct{}) (string, error) {
@@ -121,6 +122,9 @@ func New(version string, c *control.Client, launch func(context.Context) error, 
 			lines := make([]string, len(all))
 			for i, p := range all {
 				lines[i] = p.Name + "\t" + p.Path
+				if p.Organization != "" {
+					lines[i] += "\t" + p.Organization
+				}
 			}
 			return strings.Join(lines, "\n"), nil
 		})

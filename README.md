@@ -271,7 +271,7 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in the
 | Tool | Purpose |
 |---|---|
 | `create_project` | Adds the existing folder `path` as an empty project, with an optional `name`. The agent asks you for the path if you have not given it |
-| `list_projects` | Lists the projects and their folders, including projects without sessions |
+| `list_projects` | Lists the projects and their folders, including projects without sessions. If you are in several organizations, also the one that each project belongs to |
 | `update_project` | Changes the name of a project with `new_name`, its folder with `path`, or both. Sessions keep running in the working folder they have, but their full names follow the new project name |
 | `delete_project` | Removes a project that has no terminals, without touching its folder |
 | `start` | Opens a session in `cwd`, with an `agent` (`claude` or `codex`), a `model`, and a `permission_mode` (`manual`, `acceptEdits`, or, for Claude only, `plan`). An omitted `model` or `permission_mode` comes from the settings |

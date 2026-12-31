@@ -47,7 +47,7 @@ If you are in several organizations, choose one at the top of the sidebar. The w
 - **To move several projects at once**, select **Move projects…** in the organization list at the top of the sidebar, or under **Organization** in the menu of a project. Choose the organization and the projects.
 - If you leave an organization, or sign out of its server, its projects stay on this computer, and belong to none.
 
-This only changes what you see. It does not keep the projects apart: agents can still see all of them. If the work of two customers must be separate, use another user account of the computer for each. The server does not learn which projects belong to an organization, only which ones you share.
+This only changes what you see. It does not keep the projects apart: agents can still see all of them, and which organization each belongs to. If the work of two customers must be separate, use another user account of the computer for each. The server does not learn which projects belong to an organization, only which ones you share.
 
 ## Share a project
 

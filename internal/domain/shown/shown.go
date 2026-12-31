@@ -12,4 +12,7 @@ type Window interface {
 	Organizations() ([]Organization, error)
 	// ShowOrganization makes the window show the one with this name.
 	ShowOrganization(name string) (Organization, error)
+	// OrganizationOf returns the name of the one that a project of this computer belongs to, as Organizations gives it,
+	// or "" if there are not several.
+	OrganizationOf(projectID string) string
 }

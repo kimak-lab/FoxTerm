@@ -39,15 +39,22 @@ type request struct {
 	Remote  remoteRequest `json:"remote,omitzero"`
 }
 
+// Project is one in the list for agents. Its organization is not in session.Project, which other computers get too.
+type Project struct {
+	session.Project
+	// Organization is the name of the one it belongs to, or "" if the user is not in several, or the app is an older version.
+	Organization string `json:"organization,omitempty"`
+}
+
 type response struct {
-	Info     session.Info      `json:"info"`
-	Project  session.Project   `json:"project,omitzero"`
-	Projects []session.Project `json:"projects,omitempty"`
-	List     []session.Info    `json:"list,omitempty"`
-	Screen   string            `json:"screen,omitempty"`
-	Child    bool              `json:"child,omitempty"`
-	Remote   remoteResponse    `json:"remote,omitzero"`
-	Error    string            `json:"error,omitempty"`
+	Info     session.Info    `json:"info"`
+	Project  session.Project `json:"project,omitzero"`
+	Projects []Project       `json:"projects,omitempty"`
+	List     []session.Info  `json:"list,omitempty"`
+	Screen   string          `json:"screen,omitempty"`
+	Child    bool            `json:"child,omitempty"`
+	Remote   remoteResponse  `json:"remote,omitzero"`
+	Error    string          `json:"error,omitempty"`
 
 	Organizations []shown.Organization `json:"organizations,omitempty"`
 }
@@ -57,7 +64,7 @@ type response struct {
 var whileLocked = map[string]bool{"hook": true, "in-child": true, "show": true, "stop": true}
 
 // Serve handles requests until the listener is closed. remote reaches the other computers of the user,
-// or is nil, and so can window, for the choice of an organization. show is called when the app is opened again.
+// or is nil, and so can window, for the organizations. show is called when the app is opened again.
 func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, window shown.Window, show func()) error {
 	mux := http.NewServeMux()
 	handle := func(op string, fn func(context.Context, request, *response) error) {
@@ -83,7 +90,13 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 		return err
 	})
 	handle("list-projects", func(_ context.Context, _ request, out *response) error {
-		out.Projects = m.Projects()
+		for _, p := range m.Projects() {
+			one := Project{Project: p}
+			if window != nil {
+				one.Organization = window.OrganizationOf(p.ID)
+			}
+			out.Projects = append(out.Projects, one)
+		}
 		return nil
 	})
 	handle("update-project", func(_ context.Context, in request, out *response) (err error) {
@@ -231,7 +244,7 @@ func (c *Client) CreateProject(ctx context.Context, name, path string) (session.
 	return r.Project, err
 }
 
-func (c *Client) Projects(ctx context.Context) ([]session.Project, error) {
+func (c *Client) Projects(ctx context.Context) ([]Project, error) {
 	r, err := c.call(ctx, "list-projects", request{})
 	return r.Projects, err
 }
