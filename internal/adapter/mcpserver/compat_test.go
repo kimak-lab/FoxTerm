@@ -147,7 +147,7 @@ func compatApp(t *testing.T, hook []string) (h *harness, address string, env []s
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, nil, nil, func() {})
+	go control.Serve(l, m, nil, nil, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	return &harness{t: t, manager: m, client: control.NewClient(address)}, address,
 		append(os.Environ(), "XDG_RUNTIME_DIR="+dir, "FOXTERM_SOCKET=foxterm")
@@ -323,7 +323,7 @@ func TestRecordControl(t *testing.T) {
 	wait()
 	permission := session.Event{Name: "PermissionRequest", SessionID: "sid", Tool: "Bash", Key: "k", Detail: "rm x"}
 	must(c.Hook(ctx, i.ID, permission))
-	_, err = c.List(ctx)
+	_, _, err = c.List(ctx)
 	must(err)
 	if _, err := c.Key(ctx, "shop/a", []string{"Enter"}); err == nil {
 		t.Fatal("a permission was answered")

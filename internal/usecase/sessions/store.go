@@ -24,6 +24,8 @@ type spec struct {
 	Conversation string `json:"conversation,omitempty"`
 	// Origin is set if an agent on another computer opened it.
 	Origin *session.Origin `json:"origin,omitempty"`
+	// ByAgent is set for a shell that an agent on this computer opened, which can read it.
+	ByAgent bool `json:"byAgent,omitempty"`
 }
 
 type savedProject struct {

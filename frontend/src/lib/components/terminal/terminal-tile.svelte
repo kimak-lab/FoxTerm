@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createDraggable } from '@dnd-kit/svelte';
+	import AgentIcon from '@lucide/svelte/icons/bot';
 	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import CommentIcon from '@lucide/svelte/icons/message-square';
@@ -33,6 +34,7 @@
 	import { agentLabel, needsYou, openLabel, statusColor, statusLabel } from '#lib/state/labels.ts';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
+	import { shell } from '#lib/state/shell.svelte.ts';
 	import { answerControl, askControl, focusTerminal, pasteInto, setControlled, setQuestion, setViewOnly, showTerminal, takeControl } from '#lib/state/terminal.ts';
 	import { cn } from '#lib/utils.js';
 	import SendQuestion from '#lib/components/terminal/send-question.svelte';
@@ -175,6 +177,7 @@
 		'bg-background relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border',
 		active && 'border-ring',
 		needsYou(info) && 'border-amber-500/70',
+		shell.pointed === id && 'ring-primary ring-2 ring-inset',
 		dragging && 'opacity-40'
 	)}
 	onfocusin={() => projects.select(info)}
@@ -217,6 +220,12 @@
 		{#if info.origin}
 			{const origin = $derived(t('opened by an agent on {computer}', { computer: info.origin?.name ?? '' }))}
 			<span class="text-muted-foreground min-w-0 shrink-[999] truncate" title={origin}>· {origin}</span>
+		{/if}
+		{#if info.byAgent}
+			{const opened = $derived(t('Opened by an agent, which can read everything in it'))}
+			<span class="flex min-w-0 shrink-[999] items-center gap-0.5 text-amber-600 dark:text-amber-400" title={opened}>
+				<AgentIcon class="size-3.5 shrink-0" /><span class="truncate" aria-hidden="true">{t('agent')}</span><span class="sr-only">{opened}</span>
+			</span>
 		{/if}
 		{#if watched}
 			<span class="shrink-0 text-blue-600 dark:text-blue-400" title={watched}><EyeIcon class="size-3.5" /><span class="sr-only">{watched}</span></span>
@@ -320,7 +329,7 @@
 			<p class="bg-muted/50 border-b px-3 py-1.5 text-xs" role="status">{info.kind === Kind.Shell ? t('Shell ended.') : t('Session ended.')}</p>
 		{/if}
 	{:else if info.question}
-		<SendQuestion question={info.question} confirmId={info.confirmId} busy={confirming} onanswer={answer} />
+		<SendQuestion question={info.question} command={info.kind === Kind.Shell} {computer} confirmId={info.confirmId} busy={confirming} onanswer={answer} />
 	{:else if info.status === Status.Confirm}
 		<div class="flex flex-wrap items-center gap-2 border-b bg-amber-500/10 px-3 py-1.5 text-xs" role="status">
 			<p class="min-w-0 flex-1">

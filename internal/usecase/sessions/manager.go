@@ -197,7 +197,7 @@ func (m *Manager) infoLocked(s *record) session.Info {
 		ID: s.id, ProjectID: s.project.id, Project: s.project.name, Kind: s.spec.Kind, Name: s.spec.Name, Cwd: s.spec.Cwd,
 		Status: s.state.Status(), SessionID: s.state.SessionID(), Resumable: s.state.Conversation() != "",
 		LastMessage: s.state.LastMessage(), Error: s.state.Err(), Waiting: s.state.Waiting(),
-		Origin: s.spec.Origin, Unsent: s.unsent, BrowserError: s.browserError,
+		Origin: s.spec.Origin, ByAgent: s.spec.ByAgent, Unsent: s.unsent, BrowserError: s.browserError,
 	}
 	if s.term != nil {
 		i.Controller = s.term.controlledBy()
@@ -217,6 +217,15 @@ func (m *Manager) infoLocked(s *record) session.Info {
 			}
 		case submitted:
 			i.Status = session.Working
+		case declined:
+			i.Declined = true
+		}
+	}
+	// A shell has no idle status. Its question does not end when the user types something else.
+	if s.isAgentShell() && i.Status == session.Running {
+		switch s.submission {
+		case asking:
+			i.Status, i.ConfirmID, i.Question = session.Confirm, s.confirmID, &session.SendQuestion{Text: s.question.Text}
 		case declined:
 			i.Declined = true
 		}
@@ -266,6 +275,18 @@ func (m *Manager) byName(address string) (*record, error) {
 		return s, nil
 	}
 	return nil, errNoSession(address)
+}
+
+// Session returns a session for MCP by its full name.
+func (m *Manager) Session(address string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
+	s, err := m.byName(address)
+	if err != nil {
+		return session.Info{}, err
+	}
+	return m.info(s), nil
 }
 
 func errNoSession(address string) error {
@@ -966,6 +987,10 @@ func (m *Manager) AnswerFrom(id string, by session.Seat, confirmID string, a ses
 		err = errQuestionChanged
 	case a.OK && !s.mayLocked(by):
 		err = s.refusedLocked(by)
+	case a.OK && s.isAgentShell():
+		if err = m.runCommandLocked(s, a); err == nil {
+			events = m.claimLocked(s, by)
+		}
 	case a.OK && s.question != nil:
 		if err = m.deliverLocked(s, a, bracketed); err == nil {
 			events = m.claimLocked(s, by)
@@ -987,7 +1012,7 @@ func (m *Manager) AnswerFrom(id string, by session.Seat, confirmID string, a ses
 	if err != nil {
 		return err
 	}
-	if asked.Question != nil && m.cfg.OnAnswer != nil {
+	if asked.Question != nil && asked.Origin != nil && m.cfg.OnAnswer != nil {
 		m.cfg.OnAnswer(asked, a.OK)
 	}
 	m.changed()

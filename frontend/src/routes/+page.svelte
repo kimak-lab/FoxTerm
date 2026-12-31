@@ -78,6 +78,8 @@
 		presence.report(shell.settingsOpen ? '' : (project?.id ?? ''), terminal, scroll);
 	});
 
+	$effect(() => shell.watchKeys());
+	$effect(() => on('session-shown', (e) => void shell.agentShows(e.data)));
 	// The user has clicked a notification.
 	$effect(() => on('open-terminal', (e) => void shell.openNotified(e.data)));
 </script>

@@ -1,11 +1,12 @@
 package sessions
 
 import (
-	"foxterm/internal/domain/session"
 	"slices"
-)
+	"sync"
+	"time"
 
-import "sync"
+	"foxterm/internal/domain/session"
+)
 
 // terminal keeps the screen on the Go side, so that MCP can read a session without the UI and
 // the UI can attach at any time. This emulator is also the only one that answers terminal
@@ -15,6 +16,8 @@ type terminal struct {
 	emu        session.Emulator // all but Read needs mu
 	cols, rows int
 	viewers    []*Viewer
+	// written is when the program last showed something.
+	written time.Time
 	// controller is the ID of the viewer that decides on the size, or "" for the app window.
 	controller string
 	// onControl is called when control goes back to the app window, without holding mu.
@@ -39,6 +42,7 @@ func (t *terminal) configure(o session.Options) {
 func (t *terminal) write(p []byte) {
 	t.mu.Lock()
 	_, _ = t.emu.Write(p)
+	t.written = time.Now()
 	for _, v := range t.viewers {
 		v.outputLocked(p)
 	}
@@ -59,6 +63,12 @@ func (t *terminal) end() {
 	for _, v := range t.viewers {
 		v.signal()
 	}
+}
+
+func (t *terminal) lastOutput() time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.written
 }
 
 func (t *terminal) mode(m int) bool {

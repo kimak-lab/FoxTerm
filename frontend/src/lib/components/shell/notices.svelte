@@ -54,6 +54,13 @@
 		<Button variant="outline" size="xs" aria-label={t('Compare the code of {name}', { name: shortName(r.name) })} onclick={() => (organizations.comparing = r.id)}>{t('Compare the code…')}</Button>
 	</div>
 {/each}
+{#if shell.offered}
+	<div class="flex items-center gap-2 border-b bg-blue-500/10 py-1 pr-2 pl-3 text-xs" role="status">
+		<p class="min-w-0 flex-1 truncate">{t('An agent wants to show you the terminal {name}.', { name: shell.offered.name })}</p>
+		<Button variant="outline" size="xs" onclick={() => void shell.showOffered()}>{t('Show')}</Button>
+		<Button variant="ghost" size="icon-xs" aria-label={t('Dismiss')} title={t('Dismiss')} onclick={() => (shell.offered = undefined)}><XIcon /></Button>
+	</div>
+{/if}
 <!-- The terminals send no size while the window follows someone, so this row changes none. -->
 {#if follow.active}
 	<div data-following class="flex items-center gap-2 border-b border-blue-500 bg-blue-500/10 py-1 pr-2 pl-3 text-xs">

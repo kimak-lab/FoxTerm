@@ -51,7 +51,11 @@ func (a *App) followSessions() {
 			return nil, nil // the user could not open them
 		}
 		others, remote := otherSessions(computers.List(), a.prefs.get().Notifications.Computers)
-		return append(manager.List(), others...), remote
+		here := manager.List()
+		for _, s := range manager.AgentShells() {
+			here = append(here, s.Info)
+		}
+		return append(here, others...), remote
 	}
 	// due wakes this loop when an event has been open long enough to tell the user about it.
 	due := time.NewTimer(0)

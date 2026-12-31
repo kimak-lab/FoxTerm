@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"foxterm/internal/domain/access"
+	"foxterm/internal/domain/agenttools"
 	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/session"
@@ -54,6 +55,8 @@ type Settings struct {
 	Editors Editors `json:"editors"`
 	// ConfirmSend asks the user before an agent submits text over MCP.
 	ConfirmSend bool `json:"confirmSend"`
+	// AgentTools are the tools that the user has turned on or off for agents on this computer.
+	AgentTools agenttools.Choices `json:"agentTools"`
 	// CheckUpdates lets the app look for updates by itself.
 	CheckUpdates bool `json:"checkUpdates"`
 	// Notifications are what the user is told about on the desktop.
@@ -132,6 +135,8 @@ type Editors struct {
 	// Programs are absolute paths. Without one, the app looks for the editor itself.
 	Programs map[editor.ID]string `json:"programs"`
 }
+
+func badTool(name agenttools.Name, _ bool) bool { return !name.Known() }
 
 func badLast(_ string, id editor.ID) bool { return !id.Known() }
 
@@ -266,6 +271,18 @@ var rules = []struct {
 		func(s *Settings, _ Settings) {
 			maps.DeleteFunc(s.Notifications.Computers, func(_ string, o OtherSessions) bool { return !o.valid() })
 		},
+	},
+	{
+		// Such as one from a newer version.
+		func(s Settings) error {
+			for name := range s.AgentTools {
+				if !name.Known() {
+					return fmt.Errorf("Unknown tool: %s", name)
+				}
+			}
+			return nil
+		},
+		func(s *Settings, _ Settings) { maps.DeleteFunc(s.AgentTools, badTool) },
 	},
 	{
 		// A relative path would depend on the folder that the app was started in, which can be a

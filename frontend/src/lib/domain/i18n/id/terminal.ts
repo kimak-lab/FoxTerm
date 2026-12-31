@@ -149,6 +149,13 @@ export const terminal = {
 
 	// The question before something is sent.
 	'An agent on {computer} wants to send this:': 'Sebuah agen di {computer} ingin mengirim ini:',
+	'An agent wants to run this command:': 'Sebuah agen ingin menjalankan perintah ini:',
+	'An agent wants to run this command on {computer}:': 'Sebuah agen ingin menjalankan perintah ini di {computer}:',
+	"Don't run": 'Jangan jalankan',
+	'Run|command': 'Jalankan',
+	'It runs with your account. What is typed in the shell now is cleared first.': 'Perintah berjalan dengan akun Anda. Yang sedang diketik di shell dihapus dulu.',
+	'Opened by an agent, which can read everything in it': 'Dibuka oleh agen, yang bisa membaca semua isinya',
+	agent: 'agen',
 	'Scroll to see all {count} lines.': 'Gulir untuk melihat semua {count} baris.',
 	'Scroll to see all {count} characters.': 'Gulir untuk melihat semua {count} karakter.',
 	'This text is not in the terminal yet.': 'Teks ini belum ada di terminal.',

@@ -28,6 +28,7 @@
 	import BrowserSettings from '#lib/components/browser/browser-settings.svelte';
 	import EditorSettings from '#lib/components/editors/editor-settings.svelte';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
+	import McpSettings from '#lib/components/settings/mcp-settings.svelte';
 	import NotificationSettings from '#lib/components/settings/notification-settings.svelte';
 	import OrganizationSettings from '#lib/components/organization/organization-settings.svelte';
 	import Picker from '#lib/components/common/picker.svelte';
@@ -328,26 +329,7 @@
 				{/each}
 			</Tabs.Content>
 
-			<Tabs.Content value="mcp" class="grid gap-10">
-				<Field.Set>
-					<Field.Legend>{t('Agent access')}</Field.Legend>
-					<Field.Description>{t('What agents may do in your terminals over MCP. They cannot change this themselves.')}</Field.Description>
-					<Field.Group>
-						<Field.Field orientation="horizontal">
-							<Field.Content>
-								<Field.Label for="confirm-send">{t('Confirm before sending')}</Field.Label>
-								<Field.Description>
-									{t('Ask you before an agent submits a prompt or command. If this is off, it is sent right away. Permission dialogs are always yours to answer. This is not for agents on your other computers: you choose what they may do in Remote access.')}
-								</Field.Description>
-							</Field.Content>
-							<Switch
-								id="confirm-send"
-								bind:checked={() => current.confirmSend, (confirmSend) => choose(() => ({ confirmSend }))}
-							/>
-						</Field.Field>
-					</Field.Group>
-				</Field.Set>
-			</Tabs.Content>
+			<Tabs.Content value="mcp" class="grid gap-10"><McpSettings /></Tabs.Content>
 
 			<!-- Only while it is shown, so that each visit looks for browsers and profiles again. -->
 			<Tabs.Content value="browser" class="grid gap-10">{#if group === 'browser'}<BrowserSettings />{/if}</Tabs.Content>

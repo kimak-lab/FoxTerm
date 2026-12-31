@@ -335,15 +335,20 @@ func (m *Manager) deliver(s *record, text string, by *session.Seat, done func(se
 		if !sent {
 			s.submission = noSubmission
 		}
-		s.delivering = false
-		if len(s.held) > 0 {
-			held := s.typed.AsEnter(s.spec.Kind, s.state.InDialog(), string(s.held))
-			s.noteLocked(held)
-			s.typed.Enter(held, bracketed)
-			s.input.push(s.held)
-			s.held = nil
-		}
+		s.typeHeldLocked(bracketed)
 	})
+}
+
+// typeHeldLocked ends a delivery, and types what the user has typed meanwhile.
+func (s *record) typeHeldLocked(bracketed bool) {
+	s.delivering = false
+	if len(s.held) > 0 {
+		held := s.typed.AsEnter(s.spec.Kind, s.state.InDialog(), string(s.held))
+		s.noteLocked(held)
+		s.typed.Enter(held, bracketed)
+		s.input.push(s.held)
+		s.held = nil
+	}
 }
 
 // noteLocked notes input that does not come from a draft. It reports whether an open question has

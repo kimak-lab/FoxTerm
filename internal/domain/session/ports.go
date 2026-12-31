@@ -37,6 +37,9 @@ type Process interface {
 	io.ReadWriteCloser
 	Resize(cols, rows int) error
 	Pid() int
+	// AtPrompt reports whether a shell takes the input itself, and not a program that runs in it. If that is not known, it is
+	// false.
+	AtPrompt() bool
 	// Wait returns an error if the program failed.
 	Wait() error
 	// Hangup tells the program to stop, and Kill ends it with everything that it has started.

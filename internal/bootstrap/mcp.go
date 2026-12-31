@@ -15,8 +15,10 @@ import (
 	"foxterm/internal/adapter/control"
 	"foxterm/internal/adapter/mcpserver"
 	"foxterm/internal/adapter/remote/client"
+	"foxterm/internal/domain/agenttools"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/procenv"
+	"foxterm/internal/infra/settings"
 	"foxterm/internal/infra/socket"
 )
 
@@ -36,8 +38,63 @@ func runMCP(version string) error {
 		child = app.InChild(ask, procenv.Ancestors())
 		cancel()
 	}
-	server := mcpserver.New(version, app, launch, child, !child && hasComputers())
+	tools := toolChoices{path: settingsPath()}
+	tools.changed()
+	server := mcpserver.New(version, app, launch, child, !child && hasComputers(), tools.chosen.On)
+	go tools.follow(ctx, server)
 	return server.Run(ctx, &mcp.StdioTransport{})
+}
+
+// toolChoices follows which tools the user has turned on or off. It looks at the file, because an agent can start before the
+// app does.
+type toolChoices struct {
+	path   string
+	seen   fileStamp
+	chosen agenttools.Choices
+}
+
+type fileStamp struct {
+	at   time.Time
+	size int64
+}
+
+// changed looks again, and reports whether there is something new. While the file cannot be read, the last choices count.
+func (t *toolChoices) changed() bool {
+	var now fileStamp
+	if info, err := os.Stat(t.path); err == nil {
+		now = fileStamp{info.ModTime(), info.Size()}
+	}
+	if now == t.seen {
+		return false
+	}
+	chosen, err := settings.AgentTools(t.path)
+	if err != nil {
+		return false
+	}
+	t.seen, t.chosen = now, chosen
+	return true
+}
+
+func (t *toolChoices) follow(ctx context.Context, server *mcpserver.Server) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+		if t.changed() {
+			server.SetTools(t.chosen.On)
+		}
+	}
+}
+
+// settingsPath is "" if there is no place for settings.
+func settingsPath() string {
+	store, err := socket.StorePath()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(store), "settings.json")
 }
 
 // hasComputers reports whether the user has added another computer. This only reads the list, and
@@ -53,7 +110,7 @@ func hasComputers() bool {
 
 // launchApp opens the app if it is not running yet, detached from this MCP process.
 func launchApp(ctx context.Context, c *control.Client, dir string) error {
-	if _, err := c.List(ctx); !errors.Is(err, control.ErrNotRunning) {
+	if _, _, err := c.List(ctx); !errors.Is(err, control.ErrNotRunning) {
 		return err
 	}
 	exe, err := os.Executable()
@@ -87,7 +144,7 @@ func launchApp(ctx context.Context, c *control.Client, dir string) error {
 			return fmt.Errorf("The app did not become ready in time. See %s", logPath)
 		case <-time.After(100 * time.Millisecond):
 		}
-		if _, err := c.List(ctx); err == nil {
+		if _, _, err := c.List(ctx); err == nil {
 			return nil
 		}
 	}

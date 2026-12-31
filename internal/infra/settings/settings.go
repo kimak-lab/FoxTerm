@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"foxterm/internal/domain/agenttools"
 	"foxterm/internal/domain/settings"
 	"foxterm/internal/infra/browser"
 	"foxterm/internal/infra/editor"
@@ -37,6 +38,22 @@ func Load(path string) (settings.Settings, error) {
 		log.Printf("setting ignored: %v", wrong)
 	}
 	return s, nil
+}
+
+// AgentTools only reads which tools the user has turned on or off, for a process that is not the app. Unlike Load, it never
+// changes anything, also not if the file is corrupt.
+func AgentTools(path string) (agenttools.Choices, error) {
+	body, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var s struct {
+		AgentTools agenttools.Choices `json:"agentTools"`
+	}
+	err = json.Unmarshal(body, &s)
+	return s.AgentTools, err
 }
 
 // Save stores the settings.

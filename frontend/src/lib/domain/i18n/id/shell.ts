@@ -94,5 +94,9 @@ export const shell = {
 	// Parts that many places have.
 	Details: 'Detail',
 	'and {count} more': 'dan {count} lagi',
-	'Nothing found.': 'Tidak ada hasil.'
+	'Nothing found.': 'Tidak ada hasil.',
+
+	// What an agent wants to show.
+	'An agent wants to show you the terminal {name}.': 'Sebuah agen ingin menampilkan terminal {name}.',
+	Show: 'Tampilkan'
 } as const;

@@ -7,14 +7,18 @@
 	import { formatNumber, t } from '#lib/domain/i18n/index.ts';
 
 	interface Props {
-		/** What an agent on another computer wants to send. */
+		/** What an agent on another computer wants to send, or what one wants to run in a shell. */
 		question: SendQuestion;
+		/** Whether it is a command for a shell. */
+		command?: boolean;
+		/** The other computer that the terminal is on, if it is not this one. */
+		computer?: string;
 		confirmId: string;
 		busy: boolean;
 		onanswer: (answer: Answer) => void;
 	}
 
-	let { question, confirmId, busy, onanswer }: Props = $props();
+	let { question, command = false, computer, confirmId, busy, onanswer }: Props = $props();
 
 	const uid = $props.id();
 	const text = $derived(question.text);
@@ -48,10 +52,16 @@
 <!-- The terminal keeps some room, because the user may have to clear its input. -->
 <div class="flex max-h-3/5 min-h-0 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-amber-500/10 px-3 py-1.5 text-xs">
 	<div class="flex shrink-0 flex-wrap items-center gap-2">
-		<p id="{uid}-title" class="min-w-0 flex-1 basis-40 wrap-anywhere" role="status">{t('An agent on {computer} wants to send this:', { computer: question.from })}</p>
+		<p id="{uid}-title" class="min-w-0 flex-1 basis-40 wrap-anywhere" role="status">
+			{!command
+				? t('An agent on {computer} wants to send this:', { computer: question.from })
+				: computer === undefined
+					? t('An agent wants to run this command:')
+					: t('An agent wants to run this command on {computer}:', { computer })}
+		</p>
 		<div class="ml-auto flex gap-2">
-			<Button variant="outline" size="xs" disabled={busy} onclick={() => onanswer({ ok: false, shown: false, empty: false })}>{t("Don't send")}</Button>
-			<Button size="xs" disabled={busy || !looked || (question.leftover && !empty)} onclick={send}>{t('Send')}</Button>
+			<Button variant="outline" size="xs" disabled={busy} onclick={() => onanswer({ ok: false, shown: false, empty: false })}>{command ? t("Don't run") : t("Don't send")}</Button>
+			<Button size="xs" disabled={busy || !looked || (question.leftover && !empty)} onclick={send}>{command ? t('Run|command') : t('Send')}</Button>
 		</div>
 	</div>
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -75,7 +85,7 @@
 				{lines > 1 ? t('Scroll to see all {count} lines.', { count: lines }) : t('Scroll to see all {count} characters.', { count: formatNumber(text.length) })}
 			</span>
 		{/if}
-		{question.leftover ? t('This text is not in the terminal yet.') : t('Only this text is sent. It is not in the terminal yet.')}
+		{#if command}{t('It runs with your account. What is typed in the shell now is cleared first.')}{:else}{question.leftover ? t('This text is not in the terminal yet.') : t('Only this text is sent. It is not in the terminal yet.')}{/if}
 	</p>
 	{#if question.leftover}
 		<div class="grid shrink-0 gap-1.5">

@@ -804,3 +804,17 @@ func TestOtherComputerTurnedOff(t *testing.T) {
 	d.pass(time.Second)
 	d.calls("withdraw shop/api asks a question")
 }
+
+// A shell of the user never needs them, but in one that an agent has opened, they are asked about a command.
+func TestShellOfAgent(t *testing.T) {
+	d := newDesktop(t)
+	own := session.Info{ID: "own-id", Project: "shop", Name: "own", Kind: session.Shell, Status: session.Confirm, ConfirmID: "a"}
+	agents := session.Info{ID: "dev-id", Project: "shop", Name: "dev", Kind: session.Shell, Status: session.Confirm, ConfirmID: "b", ByAgent: true}
+	d.sessions = []session.Info{own, agents}
+	d.update()
+	d.pass(2 * time.Second)
+	d.calls("send shop/dev: an agent wants to run a command")
+	d.sessions[1].Status = session.Running
+	d.update()
+	d.calls("withdraw shop/dev: an agent wants to run a command")
+}

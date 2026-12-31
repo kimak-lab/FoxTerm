@@ -82,7 +82,11 @@ func (t *Terminals) Waiting() int {
 	if t.local.Locked() != nil {
 		return 0 // the user cannot answer
 	}
-	return waiting(t.local.List(), t.computers.List())
+	here := t.local.List()
+	for _, s := range t.local.AgentShells() {
+		here = append(here, s.Info)
+	}
+	return waiting(here, t.computers.List())
 }
 
 func waiting(local []session.Info, others []State) int {

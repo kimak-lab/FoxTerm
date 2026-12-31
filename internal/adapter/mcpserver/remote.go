@@ -72,7 +72,7 @@ type remoteReadArgs struct {
 
 // addRemoteList adds remote_list. If the other tools for other computers are not there yet, it adds them
 // once the user has another computer. known means that they are there.
-func addRemoteList(server *mcp.Server, c delegate.Computers, launch func(context.Context) error, known bool) {
+func addRemoteList(server *Server, c delegate.Computers, launch func(context.Context) error, known bool) {
 	var adding sync.Once
 	add(server, &mcp.Tool{Name: "remote_list", Description: "Lists the user's other computers, with the projects that agents may use there and the sessions that were opened from here.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
@@ -96,7 +96,7 @@ func addRemoteList(server *mcp.Server, c delegate.Computers, launch func(context
 		})
 }
 
-func addRemote(server *mcp.Server, c delegate.Computers, launch func(context.Context) error) {
+func addRemote(server *Server, c delegate.Computers, launch func(context.Context) error) {
 	name := func(p map[string]*jsonschema.Schema) { p["name"].Pattern = delegate.AddressPattern }
 
 	add(server, &mcp.Tool{Name: "remote_start", Description: "Opens a new interactive Claude Code or Codex session in a project on another computer. Pass model and permission_mode only if the user asks for them."},

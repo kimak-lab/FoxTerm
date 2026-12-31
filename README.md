@@ -144,7 +144,7 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
 - **AI CLIs**: for Claude Code and Codex, the model and permission mode that the New terminal dialog starts with, and the path of the program. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP use them too, unless the agent names its own model or permission mode. This includes `auto` and `default`.
 
   The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
-- **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way. This is not for agents on your other computers, which have a setting of their own under **Remote access**.
+- **MCP**: whether you confirm before an agent submits a prompt or command. This is on by default. Permission dialogs stay yours to answer either way. This is not for agents on your other computers, which have a setting of their own under **Remote access**. Below it are all [MCP tools](#mcp-tools), each with a switch. The app refuses a tool that is off at once, also from an agent that is connected already. The [tools for shells](#shells-for-agents) are off until you turn them on.
 - **Remote access**: whether your other computers may connect, which ones, which projects their agents may use, whether you confirm the prompts of these agents, and a log. See below. This is off by default.
 - **Organizations**: the servers that you are signed in to, your organizations with their members, and your devices. See [the guide](docs/organizations.md).
 - **Browser**: the browser for [pages of your projects](#browser), and its profiles.
@@ -286,9 +286,28 @@ Unlike Claude Code, Codex runs commands inside its sandbox without asking in the
 | `wait_any` | Waits for up to 20 sessions at once, until at least one of them finishes or needs something |
 | `screen` | Reads the screen and scrollback |
 | `list`, `stop` | List and close sessions |
+| `show` | Shows a session in the app window, over the others of its project with `maximize`. The window does not come to the front, and what you type never moves there. If you have typed in the last seconds, or have the settings or a dialog open, FoxTerm asks you first |
 | `list_organizations`, `switch_organization` | Lists your organizations, and changes the one whose projects the window shows. Nothing stops, and agents keep reaching all projects |
 
 Sessions are referred to by their full name, `project/terminal`, for example `online-shop/api`. `start` only takes the terminal name: the session joins the closest project that contains `cwd`, or a new project if there is none. Use `create_project` to choose the project name yourself, or to make a subfolder of a project its own project.
+
+You can turn each tool off in **Settings > MCP**. It then disappears from the list that agents get, also while they are connected, but some AI CLIs only notice that after you reconnect the MCP server.
+
+### Shells for agents
+
+These tools are off by default. Turn them on in **Settings > MCP** if an agent should run something where you can watch it, such as a dev server or tests.
+
+| Tool | Purpose |
+|---|---|
+| `shell_start` | Opens a shell called `name` in `cwd`. Its title bar says that an agent opened it |
+| `shell_run` | Shows you one `command` above the shell. If you choose **Run**, it is typed and run, and the agent gets the screen once it is done. If you choose **Don't run**, nothing is typed |
+| `shell_screen` | Reads the screen and scrollback, and whether the shell is `ready`, `running`, or waits for you (`confirm`). Can wait until it is ready |
+| `shell_stop` | Closes the shell and ends what runs in it |
+
+- You are asked about every command, also if **Confirm before sending** is off. A command is one line of up to 4,000 characters, and one with hidden characters is refused.
+- An agent cannot type anything else. While a program runs in the shell, every command is refused, so an agent cannot answer `sudo`, a yes or no, or a session of `ssh`.
+- Agents never see the shells that you open yourself.
+- An agent can read everything in a shell that it opened, also what you do there. Do not use it for secrets.
 
 ### Tools for other computers
 
@@ -323,7 +342,8 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - The Codex status depends on the format of its terminal title. If a new version changes it, sessions stay `starting` and MCP input is rejected. Tested with Codex 0.180.0.
 - The `auto` permission mode, which leaves approvals to the CLI's own classifier, cannot be requested with `start`, and neither can `default`. A `start` without `permission_mode` does use them if you chose one in the settings. An agent can also switch a session to it with `Shift+Tab`, without asking you. An `auto` session can be used and resumed over MCP.
 - A mode chosen with `Shift+Tab` is not saved: a session that is reopened starts in the mode it was created with. A Claude Code session created with `default` is different, because Claude Code then restores its mode itself.
-- Shells are not visible over MCP, because typing in a shell would bypass permission dialogs.
+- The shells that you open are not visible over MCP, because typing in a shell would bypass permission dialogs. Agents can only use [shells of their own](#shells-for-agents), if you turn that on.
+- In a shell of an agent, FoxTerm does not know whether a command has failed. It sees a program by the process that takes the input: what the shell does itself, such as `read` or a loop, does not count as a program, and neither does one that takes the place of the shell with `exec`. The shell still replaces aliases and `!!` in the command that you have read. On Windows, a program that the shell has opened in a window of its own counts as running until you close it. This has only been tested with bash on Linux.
 - On another computer, an agent only reaches the sessions that agents opened from the computer it runs on, in projects that you allow there. It cannot press keys, reopen or rename sessions, or change projects there.
 - What a session shows can contain instructions that are meant to mislead the agent that reads it, for example from a file or a web page. Results from another computer are marked as data, but that does not stop this reliably.
 - A project that still has terminals, including shells, cannot be removed over MCP. Remove it in the app window, or close its terminals first.

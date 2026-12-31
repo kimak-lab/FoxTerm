@@ -3,15 +3,16 @@ package locale
 // indonesian has the texts that Go shows by itself: notifications, the tray, and the titles of windows.
 var indonesian = map[string]string{
 	// Notifications about sessions.
-	"%d sessions need you":            "%d session menunggu Anda",
-	"%s needs your permission":        "%s meminta izin Anda",
-	"%s asks a question":              "%s bertanya",
-	"%s wants to send":                "%s ingin mengirim",
-	"%s has finished":                 "%s sudah selesai",
-	"%s has failed":                   "%s gagal",
-	"%s on %s":                        "%s di %s",
-	"Test notification":               "Notifikasi percobaan",
-	"FoxTerm can show notifications.": "FoxTerm dapat menampilkan notifikasi.",
+	"%d sessions need you":                "%d session menunggu Anda",
+	"%s needs your permission":            "%s meminta izin Anda",
+	"%s asks a question":                  "%s bertanya",
+	"%s wants to send":                    "%s ingin mengirim",
+	"%s: an agent wants to run a command": "%s: sebuah agen ingin menjalankan perintah",
+	"%s has finished":                     "%s sudah selesai",
+	"%s has failed":                       "%s gagal",
+	"%s on %s":                            "%s di %s",
+	"Test notification":                   "Notifikasi percobaan",
+	"FoxTerm can show notifications.":     "FoxTerm dapat menampilkan notifikasi.",
 
 	// Notifications about members of an organization.
 	"A member":            "Seorang anggota",

@@ -17,6 +17,7 @@ import (
 	"foxterm/internal/adapter/remote/client"
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/adapter/webguard"
+	"foxterm/internal/domain/agenttools"
 	"foxterm/internal/domain/browser"
 	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/files"
@@ -180,6 +181,9 @@ func (a *App) EditorsFound() []editor.Editor {
 func (a *App) ProjectsOf(computer string, projects []session.Project) {
 	a.prefs.keepMuted(computer, projects)
 }
+
+// AgentTool reports whether the user lets agents on this computer use a tool. The answer can change at any time.
+func (a *App) AgentTool(name agenttools.Name) bool { return a.prefs.get().AgentTools.On(name) }
 
 // These pass something on to the page. Nothing that can call them runs before Open.
 

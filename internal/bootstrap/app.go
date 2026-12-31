@@ -188,7 +188,7 @@ func runApp(build Build) error {
 	// After that, or it would first tell the others that nothing is shared here.
 	sharing.start()
 	go func() {
-		if err := control.Serve(listener, manager, client.NewAgents(computers), window, window.Show); !errors.Is(err, net.ErrClosed) {
+		if err := control.Serve(listener, manager, client.NewAgents(computers), window, window.AgentTool, window.Show); !errors.Is(err, net.ErrClosed) {
 			log.Print(err)
 		}
 	}()

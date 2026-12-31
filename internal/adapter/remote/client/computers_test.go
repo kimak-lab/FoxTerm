@@ -115,7 +115,7 @@ func TestTwoApps(t *testing.T) {
 	}
 
 	// Agents on this computer only see its own terminals.
-	list, err := control.NewClient(filepath.Join(filepath.Dir(near.socket), "s")).List(t.Context())
+	list, _, err := control.NewClient(filepath.Join(filepath.Dir(near.socket), "s")).List(t.Context())
 	if err != nil || len(list) != 1 || strings.Contains(list[0].ID, ":") {
 		t.Errorf("%+v %v", list, err)
 	}

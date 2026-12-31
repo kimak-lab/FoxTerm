@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"foxterm/internal/domain/agenttools"
 	"foxterm/internal/domain/browser"
 	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/locale"
@@ -32,6 +33,8 @@ type SettingsState struct {
 	Detected settings.Programs `json:"detected"`
 	// Browsers are the ones found on this computer, also those that cannot be used.
 	Browsers []browser.Browser `json:"browsers"`
+	// AgentTools are all tools that agents can get, with their defaults.
+	AgentTools []agenttools.Tool `json:"agentTools"`
 }
 
 // SettingsSystem is what the settings need of this computer.
@@ -116,7 +119,7 @@ func (s *SettingsService) Get() SettingsState {
 	browsers := s.findBrowsers()
 	return SettingsState{
 		Settings: current, Dark: s.dark(current.Theme), Locale: locale.Resolve(current.Locale, s.systemLocale),
-		Detected: s.system.Programs(browsers), Browsers: browsers,
+		Detected: s.system.Programs(browsers), Browsers: browsers, AgentTools: agenttools.All(),
 	}
 }
 

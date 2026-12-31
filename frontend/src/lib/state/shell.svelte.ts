@@ -3,7 +3,7 @@ import type { Place } from '#lib/domain/order.ts';
 import type { Question } from '#lib/domain/question.ts';
 import type { LoopbackLink } from '#lib/domain/links.ts';
 import { errorText } from '#lib/domain/errors.ts';
-import { openTarget, type Target } from '#lib/domain/open.ts';
+import { mayShow, openTarget, type AgentShow, type Target } from '#lib/domain/open.ts';
 import { labelOf, type Place as OrganizationPlace } from '#lib/domain/focus.ts';
 import type { Computer, Info, Membership, Project, TeamComputer, Update } from '#lib/domain/types.ts';
 import { Kind, OrganizationsService, SessionService, Status } from '#lib/infra/backend.ts';
@@ -68,6 +68,12 @@ class Shell {
 	/** A clicked link to a port of another computer, in one of its terminals. */
 	portLink = $state.raw<{ terminalId: string; link: LoopbackLink }>();
 	question = $state.raw<Question>();
+	/** The session that an agent wants to show while the user is busy. */
+	offered = $state.raw<AgentShow>();
+	/** The terminal that an agent has just pointed at, by ID. */
+	pointed = $state<string>();
+	#key = 0;
+	#pointing: ReturnType<typeof setTimeout> | undefined;
 	updating = $state.raw<Update>();
 	error = $state('');
 	/** The buttons of the header that get the focus back. */
@@ -83,6 +89,51 @@ class Shell {
 	filesCover = $derived(!!this.files?.open && this.files.maximized);
 	/** Whether the files panel or the browser panel is over the terminals. */
 	covered = $derived(this.filesCover || (this.browserOpen && browserPanel.maximized));
+
+	/** Follows when the user presses a key anywhere. Returns a function that stops it. */
+	watchKeys() {
+		const pressed = () => (this.#key = Date.now());
+		addEventListener('keydown', pressed, true);
+		return () => removeEventListener('keydown', pressed, true);
+	}
+
+	/** An agent wants to show a session. Typing never moves there by itself. */
+	async agentShows(show: AgentShow) {
+		const find = () => projects.local.find((p) => p.id === show.projectId)?.terminals?.find((x) => x.name === show.name);
+		// The page can hear of a session that has just been opened a moment later.
+		for (let i = 0; i < 10 && !find(); i++) await new Promise((done) => setTimeout(done, 200));
+		const info = find();
+		if (!info) return;
+		const dialogOpen = !!document.querySelector('[role=dialog], [role=alertdialog]');
+		if (!mayShow({ now: Date.now(), key: this.#key, settingsOpen: this.settingsOpen, dialogOpen, following: follow.active })) {
+			this.offered = show;
+			return;
+		}
+		this.offered = undefined;
+		const covered = projects.maximized && projects.maximized.id !== info.id;
+		if (info.projectId !== projects.project?.id || show.maximize || covered || this.covered) {
+			// What had the focus can be hidden now, and must not get what the user types next.
+			if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+			this.uncover();
+			projects.reveal(info.projectId);
+			projects.select(info);
+			if (show.maximize) projects.maximize(info.name);
+		}
+		clearTimeout(this.#pointing);
+		this.pointed = info.id;
+		this.#pointing = setTimeout(() => (this.pointed = undefined), 2500);
+		await tick();
+		document.querySelector(`[data-tile="${CSS.escape(info.name)}"]`)?.scrollIntoView({ block: 'nearest' });
+	}
+
+	/** The user agrees to look at the session that an agent wanted to show. */
+	async showOffered() {
+		const show = this.offered;
+		this.offered = undefined;
+		if (!show) return;
+		await this.openNotified(show);
+		if (show.maximize && projects.current?.name === show.name) projects.maximize(show.name);
+	}
 
 	/** The user has clicked a notification. */
 	async openNotified(target: Target) {

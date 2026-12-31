@@ -10,8 +10,10 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
+	"foxterm/internal/domain/agenttools"
 	"foxterm/internal/domain/delegate"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/shown"
@@ -24,6 +26,8 @@ var ErrNotRunning = errors.New("The FoxTerm app is not running.")
 // errOldApp means the running app does not know the requested operation.
 var errOldApp = errors.New("The running app is an older version without support for this. Ask the user to update or restart it.")
 
+var errNoWindow = errors.New("This FoxTerm has no window.")
+
 var errNoOrganizations = errors.New("This FoxTerm has no organizations.")
 
 type request struct {
@@ -34,9 +38,13 @@ type request struct {
 	Keys    []string      `json:"keys,omitempty"`
 	History int           `json:"history,omitempty"`
 	Timeout time.Duration `json:"timeout,omitempty"`
-	Pids    []int         `json:"pids,omitempty"`
-	Event   session.Event `json:"event"`
-	Remote  remoteRequest `json:"remote,omitzero"`
+	// Maximize is for show-session.
+	Maximize bool          `json:"maximize,omitempty"`
+	Pids     []int         `json:"pids,omitempty"`
+	Event    session.Event `json:"event"`
+	Remote   remoteRequest `json:"remote,omitzero"`
+	// Tool is the one that the agent has called, or "" from a version before the user could turn them off.
+	Tool agenttools.Name `json:"tool,omitempty"`
 }
 
 // Project is one in the list for agents. Its organization is not in session.Project, which other computers get too.
@@ -51,29 +59,42 @@ type response struct {
 	Project  session.Project `json:"project,omitzero"`
 	Projects []Project       `json:"projects,omitempty"`
 	List     []session.Info  `json:"list,omitempty"`
-	Screen   string          `json:"screen,omitempty"`
-	Child    bool            `json:"child,omitempty"`
-	Remote   remoteResponse  `json:"remote,omitzero"`
-	Error    string          `json:"error,omitempty"`
+	// Shells are the ones that agents have opened. Shell is one of them.
+	Shells []session.AgentShell `json:"shells,omitempty"`
+	Shell  session.AgentShell   `json:"shell,omitzero"`
+	Screen string               `json:"screen,omitempty"`
+	Child  bool                 `json:"child,omitempty"`
+	Remote remoteResponse       `json:"remote,omitzero"`
+	Error  string               `json:"error,omitempty"`
 
 	Organizations []shown.Organization `json:"organizations,omitempty"`
 }
 
 // whileLocked are the operations that also work while FoxTerm is locked. Agents get an error from all others, so that not even
 // the names of projects leave the app.
-var whileLocked = map[string]bool{"hook": true, "in-child": true, "show": true, "stop": true}
+var whileLocked = map[string]bool{"hook": true, "in-child": true, "show": true, "stop": true, "shell-stop": true}
 
-// Serve handles requests until the listener is closed. remote reaches the other computers of the user,
+// Serve handles requests until the listener is closed. tools says which ones the user lets agents use, and nil stands for
+// the defaults. remote reaches the other computers of the user,
 // or is nil, and so can window, for the organizations. show is called when the app is opened again.
-func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, window shown.Window, show func()) error {
+func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, window shown.Window, tools func(agenttools.Name) bool, show func()) error {
+	if tools == nil {
+		tools = agenttools.Choices(nil).On
+	}
 	mux := http.NewServeMux()
 	handle := func(op string, fn func(context.Context, request, *response) error) {
+		if !noTool[op] && len(toolsOf[op]) == 0 {
+			panic("no tool uses " + op)
+		}
 		mux.HandleFunc("POST /"+op, func(w http.ResponseWriter, r *http.Request) {
 			var in request
 			var out response
 			err := json.NewDecoder(r.Body).Decode(&in)
 			if err == nil && !whileLocked[op] {
 				err = m.Locked()
+			}
+			if err == nil {
+				err = checkTool(tools, op, in.Tool)
 			}
 			if err == nil {
 				err = fn(r.Context(), in, &out)
@@ -85,6 +106,8 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 			_ = json.NewEncoder(w).Encode(out)
 		})
 	}
+	// shells reports whether agents may use the shells that they have opened. Without any tool for that, they do not hear of them.
+	shells := func() bool { return slices.ContainsFunc(agenttools.InGroup(agenttools.Shells), tools) }
 	handle("create-project", func(_ context.Context, in request, out *response) (err error) {
 		out.Project, err = m.CreateProject(in.Name, in.Cwd)
 		return err
@@ -169,12 +192,57 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 		out.Screen, err = m.Screen(in.Name, in.History)
 		return err
 	})
-	handle("list", func(_ context.Context, _ request, out *response) error {
+	handle("list", func(_ context.Context, in request, out *response) error {
+		// Earlier versions also use it to find out whether the app runs, so it must not fail.
+		if in.Tool == "" && !tools(agenttools.List) {
+			return nil
+		}
 		out.List = m.List()
+		if shells() {
+			out.Shells = m.AgentShells()
+		}
 		return nil
 	})
 	handle("stop", func(_ context.Context, in request, out *response) (err error) {
 		out.Info, err = m.Stop(in.Name)
+		return err
+	})
+	// show opens the window for another process of the app, so this has another name than its tool.
+	handle("show-session", func(_ context.Context, in request, out *response) (err error) {
+		if window == nil {
+			return errNoWindow
+		}
+		out.Info, err = m.Session(in.Name)
+		if err != nil && shells() {
+			if s, missing := m.AgentShell(in.Name); missing == nil {
+				out.Info, err = s.Info, nil
+			}
+		}
+		if err == nil {
+			window.ShowTerminal(out.Info.ProjectID, out.Info.Name, in.Maximize)
+		}
+		return err
+	})
+	handle("shell-start", func(ctx context.Context, in request, out *response) (err error) {
+		out.Shell, err = m.StartShell(ctx, in.Name, in.Cwd)
+		return err
+	})
+	handle("shell-run", func(ctx context.Context, in request, out *response) (err error) {
+		out.Shell, err = m.RunInShell(ctx, in.Name, in.Text, in.Timeout)
+		return err
+	})
+	handle("shell-wait", func(ctx context.Context, in request, out *response) (err error) {
+		out.Shell, err = m.WaitShell(ctx, in.Name, in.Timeout)
+		return err
+	})
+	handle("shell-screen", func(_ context.Context, in request, out *response) (err error) {
+		if out.Shell, err = m.AgentShell(in.Name); err == nil {
+			out.Screen, err = m.ShellScreen(in.Name, in.History)
+		}
+		return err
+	})
+	handle("shell-stop", func(_ context.Context, in request, out *response) (err error) {
+		out.Info, err = m.StopShell(in.Name)
 		return err
 	})
 	handle("hook", func(_ context.Context, in request, _ *response) error {
@@ -215,6 +283,7 @@ func NewClient(path string) *Client {
 }
 
 func (c *Client) call(ctx context.Context, op string, in request) (response, error) {
+	in.Tool = toolFrom(ctx)
 	body, err := json.Marshal(in)
 	if err != nil {
 		return response{}, err
@@ -343,13 +412,56 @@ func (c *Client) Screen(ctx context.Context, name string, history int) (string, 
 	return r.Screen, err
 }
 
-func (c *Client) List(ctx context.Context) ([]session.Info, error) {
+// List returns the sessions, and the shells that agents have opened if the user lets agents use them.
+func (c *Client) List(ctx context.Context) ([]session.Info, []session.AgentShell, error) {
 	r, err := c.call(ctx, "list", request{})
-	return r.List, err
+	return r.List, r.Shells, err
+}
+
+func (c *Client) StartShell(ctx context.Context, name, cwd string) (session.AgentShell, error) {
+	in := named(name)
+	in.Cwd = cwd
+	r, err := c.call(ctx, "shell-start", in)
+	return r.Shell, err
+}
+
+// RunInShell asks the user to run a command, and waits until it is done.
+func (c *Client) RunInShell(ctx context.Context, name, command string, timeout time.Duration) (session.AgentShell, error) {
+	in := named(name)
+	in.Text, in.Timeout = command, timeout
+	r, err := c.call(ctx, "shell-run", in)
+	return r.Shell, err
+}
+
+func (c *Client) WaitShell(ctx context.Context, name string, timeout time.Duration) (session.AgentShell, error) {
+	in := named(name)
+	in.Timeout = timeout
+	r, err := c.call(ctx, "shell-wait", in)
+	return r.Shell, err
+}
+
+func (c *Client) ShellScreen(ctx context.Context, name string, history int) (session.AgentShell, string, error) {
+	in := named(name)
+	in.History = history
+	r, err := c.call(ctx, "shell-screen", in)
+	return r.Shell, r.Screen, err
+}
+
+func (c *Client) StopShell(ctx context.Context, name string) error {
+	_, err := c.call(ctx, "shell-stop", named(name))
+	return err
 }
 
 func (c *Client) Stop(ctx context.Context, name string) (session.Info, error) {
 	r, err := c.call(ctx, "stop", named(name))
+	return r.Info, err
+}
+
+// ShowSession makes the window show a session, unless the user is busy there and has to agree first.
+func (c *Client) ShowSession(ctx context.Context, name string, maximize bool) (session.Info, error) {
+	in := named(name)
+	in.Maximize = maximize
+	r, err := c.call(ctx, "show-session", in)
 	return r.Info, err
 }
 

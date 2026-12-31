@@ -11,6 +11,8 @@ var _ interface {
 	io.ReadWriteCloser
 	// Pid is the process ID of the program.
 	Pid() int
+	// AtPrompt reports whether no other program of the terminal takes the input. If that is not known, it is false.
+	AtPrompt() bool
 	Resize(cols, rows int) error
 	// Wait returns an error if the program failed. Afterwards, the output ends.
 	Wait() error

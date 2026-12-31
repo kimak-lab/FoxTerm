@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openTarget } from '../src/lib/domain/open.ts';
+import { mayShow, openTarget, TYPING } from '../src/lib/domain/open.ts';
 
 const projects = [
 	{ id: 'p1', terminals: [{ id: '1', name: 'api' }, { id: '2', name: 'web' }] },
@@ -41,4 +41,12 @@ test('without the terminal, its project is shown', () => {
 test('without the project, the page stays as it is', () => {
 	assert.deepEqual(open('p4', 'api'), { done: [], terminal: undefined });
 	assert.deepEqual(open('p1', 'api', []), { done: [], terminal: undefined });
+});
+
+test('an agent changes nothing while the user is busy', () => {
+	const idle = { now: 100_000, key: 0, settingsOpen: false, dialogOpen: false, following: false };
+	assert.ok(mayShow(idle));
+	assert.ok(mayShow({ ...idle, key: idle.now - TYPING }));
+	assert.ok(!mayShow({ ...idle, key: idle.now - TYPING + 1 }));
+	for (const busy of ['settingsOpen', 'dialogOpen', 'following']) assert.ok(!mayShow({ ...idle, [busy]: true }), busy);
 });

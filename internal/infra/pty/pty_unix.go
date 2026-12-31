@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/creack/pty"
+	"golang.org/x/sys/unix"
 )
 
 // PTY is the app's side of a terminal, and the program in it.
@@ -32,6 +33,19 @@ func size(cols, rows int) *pty.Winsize {
 func (p *PTY) Pid() int                    { return p.cmd.Process.Pid }
 func (p *PTY) Resize(cols, rows int) error { return pty.Setsize(p.File, size(cols, rows)) }
 func (p *PTY) Wait() error                 { return p.cmd.Wait() }
+
+// AtPrompt looks at the process group in the foreground. A shell gives each program that it runs a group of its own.
+func (p *PTY) AtPrompt() bool {
+	conn, err := p.SyscallConn()
+	if err != nil {
+		return false
+	}
+	group := 0
+	if conn.Control(func(fd uintptr) { group, err = unix.IoctlGetInt(int(fd), unix.TIOCGPGRP) }) != nil || err != nil {
+		return false
+	}
+	return group == p.Pid()
+}
 
 // The program leads its own process group, so its children get the signals too.
 func (p *PTY) Hangup() { _ = syscall.Kill(-p.Pid(), syscall.SIGHUP) }

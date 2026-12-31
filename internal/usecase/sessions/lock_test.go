@@ -17,12 +17,12 @@ import (
 var open = map[string]string{
 	"Locked": "says it", "CloseViewers": "is for locking",
 	"Hook": "comes from the running programs", "HasAgent": "finds out who asks",
-	"Stop": "ends something", "Remove": "ends something", "Shutdown": "ends everything", "Withdraw": "ends a question",
+	"Stop": "ends something", "StopShell": "ends something", "Remove": "ends something", "Shutdown": "ends everything", "Withdraw": "ends a question",
 	"Disconnected": "takes something away", "Limit": "takes something away",
 	"Configure": "is for the settings", "Changed": "only tells the app", "MustConfirm": "asks a policy", "SharedAsked": "is about a draft that cannot be sent",
 	"Relocate": "needs HoldFolder first",
 	// The app itself needs these all the time. What shows them to somebody has to ask Locked, such as package control.
-	"Projects": "app", "List": "app", "Modes": "app", "Controls": "app", "Busy": "app", "Delegated": "app", "TerminalsIn": "app",
+	"Projects": "app", "List": "app", "AgentShells": "app", "Modes": "app", "Controls": "app", "Busy": "app", "Delegated": "app", "TerminalsIn": "app",
 }
 
 func TestLocked(t *testing.T) {

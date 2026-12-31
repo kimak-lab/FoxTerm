@@ -1,6 +1,7 @@
 package pty
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -163,7 +164,25 @@ func limitJob(job windows.Handle, flags uint32) error {
 	return err
 }
 
-func (p *PTY) Pid() int                       { return p.pid }
+func (p *PTY) Pid() int { return p.pid }
+
+// AtPrompt looks for programs that the shell has started. Windows has no foreground program, so one that stays open in a window
+// of its own counts too.
+func (p *PTY) AtPrompt() bool {
+	list, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(list)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(list, &entry); err == nil; err = windows.Process32Next(list, &entry) {
+		if entry.ParentProcessID == uint32(p.pid) {
+			return false
+		}
+	}
+	return errors.Is(err, windows.ERROR_NO_MORE_FILES)
+}
+
 func (p *PTY) Write(data []byte) (int, error) { return p.in.Write(data) }
 
 func (p *PTY) Read(buf []byte) (int, error) {

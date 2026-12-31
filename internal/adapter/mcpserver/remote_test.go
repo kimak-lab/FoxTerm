@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"foxterm/internal/domain/agenttools"
 )
 
 // aboutNotifications matches the names and descriptions of tools for desktop notifications.
@@ -251,6 +253,10 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 	want := []string{"remote_list", "remote_prompt", "remote_read", "remote_run", "remote_send", "remote_start", "remote_stop", "remote_wait", "remote_wait_any"}
 	if !slices.Equal(remote, want) {
 		t.Errorf("%q", remote)
+	}
+	// What an agent reads about the shells says nothing of these either.
+	if more, _ := names(connectWith(t, h.client, false, false, everyTool)); len(more) != len(local)+len(agenttools.InGroup(agenttools.Shells)) {
+		t.Errorf("with shells, there is %q", more)
 	}
 	// Sessions of FoxTerm have no tools at all.
 	if local, remote := names(connectTo(t, h.client, true, true)); len(local)+len(remote) > 0 {

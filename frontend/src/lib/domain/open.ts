@@ -29,3 +29,24 @@ export function openTarget<T extends { name: string }>(target: Target, page: Pag
 	else page.show(project.id);
 	return terminal;
 }
+
+/** What an agent wants the window to show. */
+export interface AgentShow extends Target {
+	maximize: boolean;
+}
+
+/** How long the user counts as typing after the last key. */
+export const TYPING = 5000;
+
+/** What the user is doing in the window. The times are in milliseconds. */
+export interface Activity {
+	now: number;
+	/** When a key was last pressed, 0 for never. */
+	key: number;
+	settingsOpen: boolean;
+	dialogOpen: boolean;
+	following: boolean;
+}
+
+/** Whether an agent may change what the window shows. Otherwise the user could type into something else than they think, or lose their place. */
+export const mayShow = (a: Activity) => !(a.settingsOpen || a.dialogOpen || a.following || (a.key > 0 && a.now - a.key < TYPING));

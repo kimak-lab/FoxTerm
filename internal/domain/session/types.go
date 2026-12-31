@@ -104,7 +104,9 @@ type Info struct {
 	Controller string `json:"controller"`
 	// Origin is the computer whose agent opened the session, or nil if it was not opened from another one.
 	Origin *Origin `json:"origin,omitempty"`
-	// Question is what Confirm is about, if an agent on another computer asks.
+	// ByAgent means that the terminal is a shell that an agent on its computer opened, and that agents there can read it.
+	ByAgent bool `json:"byAgent,omitempty"`
+	// Question is what Confirm is about, if an agent on another computer asks, or one that wants to run a command in a shell.
 	Question *SendQuestion `json:"question,omitempty"`
 	// Unsent is why the last text of an agent on another computer was not sent, or "".
 	Unsent Unsent `json:"unsent,omitempty"`

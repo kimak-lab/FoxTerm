@@ -14,6 +14,7 @@ export {
 	WorktreeService
 } from '../../../bindings/foxterm/internal/adapter/ui';
 export { Status as Connection } from '../../../bindings/foxterm/internal/adapter/remote/client';
+export { Group as AgentToolGroup, Name as AgentToolName } from '../../../bindings/foxterm/internal/domain/agenttools';
 export { AgentMode, Role as ShareRole } from '../../../bindings/foxterm/internal/domain/access';
 export { Install, Kind as BrowserKind } from '../../../bindings/foxterm/internal/domain/browser';
 export { Extension, Kind as ScreenKind } from '../../../bindings/foxterm/internal/domain/screen';

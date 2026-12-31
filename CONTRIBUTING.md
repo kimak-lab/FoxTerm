@@ -76,7 +76,8 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/domain/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
 | `internal/domain/editor` | What an editor is started with to open a project, also one on another computer |
 | `internal/domain/access` | Which devices may connect, and what each may do |
-| `internal/domain/shown` | All that agents know about organizations: their names, which one the window shows, and which one a project belongs to |
+| `internal/domain/agenttools` | The MCP tools, their groups, and which ones are on by default |
+| `internal/domain/shown` | What agents can do with the window, and all that they know about organizations: their names, which one the window shows, and which one a project belongs to |
 | `internal/domain/org` | The servers that the user is signed in to, and what their addresses and invitations look like |
 | `internal/usecase/sessions` | The running terminals: starting them, typing, control, and storing projects |
 | `internal/usecase/{comments,devices,worktrees,notices}` | Comments on sessions, approved devices, worktrees of sessions, and what notifications say |
@@ -150,7 +151,9 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 ## Rules to keep in mind
 
 - The protocol in `internal/adapter/control` must stay compatible with the previous release, because MCP servers that are already running keep using the old version after an update.
-- Agents must not be able to answer permission dialogs, open shells, or change settings over MCP. Add a test when you change these guards.
+- Agents must not be able to answer permission dialogs, reach a shell of the user, or change settings over MCP. Add a test when you change these guards.
+- An agent only reaches shells that it opened itself (`internal/usecase/sessions/agentshell.go`), if the user has turned on the tools for them, which are off by default. The user is asked about every command and sees all of it, whatever the other settings say. Never add a tool that types or presses keys there, and never type while a program runs: that could answer a question that is for the user. If `Process.AtPrompt` is not sure, it says no.
+- `internal/domain/agenttools` lists every tool of the MCP server, or `TestEveryToolIsInTheSettings` fails. The app refuses a tool that is off, not the MCP server, which can be older: each new operation of `internal/adapter/control` needs an entry in `toolsOf`, or in `noTool` if it is not for agents. The MCP server only reads the settings, and never writes or moves the file.
 - A repository can name programs that Git runs: hooks, also from config, filters, `core.fsmonitor`, and transports. `internal/infra/worktree` runs Git only through `Store.git`, which turns them off, and its tests use a hostile repository. Run them with `FOXTERM_TEST_GIT` set to a newer Git too, if your Git is older than 2.54.
 - `internal/infra/worktree` deletes files. It only ever removes a folder that it made, right after showing the user what is in it, and never a branch without a question of its own. Agents and other computers must not reach it.
 - Agents must not reach remote access either: `internal/adapter/mcpserver` and `internal/adapter/control` must not use the packages for remote access or the settings of any layer. They only reach other computers through the interface in `internal/domain/delegate`, which must never get anything for approving devices, allowing agents, settings, or raw input to a terminal.

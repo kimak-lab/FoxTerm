@@ -17,6 +17,8 @@ class Settings {
 	locale = $derived<Locale>(this.#state?.locale === 'id' ? 'id' : 'en');
 	/** The browsers on this computer, also those that cannot be used. */
 	browsers = $derived(this.#state.browsers ?? []);
+	/** All tools that agents can get, with their defaults. */
+	agentTools = $derived(this.#state.agentTools ?? []);
 
 	constructor() {
 		useLocale(() => this.locale);

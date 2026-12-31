@@ -21,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"foxterm/internal/adapter/control"
+	"foxterm/internal/domain/agenttools"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/fakecli"
 	"foxterm/internal/infra/agentcli"
@@ -104,7 +105,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, &computers{}, nil, func() {})
+	go control.Serve(l, m, &computers{}, nil, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	c := control.NewClient(address)
 	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false), locked: &locked}
@@ -125,7 +126,7 @@ func TestLocked(t *testing.T) {
 		"wait": {"name": name}, "screen": {"name": name}, "resume": {"name": name}, "rename": {"name": name, "new_name": "b"},
 		"create_project": {"path": t.TempDir()}, "update_project": {"name": "x", "new_name": "b"}, "delete_project": {"name": "x"}, "list": {}, "list_projects": {},
 		"list_organizations": {}, "switch_organization": {"name": "Acme"},
-		"run": {"name": name, "text": "x"}, "wait_any": {"names": []string{name}}, "remote_list": {},
+		"run": {"name": name, "text": "x"}, "wait_any": {"names": []string{name}}, "remote_list": {}, "show": {"name": name},
 	}
 	n := 0
 	for _, tool := range tools.Tools {
@@ -155,8 +156,16 @@ func connect(t *testing.T, c *control.Client, child bool) *mcp.ClientSession {
 
 func connectTo(t *testing.T, c *control.Client, child, remote bool) *mcp.ClientSession {
 	t.Helper()
+	return connectWith(t, c, child, remote, nil)
+}
+
+// everyTool is for a server that offers all tools, also the ones that are off by default.
+func everyTool(agenttools.Name) bool { return true }
+
+func connectWith(t *testing.T, c *control.Client, child, remote bool, tools func(agenttools.Name) bool) *mcp.ClientSession {
+	t.Helper()
 	a, b := mcp.NewInMemoryTransports()
-	server := New("test", c, func(context.Context) error { return nil }, child, remote)
+	server := New("test", c, func(context.Context) error { return nil }, child, remote, tools)
 	if _, err := server.Connect(t.Context(), a, nil); err != nil {
 		t.Fatal(err)
 	}

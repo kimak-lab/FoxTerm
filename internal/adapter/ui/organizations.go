@@ -58,6 +58,19 @@ func (s *OrganizationsService) Choices() ([]orgs.Choice, error) { return s.orgs.
 // Show keeps which organization the window shows.
 func (s *OrganizationsService) Show(account, org string) error { return s.orgs.Show(account, org) }
 
+// AgentShow is the data of the "session-shown" event. The page finds the terminal by its name, as after a click on a
+// notification.
+type AgentShow struct {
+	ProjectID string `json:"projectId"`
+	Name      string `json:"name"`
+	Maximize  bool   `json:"maximize"`
+}
+
+// ShowTerminal is for agents too. The page decides whether to ask the user first.
+func (a *App) ShowTerminal(projectID, name string, maximize bool) {
+	a.app.Event.Emit("session-shown", AgentShow{projectID, name, maximize})
+}
+
 // Organizations, ShowOrganization, and OrganizationOf are for agents, see shown.Window. They can only change what the
 // window shows: OrganizationsService stays with the UI.
 func (a *App) Organizations() ([]shown.Organization, error) {

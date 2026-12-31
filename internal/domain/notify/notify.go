@@ -60,6 +60,9 @@ func (n Notification) Title(lang locale.Lang) string {
 	if n.Count > 1 {
 		return locale.T(lang, "%d sessions need you", n.Count)
 	}
+	if n.Kind == WantsToSend && n.Session.ByAgent {
+		return locale.T(lang, "%s: an agent wants to run a command", n.Session.Address())
+	}
 	return locale.T(lang, phrases[n.Kind], n.Session.Address())
 }
 
@@ -194,7 +197,7 @@ func (r *Rules) Update(now time.Time, s State) time.Time {
 	var next time.Time
 	listed := map[string]bool{}
 	for _, i := range s.Sessions {
-		if !i.Kind.IsAgent() {
+		if !i.Kind.IsAgent() && !i.ByAgent {
 			continue
 		}
 		far, remote := s.Remote[i.ID]

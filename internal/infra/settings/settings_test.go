@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"foxterm/internal/domain/agenttools"
 	"foxterm/internal/domain/editor"
 	"foxterm/internal/domain/locale"
 	"foxterm/internal/domain/session"
@@ -219,5 +220,16 @@ func TestParseFonts(t *testing.T) {
 	got := parseFonts("100|Ubuntu Mono\n100|Ubuntu Mono\n|Noto Sans Mono\n0|Arial\n|Geist\n90|iosevka Term\n100|Bad\", x\n\n")
 	if want := []string{"iosevka Term", "Noto Sans Mono", "Ubuntu Mono"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// A tool that this version does not have is forgotten, and the other choices stay.
+func TestUnknownToolIsForgotten(t *testing.T) {
+	s, _, err := load(t, `{"agentTools":{"stop":false,"from_the_future":true}}`)
+	if err != nil || !reflect.DeepEqual(s.AgentTools, agenttools.Choices{agenttools.Stop: false}) {
+		t.Errorf("%+v %v", s.AgentTools, err)
+	}
+	if err := Check(settings.Settings{AgentTools: agenttools.Choices{"x": true}}, s); err == nil {
+		t.Error("an unknown tool was accepted")
 	}
 }

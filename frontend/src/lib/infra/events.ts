@@ -2,7 +2,7 @@ import { Events, Updater } from '@wailsio/runtime';
 import type { News } from '#lib/domain/control.ts';
 import type { FileChanges, FilesDropped, LanguageChange } from '#lib/domain/events.ts';
 import type { Place } from '#lib/domain/focus.ts';
-import type { Target } from '#lib/domain/open.ts';
+import type { AgentShow, Target } from '#lib/domain/open.ts';
 import type { BrowserUse, CommentCount, Computer, Control, DraftState, EditorConnections, Project, SettingsState, Someone, TeamComputer, Update } from '#lib/domain/types.ts';
 import type { Output } from '#lib/domain/updates.ts';
 
@@ -31,6 +31,8 @@ interface AppEvents {
 	projects: Project[] | null;
 	'remote-access': null;
 	'remote-computers': Computer[] | null;
+	/** An agent wants the window to show a session. */
+	'session-shown': AgentShow;
 	settings: SettingsState;
 	update: Update | null;
 }
