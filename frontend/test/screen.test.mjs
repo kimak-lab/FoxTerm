@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addInput, clipboardProblem, controlText, drawnSize, failures, leavesScreen, moveText, notches, partOf, pressAll, readScreenMessage, SHORTCUTS } from '../src/lib/domain/screen.ts';
+import { addInput, clipboardProblem, controlText, decoderProblem, drawnSize, failures, leavesScreen, moveText, notches, partOf, pressAll, readScreenMessage, SHORTCUTS } from '../src/lib/domain/screen.ts';
 
 const text = (value) => new Uint8Array([0, ...new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value))]);
 
@@ -81,6 +81,13 @@ test('says who has control', () => {
 test('gives up on a decoder that keeps failing', () => {
 	const tooMany = failures(3, 1000);
 	assert.deepEqual([tooMany(0), tooMany(500), tooMany(1400), tooMany(1450)], [false, false, false, true]);
+});
+
+test('names a package only if there is no decoder', () => {
+	assert.match(decoderProblem(new Error('no VideoDecoder'), false), /WebKitGTK 2\.44/);
+	assert.match(decoderProblem(new DOMException('No decoder found for codec vp8', 'NotSupportedError'), true), /gstreamer1\.0-plugins-good/);
+	assert.equal(decoderProblem(new DOMException('Decode error', 'EncodingError'), true), 'This computer cannot show the video: Decode error');
+	assert.equal(decoderProblem(new DOMException('', 'EncodingError'), true), 'This computer cannot show the video: EncodingError');
 });
 
 test('says why nothing can be copied between the two computers', () => {

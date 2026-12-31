@@ -283,7 +283,7 @@ See the whole screen of the host in a window of the client, and use its mouse an
 > [!WARNING]
 > A device that opens the screen sees everything on it, not only FoxTerm: messages, passwords that are shown, and other apps. With control, it can do what you can do at the computer. After you have set this up, every device that you have approved can open the screen at any time, also when nobody is at the host.
 
-Only Linux with Wayland can share its screen. It has been checked in a GNOME 50 session without a monitor. It has not been tried on a real desktop, with several monitors, or on KDE Plasma yet. The client needs no more than FoxTerm, but only a Linux client has been tested.
+Only Linux with Wayland can share its screen. It has been checked in a GNOME 50 session without a monitor. It has not been tried on a real desktop, with several monitors, or on KDE Plasma yet. The client needs no more than FoxTerm, but only a Linux client has been tested. It decodes the video without its GPU, because WebKitGTK shows nothing with the decoder of some Intel GPUs.
 
 ### Set it up
 

@@ -1,16 +1,10 @@
 import { Stream } from '#lib/infra/desktop.ts';
-import { t, type Key } from '#lib/domain/i18n/index.ts';
-import { addInput, failures, readScreenMessage, type FileMove, type Pointer, type ScreenInput, type ScreenNews, type ScreenPicture } from '#lib/domain/screen.ts';
+import { t } from '#lib/domain/i18n/index.ts';
+import { addInput, decoderProblem, failures, readScreenMessage, type FileMove, type Pointer, type ScreenInput, type ScreenNews, type ScreenPicture } from '#lib/domain/screen.ts';
 
 /** How long moves wait for more of them. Keys and buttons do not wait. */
 const MOVE_EVERY = 8;
 const POINT_EVERY = 40;
-
-/** Why there is nothing more to see. Keys, which are translated where they are shown. */
-const FAILURES = {
-	decoder: 'This computer cannot show the video. On Linux, WebKitGTK needs the package gstreamer1.0-plugins-good, and FoxTerm a restart after that.',
-	ended: 'The connection has ended. Close this window and open the screen again.'
-} satisfies Record<string, Key>;
 
 /** The screen of another computer, for a window that shows nothing else. */
 export class RemoteScreen {
@@ -23,13 +17,13 @@ export class RemoteScreen {
 	moves = $state.raw<FileMove[]>([]);
 	/** What did not work. */
 	notice = $state('');
-	/** Why there is nothing more to see. */
-	#failed = $state<Key | ''>('');
+	/** Says why there is nothing more to see, in the language of the page at that time. */
+	#failed = $state.raw<() => string>();
 	/** The size of what is shown, or 0 while there is nothing to see. */
 	size = $state.raw({ width: 0, height: 0 });
 
 	get failed() {
-		return this.#failed ? t(this.#failed) : '';
+		return this.#failed?.() ?? '';
 	}
 
 	readonly info = $derived(this.news?.status === 'on' ? this.news.screen : undefined);
@@ -68,7 +62,7 @@ export class RemoteScreen {
 		stream.onclose = () => {
 			this.#ready = false;
 			this.#forget();
-			this.#failed ||= FAILURES.ended;
+			this.#failed ??= () => t('The connection has ended. Close this window and open the screen again.');
 		};
 		this.#stream = stream;
 		const visible = () => this.#tellVisible();
@@ -221,8 +215,9 @@ export class RemoteScreen {
 	#broken(error: unknown) {
 		console.error('the video cannot be decoded', error);
 		this.#dropDecoder();
-		if (typeof VideoDecoder === 'undefined' || this.#tooMany(performance.now())) {
-			this.#failed = FAILURES.decoder;
+		const supported = typeof VideoDecoder !== 'undefined';
+		if (!supported || this.#tooMany(performance.now())) {
+			this.#failed = () => decoderProblem(error, supported);
 			this.size = { width: 0, height: 0 };
 		}
 	}

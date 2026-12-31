@@ -80,8 +80,9 @@ func runApp(build Build) error {
 		return err
 	}
 
-	// Captured before Wails can add variables of its own.
+	// Captured before SetupVideo and Wails add variables of their own.
 	env := os.Environ()
+	local.SetupVideo()
 	trees, err := openWorktrees(data, env)
 	if err != nil {
 		return err

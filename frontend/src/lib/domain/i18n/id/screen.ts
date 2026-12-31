@@ -18,9 +18,13 @@ export const screen = {
 	'Copying {what} to {name}: {done} of {size}': 'Menyalin {what} ke {name}: {done} dari {size}',
 	'Copying {what} from {name}: {done} of {size}': 'Menyalin {what} dari {name}: {done} dari {size}',
 
-	// state/screen.svelte.ts
+	'This computer cannot show the video, because its web view is too old. On Linux, FoxTerm needs WebKitGTK 2.44 or newer for this.':
+		'Komputer ini tidak bisa menampilkan video, karena web view-nya terlalu lama. Di Linux, FoxTerm memerlukan WebKitGTK 2.44 atau yang lebih baru untuk ini.',
 	'This computer cannot show the video. On Linux, WebKitGTK needs the package gstreamer1.0-plugins-good, and FoxTerm a restart after that.':
 		'Komputer ini tidak bisa menampilkan video. Di Linux, WebKitGTK memerlukan paket gstreamer1.0-plugins-good, lalu FoxTerm perlu dijalankan ulang.',
+	'This computer cannot show the video: {error}': 'Komputer ini tidak bisa menampilkan video: {error}',
+
+	// state/screen.svelte.ts
 	'The connection has ended. Close this window and open the screen again.': 'Koneksi sudah berakhir. Tutup jendela ini lalu buka layarnya lagi.',
 
 	// state/screen-sharing.svelte.ts

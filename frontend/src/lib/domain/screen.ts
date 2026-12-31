@@ -187,6 +187,14 @@ export function moveText(m: FileMove, name: string) {
 	return m.toHost ? t('Copying {what} to {name}: {done} of {size}', args) : t('Copying {what} from {name}: {done} of {size}', args);
 }
 
+/** Why the video cannot be shown. Only a decoder that does not exist is a matter of packages. */
+export function decoderProblem(error: unknown, supported: boolean) {
+	if (!supported) return t('This computer cannot show the video, because its web view is too old. On Linux, FoxTerm needs WebKitGTK 2.44 or newer for this.');
+	if (error instanceof Error && error.name === 'NotSupportedError')
+		return t('This computer cannot show the video. On Linux, WebKitGTK needs the package gstreamer1.0-plugins-good, and FoxTerm a restart after that.');
+	return t('This computer cannot show the video: {error}', { error: error instanceof Error ? error.message || error.name : String(error) });
+}
+
 /** Remembers failures of the decoder, and tells when there are too many to go on. */
 export function failures(limit = 3, within = 10_000) {
 	let times: number[] = [];
