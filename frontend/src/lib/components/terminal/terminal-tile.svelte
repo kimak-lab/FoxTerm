@@ -30,7 +30,7 @@
 	import { atTerminal, nameOf, typingText } from '#lib/domain/people.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { presence } from '#lib/state/presence.svelte.ts';
-	import { agentLabel, needsYou, statusColor, statusLabel } from '#lib/state/labels.ts';
+	import { agentLabel, needsYou, openLabel, statusColor, statusLabel } from '#lib/state/labels.ts';
 	import { errorText } from '#lib/domain/errors.ts';
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { answerControl, askControl, focusTerminal, pasteInto, setControlled, setQuestion, setViewOnly, showTerminal, takeControl } from '#lib/state/terminal.ts';
@@ -86,7 +86,6 @@
 	const offline = $derived((projects.computerOf(id)?.status ?? Connection.Online) !== Connection.Online);
 	const active = $derived(projects.current?.name === info.name);
 	const maximized = $derived(projects.maximized?.name === info.name);
-	const openLabel = $derived(info.resumable ? t('Continue conversation') : t('Reopen'));
 	/** Set while control of the typing concerns the user: another person has it, or asks for the user's. */
 	const control = $derived(offline || viewOnly ? undefined : controls.of(info.id));
 	const choice = $derived(control && controlChoice(control));
@@ -340,7 +339,7 @@
 	{:else if info.status === Status.Ended}
 		<div class="bg-muted/50 flex items-center gap-3 border-b px-3 py-1 text-xs" role="status">
 			{info.kind === Kind.Shell ? t('Shell ended.') : t('Session ended.')}
-			<Button variant="outline" size="xs" disabled={opening} onclick={open}>{openLabel}</Button>
+			<Button variant="outline" size="xs" disabled={opening} onclick={open}>{openLabel(info)}</Button>
 		</div>
 	{/if}
 
@@ -360,7 +359,7 @@
 						{/if}
 					</Empty.Description>
 				</Empty.Header>
-				{#if !viewOnly}<Button size="sm" disabled={opening} onclick={open}>{openLabel}</Button>{/if}
+				{#if !viewOnly}<Button size="sm" disabled={opening} onclick={open}>{openLabel(info)}</Button>{/if}
 			</Empty.Root>
 		{:else}
 			{#key id}

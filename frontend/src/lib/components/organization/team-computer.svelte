@@ -9,6 +9,7 @@
 	import type { Info, Project, TeamComputer } from '#lib/domain/types.ts';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import TerminalMenu from '#lib/components/terminal/terminal-menu.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { projectRoleName, teamName, wayLabel } from '#lib/domain/sharing.ts';
 	import { connectionLabel, statusColor, statusLabel } from '#lib/state/labels.ts';
@@ -102,15 +103,24 @@
 				<Sidebar.MenuSub class="mr-0 pr-0">
 					{#each p.terminals ?? [] as info (info.id)}
 						<Sidebar.MenuSubItem>
-							<Sidebar.MenuSubButton size="sm" isActive={!settingsOpen && p.id === projects.project?.id && info.name === projects.current?.name}>
-								{#snippet child({ props })}
-									<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => onselect(info)}>
-										<KindIcon kind={info.kind} named />
-										<span class="truncate">{info.name}</span>
-										<span class={cn('ml-auto shrink-0', statusColor(info))}>{statusLabel(info.status)}</span>
-									</button>
+							<TerminalMenu terminal={info}>
+								{#snippet trigger({ props: menu })}
+									<Sidebar.MenuSubButton
+										{...menu}
+										class={cn(menu.class as string, 'data-open:bg-sidebar-accent')}
+										size="sm"
+										isActive={!settingsOpen && p.id === projects.project?.id && info.name === projects.current?.name}
+									>
+										{#snippet child({ props })}
+											<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => onselect(info)}>
+												<KindIcon kind={info.kind} named />
+												<span class="truncate">{info.name}</span>
+												<span class={cn('ml-auto shrink-0', statusColor(info))}>{statusLabel(info.status)}</span>
+											</button>
+										{/snippet}
+									</Sidebar.MenuSubButton>
 								{/snippet}
-							</Sidebar.MenuSubButton>
+							</TerminalMenu>
 						</Sidebar.MenuSubItem>
 					{:else}
 						<li class="text-muted-foreground px-2 py-1 text-xs">{t('No terminals yet')}</li>

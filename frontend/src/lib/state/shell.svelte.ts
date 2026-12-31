@@ -51,6 +51,8 @@ class Shell {
 	creatingIn = $state.raw<Project>();
 	renaming = $state.raw<Project>();
 	relocating = $state.raw<Project>();
+	/** The terminal of this computer that gets another name. */
+	renamingTerminal = $state.raw<Info>();
 	/** The project whose worktrees are listed. */
 	worktreesOf = $state.raw<Project>();
 	/** The worktree that the user is asked about removing. */
@@ -197,6 +199,28 @@ class Shell {
 		});
 	}
 
+	/** Opens a saved or ended terminal again. */
+	async openTerminal(info: Info) {
+		this.settingsOpen = false;
+		await this.attempt(async () => {
+			const next = await SessionService.Open(info.id);
+			projects.select(next);
+			focusTerminal(next.id);
+		});
+	}
+
+	/** Puts a terminal over the grid of its project, or back into it. */
+	maximize(info: Info) {
+		this.settingsOpen = false;
+		const maximized = projects.maximized?.id === info.id;
+		projects.select(info);
+		projects.maximize(maximized ? undefined : info.name);
+	}
+
+	copy(text: string) {
+		return this.attempt(() => Clipboard.SetText(text));
+	}
+
 	/** A link in a terminal of somebody else, who decides what it looks like. */
 	askLink(url: string, open: () => Promise<unknown>) {
 		this.question = { title: t('Open this link?'), description: url, action: t('Open link'), run: open };
@@ -270,7 +294,7 @@ class Shell {
 		changeFolder: (p) => (this.relocating = p),
 		worktrees: (p) => (this.worktreesOf = p),
 		openFolder: (p) => this.attempt(() => SessionService.OpenProjectFolder(p.id)),
-		copyPath: (p) => this.attempt(() => Clipboard.SetText(p.path)),
+		copyPath: (p) => this.copy(p.path),
 		share: (p) => (this.sharing = p.id),
 		moveTo: (p, to) => this.moveTo(p, to),
 		moveSeveral: (p) => (this.movingProjects = { first: p.id }),

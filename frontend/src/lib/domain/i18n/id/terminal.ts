@@ -121,6 +121,14 @@ export const terminal = {
 	'Send the shared draft of {name}': 'Kirim draf bersama {name}',
 	'The draft could not be read.': 'Draf tidak dapat dibaca.',
 
+	// The menu of a terminal.
+	'Copy last answer': 'Salin jawaban terakhir',
+	'Copy resume command': 'Salin perintah untuk melanjutkan',
+	'Close terminal…': 'Tutup terminal…',
+	'Rename terminal {name}': 'Ganti nama terminal {name}',
+	'The shell keeps running.': 'Shell tetap berjalan.',
+	'Agents also use this name over MCP. The session keeps running.': 'Agen juga memakai nama ini lewat MCP. Session tetap berjalan.',
+
 	// The dialog for a new terminal.
 	'New terminal in {project} on {computer}': 'Terminal baru di {project} di {computer}',
 	'New terminal in {project}': 'Terminal baru di {project}',

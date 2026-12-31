@@ -58,6 +58,15 @@ const modes: Partial<Record<string, { value: string; label: Key }[]>> = {
 /** The permission modes the user can choose, for a terminal type. */
 export const permissionModes = (kind: string) => modes[kind]?.map(({ value, label }) => ({ value, label: t(label) }));
 
+/** What the button says that opens a saved or ended terminal again. */
+export const openLabel = (info: Info) => (info.resumable ? t('Continue conversation') : t('Reopen'));
+
+/** The command that continues the conversation outside of the app, as in session.Info.ResumeCommand. "" if there is none. */
+export function resumeCommand(info: Info) {
+	const agent = agents[info.kind];
+	return agent && info.resumable && info.sessionId ? `${agent.resume} ${info.sessionId}` : '';
+}
+
 export const agentLabel = (info: Info) => agents[info.kind]?.label ?? t('The program');
 
 const connectionKeys: Record<Connection, Key | null> = {

@@ -13,6 +13,7 @@
 	import Ports from '#lib/components/remote/ports.svelte';
 	import UpdateDialog from '#lib/components/shell/update-dialog.svelte';
 	import NewTerminal from '#lib/components/terminal/new-terminal.svelte';
+	import RenameTerminal from '#lib/components/terminal/rename-terminal.svelte';
 	import RemoveWorktree from '#lib/components/worktrees/remove-worktree.svelte';
 	import Worktrees from '#lib/components/worktrees/worktrees.svelte';
 	import { editors } from '#lib/state/editors.svelte.ts';
@@ -37,6 +38,7 @@
 {/if}
 {#if shell.creatingIn}<NewTerminal project={shell.creatingIn} onclose={() => (shell.creatingIn = undefined)} />{/if}
 {#if shell.renaming}<RenameProject project={shell.renaming} onclose={() => (shell.renaming = undefined)} />{/if}
+{#if shell.renamingTerminal}<RenameTerminal terminal={shell.renamingTerminal} onclose={() => (shell.renamingTerminal = undefined)} />{/if}
 {#if shell.relocating}<ChangeFolder project={shell.relocating} onclose={() => (shell.relocating = undefined)} />{/if}
 {#if shell.movingProjects}<MoveProjects first={shell.movingProjects.first} onclose={() => (shell.movingProjects = undefined)} />{/if}
 {#if shell.worktreesOf}

@@ -167,6 +167,7 @@
 	"Unknown terminal type: %s": "Jenis terminal tidak dikenal: %s",
 	"Invalid model: %s": "Model tidak valid: %s",
 	"Invalid permission mode for %s: %s": "Mode izin tidak valid untuk %s: %s",
+	"Only a terminal of this computer can be renamed here.": "Hanya terminal di komputer ini yang dapat diganti namanya di sini.",
 	"Only the user may open this type of terminal, in the app window.": "Hanya pengguna yang boleh membuka jenis terminal ini, di jendela aplikasi.",
 	"Only the user may choose the %s permission mode, in the app window.": "Hanya pengguna yang boleh memilih mode izin %s, di jendela aplikasi.",
 	"The session is not ready. It may be waiting for an answer in the terminal. Drop the files again after that.": "Session belum siap. Mungkin sedang menunggu jawaban di terminal. Jatuhkan file lagi setelah itu.",

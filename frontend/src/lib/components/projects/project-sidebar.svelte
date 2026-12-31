@@ -24,6 +24,7 @@
 	import type { ProjectActions } from '#lib/state/shell.svelte.ts';
 	import OrganizationSwitcher from '#lib/components/organization/organization-switcher.svelte';
 	import TeamComputer from '#lib/components/organization/team-computer.svelte';
+	import TerminalMenu from '#lib/components/terminal/terminal-menu.svelte';
 	import SidebarResizer from '#lib/components/shell/sidebar-resizer.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Collapsible from '#lib/components/ui/collapsible/index.js';
@@ -223,23 +224,29 @@
 							<Sidebar.MenuSub class="mr-0 pr-0">
 								{#each p.terminals ?? [] as info (info.name)}
 									<Sidebar.MenuSubItem>
-										<Sidebar.MenuSubButton
-											size="sm"
-											isActive={!settingsOpen && p.id === projects.project?.id && info.name === projects.current?.name}
-										>
-											{#snippet child({ props })}
-												<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(info)}>
-													<KindIcon kind={info.kind} named />
-													<span class="truncate">{info.name}</span>
-													{#if browserUses.of(info.id)}
-														<span class="shrink-0 text-blue-600 dark:text-blue-400" title={t('Using the browser')}>
-															<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">{t('Using the browser')}</span>
-														</span>
-													{/if}
-													<span class={cn('ml-auto shrink-0', statusColor(info))}>{statusLabel(info.status)}</span>
-												</button>
+										<TerminalMenu terminal={info}>
+											{#snippet trigger({ props: menu })}
+												<Sidebar.MenuSubButton
+													{...menu}
+													class={cn(menu.class as string, 'data-open:bg-sidebar-accent')}
+													size="sm"
+													isActive={!settingsOpen && p.id === projects.project?.id && info.name === projects.current?.name}
+												>
+													{#snippet child({ props })}
+														<button {...props} class={cn(props.class as string, 'w-full')} onclick={() => select(info)}>
+															<KindIcon kind={info.kind} named />
+															<span class="truncate">{info.name}</span>
+															{#if browserUses.of(info.id)}
+																<span class="shrink-0 text-blue-600 dark:text-blue-400" title={t('Using the browser')}>
+																	<BrowserInUseIcon class="size-3.5!" /><span class="sr-only">{t('Using the browser')}</span>
+																</span>
+															{/if}
+															<span class={cn('ml-auto shrink-0', statusColor(info))}>{statusLabel(info.status)}</span>
+														</button>
+													{/snippet}
+												</Sidebar.MenuSubButton>
 											{/snippet}
-										</Sidebar.MenuSubButton>
+										</TerminalMenu>
 									</Sidebar.MenuSubItem>
 								{:else}
 									<li class="text-muted-foreground px-2 py-1 text-xs">{t('No terminals yet')}</li>

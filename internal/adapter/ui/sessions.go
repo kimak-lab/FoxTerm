@@ -203,6 +203,15 @@ func (s *SessionService) Open(id string) (session.Info, error) {
 	return b.Open(id)
 }
 
+// RenameTerminal gives a terminal of this computer another name in its project. It keeps running.
+func (s *SessionService) RenameTerminal(id, name string) (session.Info, error) {
+	// The IDs of other computers start with the ID of the computer.
+	if strings.Contains(id, ":") {
+		return session.Info{}, errors.New("Only a terminal of this computer can be renamed here.")
+	}
+	return s.manager.RenameTerminal(id, name)
+}
+
 func (s *SessionService) Remove(id string) error {
 	b, err := s.terminals.Of(id)
 	if err != nil {

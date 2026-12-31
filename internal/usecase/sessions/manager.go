@@ -424,11 +424,27 @@ func (m *Manager) Rename(address, name string) (session.Info, error) {
 	if err := m.Locked(); err != nil {
 		return session.Info{}, err
 	}
-	if err := session.CheckName(name); err != nil {
-		return session.Info{}, err
-	}
 	s, err := m.byName(address)
 	if err != nil {
+		return session.Info{}, err
+	}
+	return m.rename(s, name)
+}
+
+// RenameTerminal is Rename for the user in the app window, who can also rename a shell.
+func (m *Manager) RenameTerminal(id, name string) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
+	s, err := m.byID(id)
+	if err != nil {
+		return session.Info{}, err
+	}
+	return m.rename(s, name)
+}
+
+func (m *Manager) rename(s *record, name string) (session.Info, error) {
+	if err := session.CheckName(name); err != nil {
 		return session.Info{}, err
 	}
 	m.mu.Lock()
