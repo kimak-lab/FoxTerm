@@ -1,20 +1,23 @@
 package orgs_test
 
 import (
+	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"foxterm/protocol/api"
 	"foxterm/server/internal/login"
 	"foxterm/server/internal/orgs"
 	"foxterm/server/internal/testkit"
 )
 
 // Somebody signs in on two computers while the directory turns them off and changes their groups. Whatever comes first, nobody
-// who is off stays a member.
+// who is off stays a member. Who is off before the first sign-in is not invited anymore, and is refused.
 func TestDirectoryAtOnce(t *testing.T) {
 	t.Parallel()
 	s := testkit.NewServer(t)
@@ -38,6 +41,7 @@ func TestDirectoryAtOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		var all sync.WaitGroup
+		var off atomic.Bool // or about to be
 		do := func(fn func() error) {
 			all.Go(func() {
 				if err := fn(); err != nil {
@@ -48,6 +52,9 @@ func TestDirectoryAtOnce(t *testing.T) {
 		for n := range 2 {
 			do(func() error {
 				_, err := s.Orgs.SignIn(ctx, login.Result{Who: login.Person{Login: address, Name: address, Email: address, Verified: true}, Key: fmt.Sprint(address, n), Device: "PC", System: "linux"})
+				if refused := (*api.Error)(nil); errors.As(err, &refused) && refused.Code == api.CodeForbidden && off.Load() {
+					return nil
+				}
 				return err
 			})
 		}
@@ -57,6 +64,7 @@ func TestDirectoryAtOnce(t *testing.T) {
 		})
 		do(func() error {
 			time.Sleep(time.Duration(i) * time.Millisecond) // so that each of them is first sometimes
+			off.Store(true)
 			_, err := s.Orgs.ChangeDirectoryUser(ctx, d, u.ID, func(u *orgs.DirectoryUser) error { u.Active = false; return nil })
 			return err
 		})
