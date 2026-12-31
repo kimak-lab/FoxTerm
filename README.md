@@ -45,15 +45,18 @@ On Linux:
 curl -fsSL https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.sh | bash
 ```
 
+> [!IMPORTANT]
+> There are no new releases for Windows for now. The last one is v0.19.0, so the command for Windows names it. Until they are back, FoxTerm on Windows gets no updates, and no fixes either.
+
 On Windows, in PowerShell:
 
 ```powershell
-irm https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.ps1 | iex
+$env:VERSION = 'v0.19.0'; irm https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.ps1 | iex
 ```
 
 When you open FoxTerm for the first time, it asks for the address of your server. If there is none yet, [install one](server/docs/install.md): on [this computer](server/docs/install.md#only-for-this-computer), or on another one that everybody can reach.
 
-The scripts, [`install.sh`](install.sh) and [`install.ps1`](install.ps1), install the latest release for the current user, after checking its signature. Nothing is installed if the check fails. Run the same command again to update.
+The scripts, [`install.sh`](install.sh) and [`install.ps1`](install.ps1), install a release for the current user, by default the latest, after checking its signature. Nothing is installed if the check fails. On Linux, run the same command again to update.
 
 | System | Location | Opened from |
 |---|---|---|
@@ -67,12 +70,12 @@ curl -fsSL https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.sh |
 ```
 
 ```powershell
-$env:VERSION = 'v1.2.3'; $env:INSTALL_DIR = 'D:\FoxTerm'; irm https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.ps1 | iex
+$env:VERSION = 'v0.19.0'; $env:INSTALL_DIR = 'D:\FoxTerm'; irm https://raw.githubusercontent.com/kimak-lab/FoxTerm/main/install.ps1 | iex
 ```
 
 Choose a folder you can write to, so that the app can update itself.
 
-You can also download the files from the [latest release](https://github.com/kimak-lab/FoxTerm/releases/latest). The Windows app is not signed with a certificate from Microsoft, so Windows warns about files that you download with a browser. [Verify the download](#verify-a-download) before you allow it to run.
+You can also download the files from the [latest release](https://github.com/kimak-lab/FoxTerm/releases/latest), or for Windows from [v0.19.0](https://github.com/kimak-lab/FoxTerm/releases/tag/v0.19.0). The Windows app is not signed with a certificate from Microsoft, so Windows warns about files that you download with a browser. [Verify the download](#verify-a-download) before you allow it to run.
 
 ### Connect your agents
 
