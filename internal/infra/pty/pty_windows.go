@@ -276,7 +276,10 @@ func StartTree(cmd *exec.Cmd) (kill func(), err error) {
 	var mu sync.Mutex
 	mu.Lock()
 	defer mu.Unlock()
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
 	cmd.Cancel = func() error {
 		mu.Lock()
 		defer mu.Unlock()

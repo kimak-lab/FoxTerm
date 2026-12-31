@@ -81,6 +81,7 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/domain/org` | The servers that the user is signed in to, and what their addresses and invitations look like |
 | `internal/usecase/sessions` | The running terminals: starting them, typing, control, and storing projects |
 | `internal/usecase/{devices,worktrees,notices}` | Approved devices, worktrees of sessions, and what notifications say |
+| `internal/usecase/checks` | The checks of projects: running them, and whether a result still counts |
 | `internal/usecase/orgs` | Signing in to servers, managing organizations there, keeping up with them, and whether FoxTerm is locked |
 | `internal/usecase/guests` | What is shared with whom, and who is still a member. Its files are what decides about access |
 | `internal/adapter/ui` | The window, the tray, notifications, and the API for the page. The page can call every exported method of a service |
@@ -170,6 +171,7 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 - The user must see all of the text of an agent on another computer before it is typed, unless they turned that off for the computer, in the window of the host. Also then, ask if there may be other text in the terminal. No operation of a device or an agent may change this choice. Do not trust text from another computer: clean it on the computer that receives it, and keep it between the markers in the results of tools. What has to be outside of them must be short, and the result must say that it is data.
 - A language server can run code of its project, so `internal/infra/lsp` only runs one that the user has allowed in the app window: nothing that agents or other computers reach may use it. Go alone speaks to the servers and builds their settings, and never sends `workspace/executeCommand`. What a server says comes from the files of the project: show it as text, never as HTML or Markdown.
 - `internal/adapter/remote/wire` and `internal/adapter/remote/api` must stay compatible with the previous release, or raise the version of the protocol, because the two computers are not updated at the same time.
+- Only the user may run the check of a project, in the app window: it runs code that an agent may have just written, outside of its sandbox. Nothing that agents or other computers reach may use `internal/usecase/checks`, which `TestOnlyTheWindowRunsChecks` tests, and the command stays out of `session.Project`, which others get.
 - Only the user may open an editor, in the app window: it runs a program, and a window that an agent opens could run code of a project. Nothing that agents or other computers reach may use `EditorService` or `internal/infra/editor`. The page only names an editor and a project: Go finds the program, the folder, and the address of the other computer.
 - Code for one system goes in files such as `lock_windows.go` and `lock_unix.go`, or behind a check of `runtime.GOOS` if it compiles everywhere.
 - Never change `build/release.pub` or its copies in `install.sh`, `install.ps1`, and the README. Installed apps only accept updates signed with that key.

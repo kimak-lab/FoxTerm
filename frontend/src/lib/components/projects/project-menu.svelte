@@ -12,6 +12,7 @@
 	import FolderInputIcon from '@lucide/svelte/icons/folder-input';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import GitBranchIcon from '@lucide/svelte/icons/git-branch';
+	import CheckIcon from '@lucide/svelte/icons/list-checks';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PinIcon from '@lucide/svelte/icons/pin';
 	import UnpinIcon from '@lucide/svelte/icons/pin-off';
@@ -101,6 +102,7 @@
 		{#if !projects.computerOf(project.id)}
 			<ContextMenu.Item onSelect={() => actions.openFolder(project)}><FolderOpenIcon /> {t('Open folder')}</ContextMenu.Item>
 			<ContextMenu.Item onSelect={() => actions.worktrees(project)}><GitBranchIcon /> {t('Worktrees…')}</ContextMenu.Item>
+			<ContextMenu.Item onSelect={() => actions.check(project)}><CheckIcon /> {t('Check…')}</ContextMenu.Item>
 		{/if}
 		<ContextMenu.Item onSelect={() => actions.copyPath(project)}><CopyIcon /> {t('Copy path')}</ContextMenu.Item>
 		<ContextMenu.Separator />

@@ -28,6 +28,7 @@ export type {
 	Profile,
 	ProfileAccess
 } from '../../../bindings/foxterm/internal/domain/browser';
+export type { Overview as CheckOverview, Result as CheckResult, Settings as CheckSettings } from '../../../bindings/foxterm/internal/domain/checks';
 export type { Editor } from '../../../bindings/foxterm/internal/domain/editor';
 export type { File as ProjectFile, Folder } from '../../../bindings/foxterm/internal/domain/files';
 export type { Location, Server, Status as LanguageServers } from '../../../bindings/foxterm/internal/domain/lsp';

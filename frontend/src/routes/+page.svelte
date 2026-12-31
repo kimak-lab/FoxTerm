@@ -20,6 +20,7 @@
 	import { on } from '#lib/infra/events.ts';
 	import { browserPanel } from '#lib/state/browser-panel.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
+	import { checks } from '#lib/state/checks.svelte.ts';
 	import { controls } from '#lib/state/control.svelte.ts';
 	import { filesPanel } from '#lib/state/files.svelte.ts';
 	import { follow } from '#lib/state/follow.svelte.ts';
@@ -48,6 +49,7 @@
 	$effect(() => updates.connect());
 	$effect(() => settings.connect());
 	$effect(() => browserUses.connect());
+	$effect(() => checks.connect());
 	$effect(() => presence.connect());
 	$effect(() => controls.connect());
 	$effect(() => screenSharing.connect());

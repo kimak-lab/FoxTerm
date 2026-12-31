@@ -212,3 +212,25 @@ func TestTestPackagesAreNotInTheApp(t *testing.T) {
 		}
 	}
 }
+
+// A check runs a program with all rights of the user, so only the window may start one.
+func TestOnlyTheWindowRunsChecks(t *testing.T) {
+	out, err := exec.Command("go", "list", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := false
+	for line := range strings.Lines(string(out)) {
+		words := strings.Fields(line)
+		pkg := strings.TrimPrefix(words[0], module)
+		if !within(pkg, "adapter") || !slices.Contains(words[1:], module+"usecase/checks") {
+			continue
+		}
+		if window = window || pkg == "adapter/ui"; pkg != "adapter/ui" {
+			t.Errorf("%s can run checks", pkg)
+		}
+	}
+	if !window {
+		t.Error("the window does not run checks, so this test does not check anything")
+	}
+}

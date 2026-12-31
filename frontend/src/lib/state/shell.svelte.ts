@@ -32,6 +32,8 @@ export interface ProjectActions {
 	openFolder: (p: Project) => void;
 	/** Shows the git worktrees of a project of this computer. */
 	worktrees: (p: Project) => void;
+	/** Sets the command that checks the work in a project of this computer. */
+	check: (p: Project) => void;
 	copyPath: (p: Project) => void;
 	/** Lets other members of an organization watch a project of this computer. */
 	share: (p: Project) => void;
@@ -58,6 +60,8 @@ class Shell {
 	renamingTerminal = $state.raw<Info>();
 	/** The project whose worktrees are listed. */
 	worktreesOf = $state.raw<Project>();
+	/** The project whose check the user sets. */
+	checkOf = $state.raw<Project>();
 	/** The worktree that the user is asked about removing. */
 	removingWorktree = $state<string>();
 	/** The project of this computer that the user shares with others. */
@@ -364,6 +368,7 @@ class Shell {
 		rename: (p) => (this.renaming = p),
 		changeFolder: (p) => (this.relocating = p),
 		worktrees: (p) => (this.worktreesOf = p),
+		check: (p) => (this.checkOf = p),
 		openFolder: (p) => this.attempt(() => SessionService.OpenProjectFolder(p.id)),
 		copyPath: (p) => this.copy(p.path),
 		share: (p) => (this.sharing = p.id),

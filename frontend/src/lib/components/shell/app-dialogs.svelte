@@ -1,5 +1,6 @@
 <script lang="ts">
 	import OpenPage from '#lib/components/browser/open-page.svelte';
+	import CheckSettings from '#lib/components/checks/check-settings.svelte';
 	import Confirm from '#lib/components/common/confirm.svelte';
 	import EditorQuestion from '#lib/components/editors/editor-question.svelte';
 	import ChangeFolder from '#lib/components/projects/change-folder.svelte';
@@ -53,6 +54,7 @@
 		}}
 	/>
 {/if}
+{#if shell.checkOf}<CheckSettings project={shell.checkOf} onclose={() => (shell.checkOf = undefined)} />{/if}
 {#if shell.removingWorktree}<RemoveWorktree id={shell.removingWorktree} onclose={() => (shell.removingWorktree = undefined)} />{/if}
 {#if sharedProject}{#key sharedProject.id}<ShareProject project={sharedProject} onclose={() => (shell.sharing = undefined)} />{/key}{/if}
 {#if guestRequest}<GuestRequest request={guestRequest} onclose={() => (organizations.comparing = '')} />{/if}

@@ -24,6 +24,7 @@ import (
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
+	"foxterm/internal/usecase/checks"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/orgs"
 	"foxterm/internal/usecase/sessions"
@@ -58,6 +59,7 @@ type Parts struct {
 	Host      *host.Switch
 	Computers *client.Computers
 	Worktrees worktrees.Sessions
+	Checks    *checks.Service
 	Browsers  AppBrowsers
 	Languages AppLanguages
 	Editors   Editors
@@ -117,6 +119,7 @@ type App struct {
 	peopleChanged                            chan struct{}
 	controlChanged                           chan struct{} // who has control of a terminal
 	editorsChanged                           chan struct{} // the ones at the gate
+	checksChanged                            chan struct{} // the checks of projects, and which sessions show them
 	organizationsChanged                     chan struct{} // the servers that the user is signed in to
 	orgComputersChanged                      chan struct{} // the ones of other members
 	chosen                                   chan struct{} // what the user wants to be told about may have changed
@@ -137,6 +140,7 @@ func New(cfg Config) *App {
 		cfg: cfg, prefs: loadSettings(cfg.Settings), visible: &notify.Visible{},
 		changed: soon(), remoteChanged: soon(), computersChanged: soon(), looked: soon(), peopleChanged: soon(),
 		controlChanged: soon(), editorsChanged: soon(), organizationsChanged: soon(), orgComputersChanged: soon(), chosen: soon(),
+		checksChanged: soon(),
 	}
 }
 
@@ -156,6 +160,7 @@ func (a *App) RemoteAccess() (on bool, port int) {
 func (a *App) SessionsChanged() {
 	wake(a.changed)
 	wake(a.controlChanged) // a terminal that has ended is not anyone's anymore
+	wake(a.checksChanged)  // a terminal gets another ID when it is opened again
 }
 
 // RemoteChanged is told about changes of what other computers do here, and ComputersChanged of the computers that
@@ -169,6 +174,9 @@ func (a *App) ControlChanged() { wake(a.controlChanged) }
 
 // EditorsChanged is told when editors connect to other computers, or when the user is asked about one.
 func (a *App) EditorsChanged() { wake(a.editorsChanged) }
+
+// ChecksChanged is told when the check of a project is set, starts, or ends.
+func (a *App) ChecksChanged() { wake(a.checksChanged) }
 
 // EditorsFound returns the editors on this computer, with the programs that the user has chosen.
 func (a *App) EditorsFound() []editor.Editor {
@@ -216,6 +224,7 @@ func (a *App) Open(parts Parts) error {
 				watcher: parts.Watcher, find: parts.FindFiles,
 			}),
 			application.NewService(&WorktreeService{sessions: parts.Worktrees}),
+			application.NewService(&CheckService{checks: parts.Checks}),
 			application.NewService(a.prefs),
 			application.NewService(updates),
 			application.NewService(&RemoteAccessService{host: parts.Host}),

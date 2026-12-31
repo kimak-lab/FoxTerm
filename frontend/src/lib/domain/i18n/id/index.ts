@@ -5,6 +5,7 @@
  * browser, shell, session, branch, and commit. A button or menu that a sentence names is written as it is translated.
  */
 import { browser } from './browser.ts';
+import { checks } from './checks.ts';
 import { common } from './common.ts';
 import { domain } from './domain.ts';
 import { editors } from './editors.ts';
@@ -19,6 +20,6 @@ import { terminal } from './terminal.ts';
 import { wiki } from './wiki.ts';
 import { worktrees } from './worktrees.ts';
 
-export const catalogs = { browser, common, domain, editors, files, organization, projects, remote, screen, settings, shell, terminal, wiki, worktrees };
+export const catalogs = { browser, checks, common, domain, editors, files, organization, projects, remote, screen, settings, shell, terminal, wiki, worktrees };
 
-export const id = { ...common, ...domain, ...browser, ...editors, ...files, ...organization, ...projects, ...remote, ...screen, ...settings, ...shell, ...terminal, ...wiki, ...worktrees };
+export const id = { ...common, ...domain, ...browser, ...checks, ...editors, ...files, ...organization, ...projects, ...remote, ...screen, ...settings, ...shell, ...terminal, ...wiki, ...worktrees };

@@ -3,7 +3,7 @@ import type { News } from '#lib/domain/control.ts';
 import type { FileChanges, FilesDropped, LanguageChange } from '#lib/domain/events.ts';
 import type { Place } from '#lib/domain/focus.ts';
 import type { AgentShow, Target } from '#lib/domain/open.ts';
-import type { BrowserUse, Computer, Control, DraftState, EditorConnections, Project, SettingsState, Someone, TeamComputer, Update } from '#lib/domain/types.ts';
+import type { BrowserUse, CheckOverview, Computer, Control, DraftState, EditorConnections, Project, SettingsState, Someone, TeamComputer, Update } from '#lib/domain/types.ts';
 import type { Output } from '#lib/domain/updates.ts';
 
 /** Lists by computer, "" for this one. */
@@ -12,6 +12,8 @@ type ByComputer<T> = Partial<Record<string, T[] | null>> | null;
 /** What the app sends with each event. A list or map that is empty can be null. */
 interface AppEvents {
 	'browser-uses': BrowserUse[] | null;
+	/** The checks of projects have changed, or which sessions show them. */
+	checks: CheckOverview;
 	control: ByComputer<Control>;
 	'control-news': News;
 	draft: DraftState;

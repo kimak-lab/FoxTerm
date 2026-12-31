@@ -23,6 +23,7 @@ func (a *App) follow() {
 		// On its own, so that a request for control arrives at once.
 		go emitChanges(a, a.controlChanged, "control", 0, a.people.controls)
 		go emitChanges(a, a.editorsChanged, "editors", 0, a.parts.Gate.State)
+		go emitChanges(a, a.checksChanged, "checks", 100*time.Millisecond, a.parts.Checks.Overview)
 		go a.followRemoteAccess()
 		go a.followOrganizations()
 		go emitChanges(a, a.orgComputersChanged, "org-computers", 0, func() []client.OrgState {

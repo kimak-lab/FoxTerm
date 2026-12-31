@@ -23,6 +23,7 @@ import (
 	"foxterm/internal/domain/session"
 	"foxterm/internal/infra/agentcli"
 	"foxterm/internal/infra/browser"
+	localchecks "foxterm/internal/infra/checks"
 	"foxterm/internal/infra/clipfiles"
 	"foxterm/internal/infra/editor"
 	"foxterm/internal/infra/editorhost"
@@ -37,6 +38,7 @@ import (
 	"foxterm/internal/infra/storage"
 	"foxterm/internal/infra/update"
 	"foxterm/internal/infra/worktree"
+	"foxterm/internal/usecase/checks"
 	"foxterm/internal/usecase/sessions"
 	"foxterm/internal/usecase/worktrees"
 )
@@ -90,6 +92,7 @@ func runApp(build Build) error {
 	// The manager can call it before there is one, which does nothing.
 	var remote *host.Switch
 	var sharing *team
+	var checked *checks.Service
 	manager, err := sessions.NewManager(sessions.Config{
 		Options:  window.SessionOptions(),
 		Ports:    local.Ports(agentcli.Config{Hook: []string{exe, "hook"}, Socket: address, Env: env}),
@@ -99,12 +102,16 @@ func runApp(build Build) error {
 		OnMoved: func(projectID, from, to string) {
 			trees.Moved(context.Background(), projectID, from, to)
 		},
-		OnProjectRemoved: func(projectID, _ string) { sharing.projectRemoved(projectID) },
+		OnProjectRemoved: func(projectID, _ string) {
+			sharing.projectRemoved(projectID)
+			checked.ProjectRemoved(projectID)
+		},
 		// A policy of an organization where the project is shared can ask for it.
 		MustConfirm: func(projectID string) bool { return sharing.mustConfirm(projectID) },
 		Locked:      func() error { return sharing.refused() },
 		OnChange: func() {
 			window.SessionsChanged()
+			checked.SessionsChanged()
 			remote.Changed()
 		},
 		OnAnswer:  func(i session.Info, ok bool) { remote.Answered(i, ok) },
@@ -113,6 +120,10 @@ func runApp(build Build) error {
 	if err != nil {
 		return err
 	}
+	checked = checks.New(checks.Config{
+		File: storage.At(filepath.Join(data, "checks.json")), Runner: localchecks.System{Env: env}, Folders: local.Folders{},
+		Projects: manager.Projects, Locked: manager.Locked, OnChange: window.ChecksChanged,
+	})
 	languages := lsp.NewManager(lsp.Config{
 		Folder: filepath.Join(data, "language"), Env: env, Projects: manager.Projects, OnChange: window.LanguageChanged,
 	})
@@ -159,6 +170,7 @@ func runApp(build Build) error {
 		Wiki:          sharing.wiki,
 		Relays:        sharing.relays,
 		Terminals:     client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers, sharing.others),
+		Checks:        checked,
 		Worktrees:     worktrees.Sessions{Store: trees, Manager: manager},
 		FindFiles:     files.Find, Watcher: &files.Watcher{},
 		Releases: func() (ui.Releases, error) {
@@ -168,6 +180,7 @@ func runApp(build Build) error {
 			// First, so that the browsers of agents end the way that keeps their logins.
 			browsers.Close()
 			languages.Close()
+			checked.Close()
 			gate.Close()
 			// Before the computers, or it could connect to them again.
 			sharing.close()

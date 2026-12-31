@@ -128,6 +128,17 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 
 Each organization has a [wiki](docs/wiki.md): pages in Markdown that all of its members can read and change, on each of their computers. Open it at the top of the sidebar. The pages are on the server of the organization, and whoever runs it can read them.
 
+### Checks
+
+An agent that says it is done may be wrong. A check is a command of yours that tells, such as the one that runs the tests. Choose **Check…** in the right-click menu of a project on this computer, and enter the command. Each Claude Code and Codex session of the project then has a button for it next to its status. It runs the command in the folder of the session, or in its worktree, and shows the output.
+
+- The check has passed if the command exits with 0. A result becomes **Outdated** as soon as an agent works in that folder again. Changes that you make yourself are not noticed.
+- Sessions in the same folder share the result. The sidebar shows in how many sessions of a project the check has failed.
+- FoxTerm ends a command that takes longer than the time you set, by default 5 minutes, with everything that it has started. On Windows, this also ends what a finished command has left running.
+- The command runs with all your rights, outside the sandbox of the agent, and so does the code that the agent has just written. An agent can also change the tests, so still look at what it did.
+- Only you can set and run a check. Agents cannot do that over MCP, and they are not told the result. Sessions that an agent on another computer has opened have no check.
+- It runs without a terminal, in your shell on Linux and macOS and in `cmd.exe` on Windows, so it cannot ask you anything. Results are gone when FoxTerm quits.
+
 ### Worktrees
 
 To try something in a new session without touching the files you work on, choose **In a new worktree** in the New terminal dialog. FoxTerm makes a [git worktree](https://git-scm.com/docs/git-worktree) of the repository on a new branch, by default `foxterm/<terminal name>`, and opens the terminal there. If the project has several repositories, you choose one. This needs Git 2.31 or newer, and is for projects on this computer.
@@ -379,6 +390,8 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 | Windows | `%LOCALAPPDATA%\foxterm\` | `%APPDATA%\foxterm\` |
 
 The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log. The folder `wiki` has a copy of the [wiki](docs/wiki.md) of each organization, and what you have not saved there.
+
+`checks.json` has the [checks](#checks) of your projects.
 
 `worktrees.json` lists the [worktrees](#worktrees) that FoxTerm made. They are in the folder `worktrees`: in `~/.config/foxterm/` on Linux, and in `%LOCALAPPDATA%\foxterm\` on Windows.
 

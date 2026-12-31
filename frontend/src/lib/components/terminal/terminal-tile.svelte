@@ -17,6 +17,7 @@
 	import { controlChoice, controlText } from '#lib/domain/control.ts';
 	import { controls } from '#lib/state/control.svelte.ts';
 	import { closeDraft, openDrafts, showDraft } from '#lib/state/drafts.svelte.ts';
+	import CheckButton from '#lib/components/checks/check-button.svelte';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
 	import PersonBadge from '#lib/components/common/person-badge.svelte';
 	import SharedDraft from '#lib/components/terminal/shared-draft.svelte';
@@ -243,6 +244,7 @@
 		</div>
 		<span class={cn('shrink-0', statusColor(info))}>{statusLabel(info.status)}</span>
 		<div data-action class="flex shrink-0">
+			<CheckButton terminal={info} />
 			{#if draftable}
 				<Button
 					variant="ghost"

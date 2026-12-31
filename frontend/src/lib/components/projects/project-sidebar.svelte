@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
+	import FailedIcon from '@lucide/svelte/icons/circle-x';
 	import CableIcon from '@lucide/svelte/icons/cable';
 	import LaptopIcon from '@lucide/svelte/icons/laptop';
 	import UpdateIcon from '@lucide/svelte/icons/circle-arrow-up';
@@ -17,6 +18,8 @@
 	import { AutoScroller, Cursor, DragDropManager, PreventSelection } from '@dnd-kit/dom';
 	import { DragDropProvider } from '@dnd-kit/svelte';
 	import { onDestroy, tick } from 'svelte';
+	import { failedLabel } from '#lib/domain/checks.ts';
+	import { checks } from '#lib/state/checks.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
 	import { droppedAt, movedTo, pointerSensors, type DragOperation } from '#lib/components/common/drag.ts';
 	import DragSource from '#lib/components/common/drag-source.svelte';
@@ -203,6 +206,12 @@
 									{#if ports}
 										<span class="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs" title={portsOnLabel(ports)}>
 											<CableIcon class="size-3.5!" /><span aria-hidden="true">{ports}</span><span class="sr-only">{portsOnLabel(ports)}</span>
+										</span>
+									{/if}
+									{#if checks.failedIn(p)}
+										{const failed = $derived(failedLabel(checks.failedIn(p)))}
+										<span class="text-destructive flex shrink-0 items-center gap-0.5 text-xs" title={failed}>
+											<FailedIcon class="size-3.5!" /><span aria-hidden="true">{checks.failedIn(p)}</span><span class="sr-only">{failed}</span>
 										</span>
 									{/if}
 									{#if waiting(p)}
