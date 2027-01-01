@@ -5,7 +5,7 @@
 #   scripts/compat.sh v1.2.3          download that release and check it
 #   scripts/compat.sh path/to/foxterm check a program that is already there
 #
-# Do not run this in a terminal of FoxTerm: there, the mcp command only offers the tools for the wiki.
+# Do not run this in a terminal of FoxTerm: there, the mcp command only offers the tools for the wiki and for messages.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

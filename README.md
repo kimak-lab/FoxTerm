@@ -395,7 +395,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - A project that still has terminals, including shells, cannot be removed over MCP. Remove it in the app window, or close its terminals first.
 - The `!` prefix and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
-- Inside a session, this MCP server only offers the [tools for the wiki](#tools-for-the-wiki), so that sessions cannot spawn sessions endlessly.
+- Inside a session, this MCP server only offers the [tools for the wiki](#tools-for-the-wiki) and, if you turn them on, for [messages between agents](#messages-between-agents), so that sessions cannot spawn sessions endlessly.
 
 ## Files and environment variables
 
