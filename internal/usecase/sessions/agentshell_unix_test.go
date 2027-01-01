@@ -236,3 +236,26 @@ func TestShellsOfAgentsOnly(t *testing.T) {
 }
 
 func second[T any](_ T, err error) error { return err }
+
+// A prompt can take longer than a moment to come back after Ctrl+C. What is typed before that can be lost, or added to what the
+// line had.
+func TestShellWithSlowPrompt(t *testing.T) {
+	t.Parallel()
+	a := newShells(t)
+	s := a.shell("dev")
+	// Only a builtin waits, so that the shell itself stays in the foreground.
+	question, done := a.ask(s, `exec 9<> <(:); PROMPT_COMMAND='read -r -t 0.7 -u 9'`, 10*time.Second)
+	a.agree(question)
+	if got := <-done; got.err != nil || got.State != session.ShellReady {
+		t.Fatalf("%+v", got)
+	}
+	question, done = a.ask(s, "touch made && echo do''ne", 10*time.Second)
+	a.agree(question)
+	if got := <-done; got.err != nil || got.State != session.ShellReady || got.Info.Unsent != "" {
+		t.Fatalf("%+v", got)
+	}
+	screen, err := a.ShellScreen(s.Info.Address(), 0)
+	if err != nil || strings.Count(screen, "touch made") != 1 || !strings.Contains(screen, "\ndone") || !a.exists("made") {
+		t.Errorf("%s %v", screen, err)
+	}
+}

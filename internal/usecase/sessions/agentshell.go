@@ -23,6 +23,8 @@ const (
 	shellPoll = 100 * time.Millisecond
 	// shellStart limits the wait for the first prompt.
 	shellStart = 5 * time.Second
+	// clearTime limits the wait for the prompt to come back after Ctrl+C.
+	clearTime = 3 * time.Second
 )
 
 var errShellBusy = errors.New("A program is running in this shell, and only the user may answer it. Wait until the shell is ready, or stop it.")
@@ -52,6 +54,7 @@ func (m *Manager) agentShellLocked(s *record) session.AgentShell {
 		out.State = session.ShellSaved
 	case !s.delivering && s.atPromptLocked():
 		out.State = session.ShellReady
+		s.term.atPrompt()
 	}
 	return out
 }
@@ -174,7 +177,8 @@ func (m *Manager) untilReady(ctx context.Context, s *record, timeout time.Durati
 			return now
 		case session.ShellReady:
 			since = cmp.Or(since, time.Now())
-			if time.Since(since) >= quietTime && time.Since(s.term.lastOutput()) >= quietTime {
+			// A shell that has shown nothing yet is still starting.
+			if last := s.term.lastOutput(); !last.IsZero() && time.Since(since) >= quietTime && time.Since(last) >= quietTime {
 				return now
 			}
 		default:
@@ -244,7 +248,8 @@ func (m *Manager) deliverCommand(s *record, command string) {
 	}
 	unsent := session.Withdrawn
 	// What is typed there already would become part of the command.
-	if step("\x03", keyDelay) {
+	before := time.Now()
+	if step("\x03", keyDelay) && s.term.cleared(before) {
 		text := command
 		if s.term.mode(2004) {
 			text = session.PasteStart + command + session.PasteEnd
@@ -261,4 +266,19 @@ func (m *Manager) deliverCommand(s *record, command string) {
 		s.unsent, s.submission = unsent, noSubmission
 		s.typeHeldLocked(bracketed)
 	})
+}
+
+// cleared waits until the shell has answered the Ctrl+C that it got after before, and has its prompt again. What is typed
+// earlier can be lost in part, or added to what the line had, and then another command runs than the one the user has agreed
+// to. A shell that shows nothing had nothing to clear.
+func (t *terminal) cleared(before time.Time) bool {
+	for end := before.Add(clearTime); ; time.Sleep(shellPoll / 5) {
+		last, ready := t.lastOutput(), t.promptBack()
+		if ready && last.After(before) && time.Since(last) >= keyDelay {
+			return true
+		}
+		if time.Now().After(end) {
+			return ready && !last.After(before)
+		}
+	}
 }

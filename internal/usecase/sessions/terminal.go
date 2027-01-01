@@ -18,6 +18,8 @@ type terminal struct {
 	viewers    []*Viewer
 	// written is when the program last showed something.
 	written time.Time
+	// pastes means that the prompt of the shell has taken bracketed pastes, see promptBack.
+	pastes bool
 	// controller is the ID of the viewer that decides on the size, or "" for the app window.
 	controller string
 	// onControl is called when control goes back to the app window, without holding mu.
@@ -69,6 +71,21 @@ func (t *terminal) lastOutput() time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.written
+}
+
+// atPrompt notes what the shell takes while it has its prompt.
+func (t *terminal) atPrompt() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.pastes = t.pastes || t.emu.Mode(2004)
+}
+
+// promptBack reports whether the shell shows its prompt again, as far as that is known: one that takes bracketed pastes there
+// turns them off in between.
+func (t *terminal) promptBack() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return !t.pastes || t.emu.Mode(2004)
 }
 
 func (t *terminal) mode(m int) bool {
