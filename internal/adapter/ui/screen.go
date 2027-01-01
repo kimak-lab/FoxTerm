@@ -33,6 +33,7 @@ func guardWindows(app *application.App) {
 	app.Window.OnCreate(func(w application.Window) {
 		if window, ok := w.(*application.WebviewWindow); ok {
 			disableKeyMenu(window)
+			fixSideButtons(window)
 			webguard.KeepOnOwnPages(window)
 		}
 	})
