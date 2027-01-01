@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -306,8 +307,8 @@ func TestWikiLargeRequest(t *testing.T) {
 	stranger := testkit.NewApp(s.URL)
 	stranger.Token = "wrong"
 	r := stranger.Request(ctx, "POST", path(api.PathWikiPages, org), nil)
-	sent := 0
-	r.Body, r.ContentLength = io.NopCloser(readerFunc(func(p []byte) (int, error) { sent += len(p); time.Sleep(time.Millisecond); return len(p), nil })), api.MaxWikiRequest
+	var sent atomic.Int64 // the transport can still read after Do has returned
+	r.Body, r.ContentLength = io.NopCloser(readerFunc(func(p []byte) (int, error) { sent.Add(int64(len(p))); time.Sleep(time.Millisecond); return len(p), nil })), api.MaxWikiRequest
 	res, err := http.DefaultClient.Do(r)
 	if err == nil {
 		defer res.Body.Close()
@@ -315,7 +316,7 @@ func TestWikiLargeRequest(t *testing.T) {
 			t.Error(res.Status)
 		}
 	}
-	if sent >= api.MaxWikiRequest {
+	if sent.Load() >= api.MaxWikiRequest {
 		t.Error("the server has read all of it")
 	}
 }
