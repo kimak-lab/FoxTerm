@@ -15,7 +15,9 @@ type Ports struct {
 // Launch says which program to start in a terminal.
 type Launch struct {
 	// ID is the one of the terminal, which the hooks of the program report with.
-	ID                    string
+	ID string
+	// Name is the one that was chosen for the terminal, or "" if it only has a default one.
+	Name                  string
 	Kind                  Kind
 	Cwd                   string
 	Model, PermissionMode string

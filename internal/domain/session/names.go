@@ -45,6 +45,18 @@ func FreeName(base string, taken func(string) bool) string {
 	return name
 }
 
+// ChosenName returns the name of a terminal, or "" if it is one that FreeName makes from its kind.
+func ChosenName(kind Kind, name string) string {
+	rest, ok := strings.CutPrefix(name, string(kind))
+	if !ok {
+		return name
+	}
+	if n, err := strconv.Atoi(strings.TrimPrefix(rest, "-")); rest == "" || err == nil && n > 1 && rest == "-"+strconv.Itoa(n) {
+		return ""
+	}
+	return name
+}
+
 // RenameTile returns a copy, because the UI may still be reading the old layout. A tile that already
 // has the new name is left over from a closed terminal, so it is dropped.
 func RenameTile(rows []Row, from, to string) []Row {

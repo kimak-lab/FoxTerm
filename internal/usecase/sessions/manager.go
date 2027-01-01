@@ -610,7 +610,7 @@ func (m *Manager) launchLocked(p *project, t spec, browser *preparedBrowser) (*r
 	}
 	var err error
 	s.pty, err = m.cfg.Programs.Start(m.cfg.Options, session.Launch{
-		ID: s.id, Kind: t.Kind, Cwd: t.Cwd, Model: t.Model, PermissionMode: t.PermissionMode, Conversation: t.Conversation, Browser: server,
+		ID: s.id, Name: session.ChosenName(t.Kind, t.Name), Kind: t.Kind, Cwd: t.Cwd, Model: t.Model, PermissionMode: t.PermissionMode, Conversation: t.Conversation, Browser: server,
 	}, defaultCols, defaultRows)
 	if err != nil {
 		return nil, err

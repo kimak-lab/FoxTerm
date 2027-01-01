@@ -43,6 +43,21 @@ func TestClaudeHooks(t *testing.T) {
 	}
 }
 
+func TestClaudeName(t *testing.T) {
+	for _, conversation := range []string{"", "c"} {
+		for _, name := range []string{"", "reviewer"} {
+			_, args, _, err := claudeCommand(Config{Hook: []string{"/app"}}, session.Options{}, session.Launch{Name: name, Conversation: conversation})
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.Index(args, "--name")
+			if name == "" && i >= 0 || name != "" && (i < 0 || args[i+1] != name) {
+				t.Errorf("name %q, conversation %q: %q", name, conversation, args)
+			}
+		}
+	}
+}
+
 func TestClaudeBrowser(t *testing.T) {
 	cfg := Config{Hook: []string{"/app", "hook"}, Socket: "/s"}
 	browser := &session.MCPServer{Name: "foxterm-browser", Command: "/node", Args: []string{"/tools.js", "--config=/c.json"}, Env: map[string]string{"TMPDIR": "/t"}, Tools: []string{"click", "take_snapshot"}, Folder: t.TempDir()}

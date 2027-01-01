@@ -22,6 +22,11 @@ func claudeCommand(cfg Config, o session.Options, l session.Launch) (string, []s
 		// user stay, so there is no --strict-mcp-config.
 		args = append([]string{"--mcp-config", file}, args...)
 	}
+	// Claude Code shows it in its title and in its list of sessions. Without one, it makes its own from the
+	// conversation, which says more than a default name of FoxTerm.
+	if l.Name != "" {
+		args = append(args, "--name", l.Name)
+	}
 	// Without the flag, a manual session could resume in a different default mode. Only DefaultMode
 	// leaves it out: Claude's own "default" value for the flag means manual.
 	if l.PermissionMode != session.DefaultMode {
