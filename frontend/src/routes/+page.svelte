@@ -1,6 +1,7 @@
 <script lang="ts">
 	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
 	import { SvelteSet } from 'svelte/reactivity';
+	import BotsPage from '#lib/components/bots/bots-page.svelte';
 	import BrowserPanel from '#lib/components/browser/browser-panel.svelte';
 	import FilesPanel from '#lib/components/files/files-panel.svelte';
 	import ProjectSidebar from '#lib/components/projects/project-sidebar.svelte';
@@ -18,6 +19,7 @@
 	import { reporter, visibleTerminals } from '#lib/domain/visible.ts';
 	import { RemoteComputersService, SessionService } from '#lib/infra/backend.ts';
 	import { on } from '#lib/infra/events.ts';
+	import { bots } from '#lib/state/bots.svelte.ts';
 	import { browserPanel } from '#lib/state/browser-panel.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
 	import { checks } from '#lib/state/checks.svelte.ts';
@@ -50,6 +52,7 @@
 	$effect(() => settings.connect());
 	$effect(() => browserUses.connect());
 	$effect(() => checks.connect());
+	$effect(() => bots.connect());
 	$effect(() => presence.connect());
 	$effect(() => controls.connect());
 	$effect(() => screenSharing.connect());
@@ -70,12 +73,13 @@
 	// The app needs to know what the user can see, to tell them only about the rest.
 	const onScreen = new SvelteSet<string>();
 	const report = reporter((ids) => SessionService.SetShown(ids));
-	const shown = $derived(visibleTerminals({ away: shell.away, covered: shell.covered, terminals: projects.terminals, maximized: projects.maximized, onScreen }));
-	$effect(() => report(shown));
+	const shownTerminals = $derived(visibleTerminals({ away: shell.away, covered: shell.covered, terminals: projects.terminals, maximized: projects.maximized, onScreen }));
+	// A chat counts like a terminal there.
+	$effect(() => report(bots.visible && bots.chatId ? [bots.chatId] : shownTerminals));
 	// Others who are connected see where the user is, with the terminal that receives typing if it can be seen.
 	$effect(() => {
 		const current = projects.current?.id ?? '';
-		const terminal = shown.includes(current) ? current : '';
+		const terminal = shownTerminals.includes(current) ? current : '';
 		// How far it is scrolled up is only sent while someone follows.
 		const scroll = terminal && presence.followedAt(terminal) ? follow.offsetOf(terminal) : 0;
 		presence.report(shell.away ? '' : (project?.id ?? ''), terminal, scroll);
@@ -84,7 +88,13 @@
 	$effect(() => shell.watchKeys());
 	$effect(() => on('session-shown', (e) => void shell.agentShows(e.data)));
 	// The user has clicked a notification.
-	$effect(() => on('open-terminal', (e) => void shell.openNotified(e.data)));
+	$effect(() =>
+		on('open-terminal', ({ data }) => {
+			if (!data.chat) return void shell.openNotified(data);
+			follow.stop();
+			bots.reveal(data.chat);
+		})
+	);
 </script>
 
 <Sidebar.Provider
@@ -109,6 +119,8 @@
 				<SettingsPage onupdate={() => shell.update()} />
 			{:else if shell.wikiOpen}
 				<WikiPage />
+			{:else if shell.botsOpen}
+				<BotsPage />
 			{:else}
 				<!-- The maximized files panel covers this box, so that the terminals under it keep their size. -->
 				<div class="relative h-full">

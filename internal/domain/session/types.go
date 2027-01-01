@@ -120,10 +120,18 @@ type Info struct {
 	// Turn is the last turn of an AI CLI that has ended, or nil before the first one. It is never set by a
 	// computer with an earlier version.
 	Turn *Turn `json:"turn,omitempty"`
+	// Bot means that this is no terminal but a chat with a bot, and ID the one of the chat. Only notifications have those, and
+	// another computer cannot say it.
+	Bot bool `json:"-"`
 }
 
-// Address is the terminal's full name in MCP.
-func (i Info) Address() string { return i.Project + "/" + i.Name }
+// Address is the terminal's full name in MCP, or the name of a bot.
+func (i Info) Address() string {
+	if i.Bot {
+		return i.Name
+	}
+	return i.Project + "/" + i.Name
+}
 
 // Project is one folder and the terminals in it.
 type Project struct {

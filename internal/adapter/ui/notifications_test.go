@@ -734,6 +734,25 @@ func TestClickOnSeveralSessionsOnlyOpensTheWindow(t *testing.T) {
 	}
 }
 
+// A chat with a bot is found by its ID. A terminal with the same name in the same project is something else.
+func TestClickOnBot(t *testing.T) {
+	d := &fakeDesktop{}
+	s := startNotifications(t, d)
+	rules := notify.NewRules(s.notifier)
+	chat := session.Info{ID: "chat", ProjectID: "p", Bot: true, Name: "reviewer", Kind: session.Codex, Status: session.Permission, Waiting: []string{"Bash: npm test"}}
+	terminal := session.Info{ID: "one", ProjectID: "p", Project: "shop", Name: "reviewer", Kind: session.Claude, Status: session.Idle}
+	told(rules, chat, terminal)
+	id := sentIDs(t, d, 1)[0]
+	if _, messages, _ := d.recorded(); messages[0].title != "reviewer needs your permission" || !strings.HasPrefix(messages[0].body, "Codex") {
+		t.Errorf("%+v", messages[0])
+	}
+	for _, now := range [][]session.Info{{chat, terminal}, {terminal}} {
+		if got := clickOpens(t, s, d, id, now...); got == nil || got.Chat != "chat" || got.Name != "" || got.ProjectID != "" {
+			t.Errorf("opens %+v", got)
+		}
+	}
+}
+
 // A click can come before the app looks for it, and must not hold up what reports it.
 func TestClickNeverWaits(t *testing.T) {
 	d := &fakeDesktop{}
@@ -747,8 +766,8 @@ func TestClickNeverWaits(t *testing.T) {
 
 // Opening a notification must never type into a terminal or answer its question. It gets nothing that
 // could do that: open has the sessions as values, and two functions. This test keeps it so, for all that
-// follows the terminals: only the service that the page calls may type and answer. The one for wikis also has an answer, about a
-// page that an agent wants to change.
+// follows the terminals: only the service that the page calls may type and answer. The ones for wikis and
+// for bots also have an answer, about a page that an agent wants to change and about what a bot asks for.
 func TestClickCannotAnswer(t *testing.T) {
 	const service, notifier = "sessions.go", "notifications.go"
 	var names []string
@@ -780,6 +799,7 @@ func TestClickCannotAnswer(t *testing.T) {
 			if x, ok := n.(*ast.SelectorExpr); ok {
 				switch name := x.Sel.Name; {
 				case file == "wiki.go" && name == "Answer" && fmt.Sprint(x.X) == "&{s wiki}":
+				case file == "bots.go" && name == "Answer" && fmt.Sprint(x.X) == "&{s bots}":
 				case name == "Input" || name == "Answer" || name == "Confirm" && fmt.Sprint(x.X) != "session":
 					t.Errorf("%s uses %v.%s", file, x.X, name)
 				case file == notifier && name == "Manager":

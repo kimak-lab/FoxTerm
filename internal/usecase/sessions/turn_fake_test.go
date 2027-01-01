@@ -67,7 +67,7 @@ func newApp(t *testing.T, change ...func(*sessions.Config)) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, a.Manager, nil, nil, nil, nil, func() {})
+	go control.Serve(l, a.Manager, nil, nil, nil, nil, nil, func() {})
 	t.Cleanup(func() { a.Shutdown(); l.Close() })
 	return a
 }

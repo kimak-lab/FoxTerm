@@ -19,6 +19,7 @@ import (
 
 	"foxterm/internal/adapter/control"
 	"foxterm/internal/domain/agenttools"
+	"foxterm/internal/domain/bot"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/wiki"
 	"foxterm/internal/infra/socket"
@@ -84,6 +85,7 @@ type wikiHarness struct {
 	wiki    *wikis.Service
 	address string
 	user    *switches
+	bots    fakeBots
 	folder  map[string]string
 	page    map[string]string
 	home    map[string]string // the organization of each project
@@ -91,7 +93,7 @@ type wikiHarness struct {
 
 func newWikiHarness(t *testing.T) *wikiHarness {
 	t.Helper()
-	h := &wikiHarness{harness: newHarness(t), server: &wikiServer{pages: map[string]map[string]api.WikiPage{}}, user: &switches{}, folder: map[string]string{}, page: map[string]string{}, home: map[string]string{}}
+	h := &wikiHarness{harness: newHarness(t), server: &wikiServer{pages: map[string]map[string]api.WikiPage{}}, user: &switches{}, bots: fakeBots{}, folder: map[string]string{}, page: map[string]string{}, home: map[string]string{}}
 	versions := map[string]string{}
 	for _, name := range []string{"shop", "blog"} {
 		h.folder[name] = folder(t, name)
@@ -123,7 +125,7 @@ func newWikiHarness(t *testing.T) *wikiHarness {
 		t.Fatal(ok, err)
 	}
 	t.Cleanup(func() { l.Close() })
-	go control.Serve(l, h.manager, nil, &fakeOrganizations{shown: "Personal"}, h.wiki, h.user.on, func() {})
+	go control.Serve(l, h.manager, h.bots, nil, &fakeOrganizations{shown: "Personal"}, h.wiki, h.user.on, func() {})
 	for _, name := range []string{"shop", "blog"} {
 		for deadline := time.Now().Add(5 * time.Second); ; {
 			if v, err := h.wiki.Look("me", name); err == nil && v.Ready {
@@ -135,6 +137,18 @@ func newWikiHarness(t *testing.T) *wikiHarness {
 		}
 	}
 	return h
+}
+
+// fakeBots has the bot of each process.
+type fakeBots map[int]bot.Agent
+
+func (b fakeBots) AgentOf(pids []int) (bot.Agent, bool) {
+	for _, pid := range pids {
+		if a, ok := b[pid]; ok {
+			return a, true
+		}
+	}
+	return bot.Agent{}, false
 }
 
 // as makes h.mcp the one of an agent.
@@ -219,6 +233,67 @@ func TestChildSessionOnlyHasTheWikiAndMessages(t *testing.T) {
 				t.Errorf("%s: %q", client, got)
 			}
 			c.Close()
+		}
+	}
+}
+
+// A bot is no session: it gets no messages, and nothing that could open a terminal or start another program.
+func TestBotOnlyHasTheWiki(t *testing.T) {
+	t.Parallel()
+	server := NewForBot("test", control.NewClient("x"), everyTool)
+	a, b := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(t.Context(), a, nil); err != nil {
+		t.Fatal(err)
+	}
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "codex-mcp-client"}, nil).Connect(t.Context(), b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	got := offered(t, c)
+	slices.Sort(got)
+	if want := []agenttools.Name{agenttools.WikiRead, agenttools.WikiSearch, agenttools.WikiWrite}; !slices.Equal(got, want) {
+		t.Errorf("%q", got)
+	}
+	if text := c.InitializeResult().Instructions; strings.Contains(text, "send_message") || !strings.Contains(text, "wiki_search") {
+		t.Error(text)
+	}
+}
+
+func TestWikiOfABot(t *testing.T) {
+	t.Parallel()
+	h := newWikiHarness(t)
+	projects := h.manager.Projects()
+	blog := projects[slices.IndexFunc(projects, func(p session.Project) bool { return p.Name == "blog" })]
+	h.bots[1<<30] = bot.Agent{Chat: "one", Name: "reviewer", Kind: session.Codex, Project: &blog}
+	h.bots[1<<30+1] = bot.Agent{Chat: "two", Name: "helper", Kind: session.Claude}
+
+	// The chat says which project it is, not the folder that the process is in.
+	h.as(true, control.Caller{Child: true, Pids: []int{5, 1 << 30}, Folder: h.folder["shop"], Process: "a"})
+	if child, isBot := h.client.Inside(t.Context(), []int{5, 1 << 30}); !child || !isBot {
+		t.Error("the app does not know its bot", child, isBot)
+	}
+	if child, isBot := h.client.Inside(t.Context(), []int{5}); child || isBot {
+		t.Error("the app takes another process for its own", child, isBot)
+	}
+	h.want(`^organization: Org of the blog\n`, "wiki_search", args{})
+	done := h.later(`(?s)it is saved.*revision: 4`, "wiki_write", args{"page": h.page["blog"], "revision": 3, "body": "new"})
+	if q := h.decide(true); q.Bot != "reviewer" || q.Session != "" || q.Organization != "Org of the blog" {
+		t.Errorf("%+v", q)
+	}
+	<-done
+	// Also if the user has turned them on, and it calls one that it was not offered.
+	h.user.set(agenttools.Choices{agenttools.ListPeers: true, agenttools.SendMessage: true})
+	for tool, a := range map[string]args{"send_message": {"to": "shop/main", "message": "x"}, "list_peers": {}} {
+		if text, isErr := h.call(tool, a); !isErr || !strings.Contains(text, session.ErrNoMessages.Error()) {
+			t.Errorf("%s: %s", tool, text)
+		}
+	}
+
+	h.as(true, control.Caller{Child: true, Pids: []int{1<<30 + 1}, Folder: h.folder["shop"], Process: "b"})
+	for tool, a := range map[string]args{"wiki_search": {}, "wiki_read": {"page": h.page["shop"]}, "wiki_write": {"title": "x", "body": "x"}} {
+		if text, isErr := h.call(tool, a); !isErr || !strings.Contains(text, "works in no project") {
+			t.Errorf("%s: %s", tool, text)
 		}
 	}
 }

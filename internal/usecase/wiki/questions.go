@@ -17,6 +17,7 @@ type Question struct {
 	Org          string    `json:"org"`
 	Organization string    `json:"organization"`
 	Session      string    `json:"session"` // empty for an agent outside of FoxTerm
+	Bot          string    `json:"bot"`     // empty for an agent that is none
 	Agent        string    `json:"agent"`
 	Title        string    `json:"title"`
 	Above        []string  `json:"above"`

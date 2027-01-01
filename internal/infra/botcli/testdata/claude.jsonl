@@ -1,0 +1,126 @@
+> {"type": "control_request", "request_id": "init", "request": {"subtype": "initialize"}}
+> {"type": "user", "message": {"role": "user", "content": "Write the numbers from 1 to 400 in words, one per line."}}
+< {"type": "control_response", "response": {"subtype": "success", "request_id": "init"}}
+< {"type": "system", "subtype": "init", "session_id": "id-1", "permissionMode": "default"}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-2", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}
+> {"type": "control_request", "request_id": "stop1", "request": {"subtype": "interrupt"}}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Berikut angka 1 "}}, "parent_tool_use_id": null}
+< {"type": "control_response", "response": {"subtype": "success", "request_id": "stop1"}}
+< {"type": "assistant", "message": {"id": "msg-2", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "text", "text": "Berikut angka 1 "}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "[Request interrupted by user]"}]}, "parent_tool_use_id": null}
+< {"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null"], "terminal_reason": "aborted_streaming"}
+> {"type": "user", "message": {"role": "user", "content": "Use the Write tool to create a.txt with the text hello."}}
+< {"type": "system", "subtype": "init", "session_id": "id-1", "permissionMode": "default"}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-3", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu-4", "name": "Write", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-3", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "tool_use", "id": "toolu-4", "name": "Write", "input": {"file_path": "/work/claude/a.txt", "content": "hello"}, "caller": {"type": "direct"}}]}, "parent_tool_use_id": null}
+< {"type": "control_request", "request_id": "id-5", "request": {"subtype": "can_use_tool", "tool_name": "Write", "display_name": "Write", "input": {"file_path": "/work/claude/a.txt", "content": "hello"}, "description": "a.txt", "permission_suggestions": [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}], "tool_use_id": "toolu-4"}}
+> {"type": "control_response", "response": {"subtype": "success", "request_id": "id-5", "response": {"behavior": "allow", "updatedInput": {"file_path": "/work/claude/a.txt", "content": "hello"}}}}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu-4", "type": "tool_result", "content": "File created successfully at: /work/claude/a.txt (file state is current in your context — no need to Read it back)"}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-6", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Sa"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ya"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " s"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "udah membuat `a."}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "txt` ber"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "isi te"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ks `hello` di `"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "/tmp/claude-"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "1000/s/359741400"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "780/scratchpad/"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "bot0/claude/a"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": ".txt`."}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-6", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "text", "text": "Saya sudah membuat `a.txt` berisi teks `hello` di `/work/claude/a.txt`."}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "result", "subtype": "success", "is_error": false, "result": "Saya sudah membuat `a.txt` berisi teks `hello` di `/work/claude/a.txt`.", "terminal_reason": "completed"}
+> {"type": "user", "message": {"role": "user", "content": "Use the Edit tool to change hello to world in a.txt."}}
+< {"type": "system", "subtype": "init", "session_id": "id-1", "permissionMode": "default"}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-7", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "toolu-8", "name": "Edit", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-7", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "tool_use", "id": "toolu-8", "name": "Edit", "input": {"replace_all": false, "file_path": "/work/claude/a.txt", "old_string": "hello", "new_string": "world"}, "caller": {"type": "direct"}}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "control_request", "request_id": "id-9", "request": {"subtype": "can_use_tool", "tool_name": "Edit", "display_name": "Edit", "input": {"file_path": "/work/claude/a.txt", "old_string": "hello", "new_string": "world", "replace_all": false}, "description": "a.txt", "permission_suggestions": [{"type": "setMode", "mode": "acceptEdits", "destination": "session"}], "tool_use_id": "toolu-8"}}
+> {"type": "control_response", "response": {"subtype": "success", "request_id": "id-9", "response": {"behavior": "allow", "updatedInput": {"file_path": "/work/claude/a.txt", "old_string": "hello", "new_string": "world", "replace_all": false}}}}
+< {"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu-8", "type": "tool_result", "content": "The file /work/claude/a.txt has been updated successfully. (file state is current in your context — no need to Read it back)"}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-10", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "S"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "udah sa"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ya "}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ubah `hello` menj"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "adi `world` di `a"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": ".txt`."}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-10", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "text", "text": "Sudah saya ubah `hello` menjadi `world` di `a.txt`."}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "result", "subtype": "success", "is_error": false, "result": "Sudah saya ubah `hello` menjadi `world` di `a.txt`.", "terminal_reason": "completed"}
+> {"type": "user", "message": {"role": "user", "content": "Run exactly this with Bash: ls /nope; echo done > b.txt"}}
+< {"type": "system", "subtype": "init", "session_id": "id-1", "permissionMode": "default"}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-11", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu-12", "name": "Bash", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-11", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "tool_use", "id": "toolu-12", "name": "Bash", "input": {"command": "ls /nope; echo done > b.txt", "description": "Run ls on missing path, then write done to b.txt"}, "caller": {"type": "direct"}}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "control_request", "request_id": "id-13", "request": {"subtype": "can_use_tool", "tool_name": "Bash", "display_name": "Bash", "input": {"command": "rtk ls /nope; echo done > b.txt", "description": "Run ls on missing path, then write done to b.txt"}, "description": "Run ls on missing path, then write done to b.txt", "decision_reason_type": "subcommandResults", "tool_use_id": "toolu-12"}}
+> {"type": "control_response", "response": {"subtype": "success", "request_id": "id-13", "response": {"behavior": "deny", "message": "The user denied this."}}}
+< {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "The user denied this.", "is_error": true, "tool_use_id": "toolu-12"}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-14", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "Per"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "intah"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": " Bash itu "}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "ditolak,"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": " jadi saya tidak"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": " menjalankannya dan"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": " `"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "b.txt` bel"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "um dibuat. K"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "alau"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": " Anda ingin sa"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "ya m"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "encoba l"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "agi, be"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "ri t"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "ahu saya apa yang"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": " per"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "lu diubah."}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-14", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "text", "text": "Perintah Bash itu ditolak, jadi saya tidak menjalankannya dan `b.txt` belum dibuat. Kalau Anda ingin saya mencoba lagi, beri tahu saya apa yang perlu diubah."}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "result", "subtype": "success", "is_error": false, "result": "Perintah Bash itu ditolak, jadi saya tidak menjalankannya dan `b.txt` belum dibuat. Kalau Anda ingin saya mencoba lagi, beri tahu saya apa yang perlu diubah.", "terminal_reason": "completed"}
+> {"type": "user", "message": {"role": "user", "content": "Call the tool mcp__foxterm__wiki_search with no arguments, then stop."}}
+< {"type": "system", "subtype": "init", "session_id": "id-1", "permissionMode": "default"}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-15", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "tool_use", "id": "toolu-16", "name": "ToolSearch", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-15", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "tool_use", "id": "toolu-16", "name": "ToolSearch", "input": {"query": "select:mcp__foxterm__wiki_search"}, "caller": {"type": "direct"}}]}, "parent_tool_use_id": null}
+< {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu-16", "content": [{"type": "tool_reference", "tool_name": "mcp__foxterm__wiki_search"}]}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-17", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "toolu-18", "name": "mcp__foxterm__wiki_search", "input": {}, "caller": {"type": "direct"}}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-17", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "tool_use", "id": "toolu-18", "name": "mcp__foxterm__wiki_search", "input": {}, "caller": {"type": "direct"}}]}, "parent_tool_use_id": null}
+< {"type": "control_request", "request_id": "id-19", "request": {"subtype": "can_use_tool", "tool_name": "mcp__foxterm__wiki_search", "mcp_server": {"name": "foxterm", "source": "user"}, "display_name": "Wiki Search", "input": {}, "permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "mcp__foxterm__wiki_search"}], "behavior": "allow", "destination": "localSettings"}], "server_policy_ask_only": true, "tool_use_id": "toolu-18"}}
+> {"type": "control_response", "response": {"subtype": "success", "request_id": "id-19", "response": {"behavior": "deny", "message": "The user denied this."}}}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "The user denied this.", "is_error": true, "tool_use_id": "toolu-18"}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg-20", "role": "assistant"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "P"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "eman"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ggilan `mcp__"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "foxterm__wiki"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "_search` ditolak,"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " jadi saya ber"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "henti di"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " sini t"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "anpa m"}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "encoba "}}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ulang."}}, "parent_tool_use_id": null}
+< {"type": "assistant", "message": {"id": "msg-20", "role": "assistant", "model": "claude-haiku-5-5", "content": [{"type": "text", "text": "Pemanggilan `mcp__foxterm__wiki_search` ditolak, jadi saya berhenti di sini tanpa mencoba ulang."}]}, "parent_tool_use_id": null}
+< {"type": "stream_event", "event": {"type": "message_stop"}, "parent_tool_use_id": null}
+< {"type": "result", "subtype": "success", "is_error": false, "result": "Pemanggilan `mcp__foxterm__wiki_search` ditolak, jadi saya berhenti di sini tanpa mencoba ulang.", "terminal_reason": "completed"}

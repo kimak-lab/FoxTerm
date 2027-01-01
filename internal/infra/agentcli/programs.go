@@ -51,7 +51,7 @@ func (p *Programs) Start(o session.Options, l session.Launch, cols, rows int) (s
 		if err != nil {
 			return nil, err
 		}
-		if path, args, err = unwrap(path, args); err != nil {
+		if path, args, err = Unwrap(path, args); err != nil {
 			return nil, err
 		}
 		cmd = exec.Command(path, args...)

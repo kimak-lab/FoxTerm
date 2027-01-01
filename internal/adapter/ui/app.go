@@ -24,6 +24,7 @@ import (
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
+	"foxterm/internal/usecase/bots"
 	"foxterm/internal/usecase/checks"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/orgs"
@@ -60,6 +61,7 @@ type Parts struct {
 	Computers *client.Computers
 	Worktrees worktrees.Sessions
 	Checks    *checks.Service
+	Bots      *bots.Service
 	Browsers  AppBrowsers
 	Languages AppLanguages
 	Editors   Editors
@@ -120,6 +122,7 @@ type App struct {
 	controlChanged                           chan struct{} // who has control of a terminal
 	editorsChanged                           chan struct{} // the ones at the gate
 	checksChanged                            chan struct{} // the checks of projects, and which sessions show them
+	botsChanged, botSays                     chan struct{} // the bots, and the chat that the page shows
 	organizationsChanged                     chan struct{} // the servers that the user is signed in to
 	orgComputersChanged                      chan struct{} // the ones of other members
 	chosen                                   chan struct{} // what the user wants to be told about may have changed
@@ -140,7 +143,7 @@ func New(cfg Config) *App {
 		cfg: cfg, prefs: loadSettings(cfg.Settings), visible: &notify.Visible{},
 		changed: soon(), remoteChanged: soon(), computersChanged: soon(), looked: soon(), peopleChanged: soon(),
 		controlChanged: soon(), editorsChanged: soon(), organizationsChanged: soon(), orgComputersChanged: soon(), chosen: soon(),
-		checksChanged: soon(),
+		checksChanged: soon(), botsChanged: soon(), botSays: soon(),
 	}
 }
 
@@ -161,6 +164,7 @@ func (a *App) SessionsChanged() {
 	wake(a.changed)
 	wake(a.controlChanged) // a terminal that has ended is not anyone's anymore
 	wake(a.checksChanged)  // a terminal gets another ID when it is opened again
+	wake(a.botsChanged)    // a chat is only for reading without its project
 }
 
 // RemoteChanged is told about changes of what other computers do here, and ComputersChanged of the computers that
@@ -225,6 +229,7 @@ func (a *App) Open(parts Parts) error {
 			}),
 			application.NewService(&WorktreeService{sessions: parts.Worktrees}),
 			application.NewService(&CheckService{checks: parts.Checks}),
+			application.NewService(&BotService{bots: parts.Bots}),
 			application.NewService(a.prefs),
 			application.NewService(updates),
 			application.NewService(&RemoteAccessService{host: parts.Host}),

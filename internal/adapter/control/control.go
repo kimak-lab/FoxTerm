@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"foxterm/internal/domain/agenttools"
+	"foxterm/internal/domain/bot"
 	"foxterm/internal/domain/delegate"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/shown"
@@ -69,6 +70,7 @@ type response struct {
 	Shell  session.AgentShell   `json:"shell,omitzero"`
 	Screen string               `json:"screen,omitempty"`
 	Child  bool                 `json:"child,omitempty"`
+	Bot    bool                 `json:"bot,omitempty"` // it is one of a bot
 	Remote remoteResponse       `json:"remote,omitzero"`
 	Wiki   wikiResponse         `json:"wiki,omitzero"`
 	Peers  []session.Peer       `json:"peers,omitempty"`
@@ -84,12 +86,15 @@ type response struct {
 // the names of projects leave the app.
 var whileLocked = map[string]bool{"hook": true, "in-child": true, "show": true, "stop": true, "shell-stop": true, "wiki-leave": true}
 
-// Serve handles requests until the listener is closed. tools says which ones the user lets agents use, and nil stands for
+// Serve handles requests until the listener is closed. bots finds the ones of this computer, or is nil. tools says which ones the user lets agents use, and nil stands for
 // the defaults. remote reaches the other computers of the user,
 // or is nil, and so can window, for the organizations, and pages, for their wikis. show is called when the app is opened again.
-func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, window shown.Window, pages wiki.Agents, tools func(agenttools.Name) bool, show func()) error {
+func Serve(l net.Listener, m *sessions.Manager, bots bot.Agents, remote delegate.Computers, window shown.Window, pages wiki.Agents, tools func(agenttools.Name) bool, show func()) error {
 	if tools == nil {
 		tools = agenttools.Choices(nil).On
+	}
+	if bots == nil {
+		bots = noBots{}
 	}
 	mux := http.NewServeMux()
 	handle := func(op string, fn func(context.Context, request, *response) error) {
@@ -276,20 +281,25 @@ func Serve(l net.Listener, m *sessions.Manager, remote delegate.Computers, windo
 		return m.Hook(in.ID, in.Event)
 	})
 	handle("in-child", func(_ context.Context, in request, out *response) error {
-		out.Child = m.HasAgent(in.Pids)
+		_, out.Bot = bots.AgentOf(in.Pids)
+		out.Child = out.Bot || m.HasAgent(in.Pids)
 		return nil
 	})
 	handle("show", func(context.Context, request, *response) error {
 		show()
 		return nil
 	})
-	serveWiki(handle, m, pages)
+	serveWiki(handle, m, bots, pages)
 	serveMessages(handle, m)
 	if remote != nil {
 		serveRemote(handle, remote)
 	}
 	return http.Serve(l, mux)
 }
+
+type noBots struct{}
+
+func (noBots) AgentOf([]int) (bot.Agent, bool) { return bot.Agent{}, false }
 
 // Client calls the running app.
 type Client struct {
@@ -513,11 +523,16 @@ func (c *Client) Hook(ctx context.Context, id string, e session.Event) error {
 	return err
 }
 
-// InChild reports whether one of the processes is a session of the app. It is false if the app is not
-// running or too old to tell.
+// InChild reports whether one of the processes is a session of the app, and Inside also whether it is a bot. Both are false if
+// the app is not running or too old to tell.
 func (c *Client) InChild(ctx context.Context, pids []int) bool {
+	child, _ := c.Inside(ctx, pids)
+	return child
+}
+
+func (c *Client) Inside(ctx context.Context, pids []int) (child, bot bool) {
 	r, err := c.call(ctx, "in-child", request{Pids: pids})
-	return err == nil && r.Child
+	return err == nil && r.Child, err == nil && r.Bot
 }
 
 func (c *Client) Show(ctx context.Context) error {

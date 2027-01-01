@@ -33,12 +33,10 @@ func runMCP(version string) error {
 	defer cancel()
 	app := control.NewClient(address)
 	launch := func(ctx context.Context) error { return launchApp(ctx, app, filepath.Dir(address)) }
-	child := procenv.InChild()
-	if !child {
-		ask, cancel := context.WithTimeout(ctx, 2*time.Second)
-		child = app.InChild(ask, procenv.Ancestors())
-		cancel()
-	}
+	ask, done := context.WithTimeout(ctx, 2*time.Second)
+	child, bot := app.Inside(ask, procenv.Ancestors())
+	done()
+	child = child || procenv.InChild()
 	folder, _ := os.Getwd()
 	process := rand.Text()
 	app.As(func() control.Caller {
@@ -46,12 +44,15 @@ func runMCP(version string) error {
 	})
 	tools := toolChoices{path: settingsPath()}
 	tools.changed()
-	server := mcpserver.New(version, app, launch, child, !child && hasComputers(), tools.chosen.On)
+	server := mcpserver.NewForBot(version, app, tools.chosen.On)
+	if !bot {
+		server = mcpserver.New(version, app, launch, child, !child && hasComputers(), tools.chosen.On)
+	}
 	go tools.follow(ctx, server)
 	err = server.Run(ctx, &mcp.StdioTransport{})
 	// Nobody waits for what the user decides anymore.
-	last, done := context.WithTimeout(context.Background(), 2*time.Second)
-	defer done()
+	last, finished := context.WithTimeout(context.Background(), 2*time.Second)
+	defer finished()
 	_ = app.LeaveWiki(last)
 	return err
 }

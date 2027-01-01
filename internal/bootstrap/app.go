@@ -22,6 +22,8 @@ import (
 	"foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/infra/agentcli"
+	"foxterm/internal/infra/botcli"
+	"foxterm/internal/infra/botfiles"
 	"foxterm/internal/infra/browser"
 	localchecks "foxterm/internal/infra/checks"
 	"foxterm/internal/infra/clipfiles"
@@ -38,6 +40,7 @@ import (
 	"foxterm/internal/infra/storage"
 	"foxterm/internal/infra/update"
 	"foxterm/internal/infra/worktree"
+	"foxterm/internal/usecase/bots"
 	"foxterm/internal/usecase/checks"
 	"foxterm/internal/usecase/sessions"
 	"foxterm/internal/usecase/worktrees"
@@ -93,6 +96,7 @@ func runApp(build Build) error {
 	var remote *host.Switch
 	var sharing *team
 	var checked *checks.Service
+	var helpers *bots.Service
 	manager, err := sessions.NewManager(sessions.Config{
 		Options:  window.SessionOptions(),
 		Ports:    local.Ports(agentcli.Config{Hook: []string{exe, "hook"}, Socket: address, Env: env}),
@@ -105,6 +109,7 @@ func runApp(build Build) error {
 		OnProjectRemoved: func(projectID, _ string) {
 			sharing.projectRemoved(projectID)
 			checked.ProjectRemoved(projectID)
+			helpers.ProjectRemoved(projectID)
 		},
 		// A policy of an organization where the project is shared can ask for it.
 		MustConfirm: func(projectID string) bool { return sharing.mustConfirm(projectID) },
@@ -124,6 +129,17 @@ func runApp(build Build) error {
 		File: storage.At(filepath.Join(data, "checks.json")), Runner: localchecks.System{Env: env}, Folders: local.Folders{},
 		Projects: manager.Projects, Locked: manager.Locked, OnChange: window.ChecksChanged,
 	})
+	botFolder := filepath.Join(data, "bots")
+	helpers = bots.New(bots.Config{
+		File: storage.At(filepath.Join(botFolder, "bots.json")), Chats: botfiles.Store(botFolder), Runner: botcli.System{Env: env},
+		Folders: local.Folders{}, Projects: manager.Projects, Options: window.SessionOptions, Locked: manager.Locked,
+		OnChange: window.BotsChanged, OnChat: window.BotSays,
+	})
+	// Agents cannot do everything that the user can, also if they are bots.
+	isAgent := func(pid int) bool {
+		_, isBot := helpers.AgentOf([]int{pid})
+		return isBot || manager.HasAgent([]int{pid})
+	}
 	languages := lsp.NewManager(lsp.Config{
 		Folder: filepath.Join(data, "language"), Env: env, Projects: manager.Projects, OnChange: window.LanguageChanged,
 	})
@@ -136,7 +152,7 @@ func runApp(build Build) error {
 	// What was copied between two computers. It is large, so it is not with the other data, which may be saved.
 	copied := clipfiles.New(filepath.Join(cacheFolder(data), "clipboard"))
 	go copied.Clean()
-	sharing = newTeam(vault, window, manager, build.Version, inSession)
+	sharing = newTeam(vault, window, manager, isAgent, build.Version, inSession)
 	remote = host.NewSwitch(host.SwitchConfig{
 		Vault: vault, Listen: sharing.listen, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
 		Defaults: window.RemoteDefaults, OnChange: sharing.remoteChanged, OnPresence: window.PeopleChanged,
@@ -153,7 +169,7 @@ func runApp(build Build) error {
 	})
 	sharing.computers = computers
 	gate, err := newGate(gateParts{
-		exe: exe, folder: filepath.Join(string(vault), "ssh"), window: window, manager: manager, computers: computers, log: vault.Log(),
+		exe: exe, folder: filepath.Join(string(vault), "ssh"), window: window, isAgent: isAgent, computers: computers, log: vault.Log(),
 	})
 	if err != nil {
 		return err
@@ -171,6 +187,7 @@ func runApp(build Build) error {
 		Relays:        sharing.relays,
 		Terminals:     client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers, sharing.others),
 		Checks:        checked,
+		Bots:          helpers,
 		Worktrees:     worktrees.Sessions{Store: trees, Manager: manager},
 		FindFiles:     files.Find, Watcher: &files.Watcher{},
 		Releases: func() (ui.Releases, error) {
@@ -181,6 +198,7 @@ func runApp(build Build) error {
 			browsers.Close()
 			languages.Close()
 			checked.Close()
+			helpers.Close()
 			gate.Close()
 			// Before the computers, or it could connect to them again.
 			sharing.close()
@@ -196,7 +214,7 @@ func runApp(build Build) error {
 	// After that, or it would first tell the others that nothing is shared here.
 	sharing.start()
 	go func() {
-		if err := control.Serve(listener, manager, client.NewAgents(computers), window, sharing.wiki, window.AgentTool, window.Show); !errors.Is(err, net.ErrClosed) {
+		if err := control.Serve(listener, manager, helpers, client.NewAgents(computers), window, sharing.wiki, window.AgentTool, window.Show); !errors.Is(err, net.ErrClosed) {
 			log.Print(err)
 		}
 	}()

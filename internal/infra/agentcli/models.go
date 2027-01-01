@@ -100,7 +100,7 @@ var codexModels = modelQuery{
 }
 
 func (q modelQuery) run(ctx context.Context, path string, env []string) ([]session.Model, error) {
-	path, args, err := unwrap(path, q.args)
+	path, args, err := Unwrap(path, q.args)
 	if err != nil {
 		return nil, err
 	}

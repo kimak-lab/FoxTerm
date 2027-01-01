@@ -106,7 +106,7 @@ func openHarness(t *testing.T, store string) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go control.Serve(l, m, &computers{}, &fakeOrganizations{shown: "Personal"}, nil, nil, func() {})
+	go control.Serve(l, m, nil, &computers{}, &fakeOrganizations{shown: "Personal"}, nil, nil, func() {})
 	t.Cleanup(func() { m.Shutdown(); l.Close() })
 	c := control.NewClient(address)
 	return &harness{t: t, manager: m, client: c, mcp: connect(t, c, false), locked: &locked}

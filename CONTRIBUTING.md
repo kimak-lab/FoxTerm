@@ -76,12 +76,14 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/domain/delegate` | What agents can ask of another computer: the types that `control`, `mcpserver`, and `remote` share |
 | `internal/domain/editor` | What an editor is started with to open a project, also one on another computer |
 | `internal/domain/access` | Which devices may connect, and what each may do |
+| `internal/domain/bot` | Bots and their chats, what an AI CLI without a terminal tells and is told, and which bot a process belongs to |
 | `internal/domain/agenttools` | The MCP tools, their groups, and which ones are on by default |
 | `internal/domain/shown` | What agents can do with the window, and all that they know about organizations: their names, which one the window shows, and which one a project belongs to |
 | `internal/domain/org` | The servers that the user is signed in to, and what their addresses and invitations look like |
 | `internal/usecase/sessions` | The running terminals: starting them, typing, control, and storing projects |
 | `internal/usecase/{devices,worktrees,notices}` | Approved devices, worktrees of sessions, and what notifications say |
 | `internal/usecase/checks` | The checks of projects: running them, and whether a result still counts |
+| `internal/usecase/bots` | The bots of the user: their chats, permissions, the queue, and when a program starts and ends |
 | `internal/usecase/orgs` | Signing in to servers, managing organizations there, keeping up with them, and whether FoxTerm is locked |
 | `internal/usecase/guests` | What is shared with whom, and who is still a member. Its files are what decides about access |
 | `internal/adapter/ui` | The window, the tray, notifications, and the API for the page. The page can call every exported method of a service |
@@ -91,6 +93,7 @@ The code has layers, and imports only go inwards, to the domain:
 | `internal/adapter/remote` | Remote access: the connection (`h3`, `wire`, `api`), and both sides of it (`host`, `client`). The host and client tests use a Unix socket, or HTTP/3 with `TEST_H3=1` |
 | `internal/adapter/editorgate` | Which editors on this computer may connect to another one, and the ssh that they speak with FoxTerm |
 | `internal/infra/{pty,emulator,agentcli,procenv}` | Running programs in a terminal (a PTY on Linux and macOS, ConPTY on Windows), reading their screen, and the commands and environment of the AI CLIs |
+| `internal/infra/{botcli,botfiles}` | Claude Code and Codex without a terminal, for bots, and the stored chats |
 | `internal/infra/{browser,lsp,worktree,screen,files}` | Browsers and their profiles, language servers, Git worktrees, sharing the screen, and reading files |
 | `internal/infra/{editorgate,editorhost}` | The socket for editors, which program is behind a connection, and the settings of ssh. On the host: the shell and the files for them |
 | `internal/infra/{editor,programs}` | Editors that projects open in, and finding and starting programs of the user, which browsers use too |
@@ -172,6 +175,8 @@ To change the policy, edit `frontend/vite.config.ts` and the expected directives
 - A language server can run code of its project, so `internal/infra/lsp` only runs one that the user has allowed in the app window: nothing that agents or other computers reach may use it. Go alone speaks to the servers and builds their settings, and never sends `workspace/executeCommand`. What a server says comes from the files of the project: show it as text, never as HTML or Markdown.
 - `internal/adapter/remote/wire` and `internal/adapter/remote/api` must stay compatible with the previous release, or raise the version of the protocol, because the two computers are not updated at the same time.
 - Only the user may run the check of a project, in the app window: it runs code that an agent may have just written, outside of its sandbox. Nothing that agents or other computers reach may use `internal/usecase/checks`, which `TestOnlyTheWindowRunsChecks` tests, and the command stays out of `session.Project`, which others get.
+- Only the user may use bots, in the app window, and only the user answers what they ask. Nothing that agents or other computers reach may use `internal/usecase/bots`, which `TestOnlyTheWindowUsesBots` tests: they only learn from `internal/domain/bot` that a process is a bot. A bot gets the tools for the wiki and no others, and a test compares that list exactly. Without that check, it would count as an agent from outside and could start sessions.
+- `internal/infra/botcli` turns both AI CLIs into the same events. Its tests replay recordings of the real ones in `testdata`: remove names, paths, and accounts before you add one. Refuse each request that it does not know, and never guess that something is allowed. A card that cannot show everything can only be denied. Never pass `--bare` to Claude Code, which does not use the login of the user, and never read that login.
 - Only the user may open an editor, in the app window: it runs a program, and a window that an agent opens could run code of a project. Nothing that agents or other computers reach may use `EditorService` or `internal/infra/editor`. The page only names an editor and a project: Go finds the program, the folder, and the address of the other computer.
 - Code for one system goes in files such as `lock_windows.go` and `lock_unix.go`, or behind a check of `runtime.GOOS` if it compiles everywhere.
 - Never change `build/release.pub` or its copies in `install.sh`, `install.ps1`, and the README. Installed apps only accept updates signed with that key.

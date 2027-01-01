@@ -75,11 +75,11 @@ func (a *App) openWindow() {
 
 	window.OnWindowEvent(events.Common.WindowFilesDropped, a.filesDropped)
 
-	// Closing the window does not kill terminals that are still running, and does not lock out the
+	// Closing the window does not kill terminals that are still running or bots that work, and does not lock out the
 	// computers that may connect. On macOS, an app always keeps running without a window, until the
 	// user quits it.
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		if parts.Manager.Busy() || prefs.get().RemoteAccess || runtime.GOOS == "darwin" {
+		if parts.Manager.Busy() || parts.Bots.Busy() || prefs.get().RemoteAccess || runtime.GOOS == "darwin" {
 			window.Hide()
 			e.Cancel()
 			// Not every system reports that a hidden window lost the focus.

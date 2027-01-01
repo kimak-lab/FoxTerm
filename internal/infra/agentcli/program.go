@@ -40,9 +40,9 @@ func DefaultShell(env []string) string {
 	return cmp.Or(shell, "/bin/sh")
 }
 
-// unwrap finds the real program behind a script that npm installs on Windows. Running the script
+// Unwrap finds the real program behind a script that npm installs on Windows. Running the script
 // itself is not safe: cmd.exe would interpret the arguments again, and garble the JSON in them.
-func unwrap(path string, args []string) (string, []string, error) {
+func Unwrap(path string, args []string) (string, []string, error) {
 	if runtime.GOOS != "windows" {
 		return path, args, nil
 	}

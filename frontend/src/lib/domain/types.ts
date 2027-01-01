@@ -28,6 +28,17 @@ export type {
 	Profile,
 	ProfileAccess
 } from '../../../bindings/foxterm/internal/domain/browser';
+export type {
+	Action as BotAction,
+	Change as BotChange,
+	ChatView as BotChat,
+	Item as BotItem,
+	Overview as BotOverview,
+	Profile as BotProfile,
+	Request as BotRequest,
+	Tool as BotTool,
+	View as BotView
+} from '../../../bindings/foxterm/internal/domain/bot';
 export type { Overview as CheckOverview, Result as CheckResult, Settings as CheckSettings } from '../../../bindings/foxterm/internal/domain/checks';
 export type { Editor } from '../../../bindings/foxterm/internal/domain/editor';
 export type { File as ProjectFile, Folder } from '../../../bindings/foxterm/internal/domain/files';

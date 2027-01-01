@@ -80,6 +80,10 @@
 		<h2 class="min-w-0 flex-1 truncate text-sm font-medium">{t('Wiki')}{#if wiki.name}<span class="text-muted-foreground font-normal">{` · ${wiki.name}`}</span>{/if}</h2>
 		{@render followedBy()}
 		<Button variant="ghost" size="icon-sm" aria-label={t('Close the wiki')} title={t('Close the wiki')} onclick={() => (shell.wikiOpen = false)}><XIcon /></Button>
+	{:else if shell.botsOpen}
+		<h2 class="min-w-0 flex-1 truncate text-sm font-medium">{t('Bots')}</h2>
+		{@render followedBy()}
+		<Button variant="ghost" size="icon-sm" aria-label={t('Close the bots')} title={t('Close the bots')} onclick={() => (shell.botsOpen = false)}><XIcon /></Button>
 	{:else if project}
 		<h2 class="truncate text-sm font-medium">{project.name}{#if computer}<span class="text-muted-foreground font-normal">{projects.on(project.id)}</span>{/if}</h2>
 		{#if owner}

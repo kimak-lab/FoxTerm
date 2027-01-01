@@ -35,7 +35,7 @@
 		<Dialog.Header>
 			<Dialog.Title class="pr-8 wrap-anywhere">{q.new ? t('Add this page to the wiki of {organization}?', { organization: q.organization }) : t('Change this page in the wiki of {organization}?', { organization: q.organization })}</Dialog.Title>
 			<Dialog.Description class="wrap-anywhere">
-				{q.session ? t('{agent} asks for it, in the session {session}.', { agent: q.agent, session: q.session }) : t('{agent} asks for it, from outside of FoxTerm.', { agent: q.agent })}
+				{q.bot ? t('The bot {bot} asks for it, with {agent}.', { bot: q.bot, agent: q.agent }) : q.session ? t('{agent} asks for it, in the session {session}.', { agent: q.agent, session: q.session }) : t('{agent} asks for it, from outside of FoxTerm.', { agent: q.agent })}
 				{t('Everybody in the organization can read what you save.')}
 			</Dialog.Description>
 		</Dialog.Header>

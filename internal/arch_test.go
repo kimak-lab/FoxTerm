@@ -214,7 +214,13 @@ func TestTestPackagesAreNotInTheApp(t *testing.T) {
 }
 
 // A check runs a program with all rights of the user, so only the window may start one.
-func TestOnlyTheWindowRunsChecks(t *testing.T) {
+func TestOnlyTheWindowRunsChecks(t *testing.T) { onlyTheWindowUses(t, "usecase/checks") }
+
+// A bot works with the same rights. Others ask domain/bot which bot a process is.
+func TestOnlyTheWindowUsesBots(t *testing.T) { onlyTheWindowUses(t, "usecase/bots") }
+
+func onlyTheWindowUses(t *testing.T, used string) {
+	t.Helper()
 	out, err := exec.Command("go", "list", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...").Output()
 	if err != nil {
 		t.Fatal(err)
@@ -223,14 +229,14 @@ func TestOnlyTheWindowRunsChecks(t *testing.T) {
 	for line := range strings.Lines(string(out)) {
 		words := strings.Fields(line)
 		pkg := strings.TrimPrefix(words[0], module)
-		if !within(pkg, "adapter") || !slices.Contains(words[1:], module+"usecase/checks") {
+		if !within(pkg, "adapter") || !slices.Contains(words[1:], module+used) {
 			continue
 		}
 		if window = window || pkg == "adapter/ui"; pkg != "adapter/ui" {
-			t.Errorf("%s can run checks", pkg)
+			t.Errorf("%s can use %s", pkg, used)
 		}
 	}
 	if !window {
-		t.Error("the window does not run checks, so this test does not check anything")
+		t.Errorf("the window does not use %s, so this test does not check anything", used)
 	}
 }

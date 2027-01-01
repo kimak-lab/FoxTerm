@@ -24,6 +24,8 @@ func (a *App) follow() {
 		go emitChanges(a, a.controlChanged, "control", 0, a.people.controls)
 		go emitChanges(a, a.editorsChanged, "editors", 0, a.parts.Gate.State)
 		go emitChanges(a, a.checksChanged, "checks", 100*time.Millisecond, a.parts.Checks.Overview)
+		go emitChanges(a, a.botsChanged, "bots", 100*time.Millisecond, a.parts.Bots.Overview)
+		go a.followChat()
 		go a.followRemoteAccess()
 		go a.followOrganizations()
 		go emitChanges(a, a.orgComputersChanged, "org-computers", 0, func() []client.OrgState {
@@ -55,6 +57,7 @@ func (a *App) followSessions() {
 		for _, s := range manager.AgentShells() {
 			here = append(here, s.Info)
 		}
+		here = append(here, a.parts.Bots.Sessions()...)
 		return append(here, others...), remote
 	}
 	// due wakes this loop when an event has been open long enough to tell the user about it.
@@ -82,7 +85,7 @@ func (a *App) followSessions() {
 		}
 		due.Stop()
 		sessions, remote := everything()
-		if t := windowTitle(a.prefs.lang(), a.parts.Terminals.Waiting()); t != shown {
+		if t := windowTitle(a.prefs.lang(), a.parts.Terminals.Waiting()+a.parts.Bots.Waiting()); t != shown {
 			a.window.SetTitle(t)
 			shown = t
 		}

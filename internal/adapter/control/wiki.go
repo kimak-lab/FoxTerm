@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"foxterm/internal/domain/bot"
 	"foxterm/internal/domain/wiki"
 	"foxterm/internal/usecase/sessions"
 )
@@ -13,6 +14,8 @@ import (
 var errNoWiki = errors.New("This FoxTerm has no wiki.")
 
 var errLostSession = errors.New("This session is not one of the FoxTerm that runs now, so it is not known which wiki belongs to it. Ask the user to reopen the session in FoxTerm.")
+
+var errNoProject = errors.New("This chat works in no project, so it has no wiki. The user can start a chat that works in a project.")
 
 // Caller is what an MCP server knows about itself. The app decides from it which wiki an agent gets: an agent in a session gets
 // the one of its project, whatever its folder is.
@@ -39,13 +42,13 @@ type wikiResponse struct {
 	Outcome wiki.Outcome `json:"outcome,omitzero"`
 }
 
-func serveWiki(handle func(string, func(context.Context, request, *response) error), m *sessions.Manager, w wiki.Agents) {
+func serveWiki(handle func(string, func(context.Context, request, *response) error), m *sessions.Manager, bots bot.Agents, w wiki.Agents) {
 	with := func(op string, fn func(context.Context, wiki.Agent, wikiRequest, *wikiResponse) error) {
 		handle(op, func(ctx context.Context, in request, out *response) error {
 			if w == nil {
 				return errNoWiki
 			}
-			a, err := agentOf(m, in.Wiki)
+			a, err := agentOf(m, bots, in.Wiki)
 			if err != nil {
 				return err
 			}
@@ -72,11 +75,17 @@ func serveWiki(handle func(string, func(context.Context, request, *response) err
 	})
 }
 
-func agentOf(m *sessions.Manager, in wikiRequest) (wiki.Agent, error) {
+func agentOf(m *sessions.Manager, bots bot.Agents, in wikiRequest) (wiki.Agent, error) {
 	c := in.Caller
 	name := wiki.AgentName(in.Client)
 	if i, ok := m.AgentOf(c.Pids); ok {
 		return wiki.Agent{Name: cmp.Or(name, string(i.Kind)), Project: i.ProjectID, Session: i.Address(), Key: "session " + i.ID, Process: c.Process}, nil
+	}
+	if b, ok := bots.AgentOf(c.Pids); ok {
+		if b.Project == nil {
+			return wiki.Agent{}, errNoProject
+		}
+		return wiki.Agent{Name: cmp.Or(name, string(b.Kind)), Project: b.Project.ID, Bot: b.Name, Key: "bot " + b.Chat, Process: c.Process}, nil
 	}
 	if c.Child {
 		return wiki.Agent{}, errLostSession

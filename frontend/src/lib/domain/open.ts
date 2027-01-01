@@ -4,6 +4,8 @@
 export interface Target {
 	projectId: string;
 	name: string;
+	/** The ID of the chat if it is about a bot. There is no terminal then. */
+	chat?: string;
 }
 
 /** What the page can do for a click. None of it types into a terminal or answers a question. */

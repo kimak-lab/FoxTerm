@@ -16,6 +16,7 @@ type Agent struct {
 	Name    string // what the history of a page says, such as claude
 	Project string // its ID
 	Session string // the full name of the session in FoxTerm, or empty for an agent outside of it
+	Bot     string // the name of the bot, or empty for an agent that is none
 	// Key is the same for all that can have only one question at a time.
 	Key string
 	// Process is the MCP server that asks. Once that is gone, nobody waits for an answer.

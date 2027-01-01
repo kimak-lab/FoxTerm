@@ -70,7 +70,7 @@ type team struct {
 
 // newTeam reads what there is. inSession says whether an AI session has started this app, which could then use a login of
 // the user, or a server that the user does not know about.
-func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, version string, inSession bool) *team {
+func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, isAgent func(pid int) bool, version string, inSession bool) *team {
 	t := &team{manager: manager, window: window, changed: make(chan struct{}, 1)}
 	refused := refuseOrganizations(inSession)
 	if refused == nil {
@@ -109,7 +109,7 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, ve
 		Saved: vault.File("accounts.json"), Keys: vault, Server: orgserver.New(nil),
 		Receive: func() (org.Receiver, error) {
 			return orgserver.Receive(func(c net.Conn) bool {
-				return orgserver.FromAgent(c, func(pid int) bool { return manager.HasAgent([]int{pid}) })
+				return orgserver.FromAgent(c, isAgent)
 			})
 		},
 		Open:   func(address string) error { return application.Get().Browser.OpenURL(address) },

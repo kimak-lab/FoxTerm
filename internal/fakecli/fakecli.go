@@ -46,10 +46,10 @@ func Run() bool {
 			{"value":"default","displayName":"Default"},
 			{"value":"opus","displayName":"Opus","description":"Big"},
 			{"value":"--bad","displayName":"Bad"}]}}}`)
+	case slices.Contains(os.Args, "--permission-prompt-tool"):
+		fakeClaudeBot()
 	case len(os.Args) == 2 && os.Args[1] == "app-server":
-		fakeModels(`{"id":0,"result":{}}`, `{"method":"note"}`, `{"id":1,"result":{"data":[
-			{"id":"x","model":"gpt-x","displayName":"GPT-X","description":"New","hidden":false},
-			{"id":"y","model":"gpt-y","displayName":"GPT-Y","hidden":true}]}}`)
+		fakeCodexServer()
 	case slices.Contains(os.Args, "--settings"):
 		fakeClaude()
 	case slices.Contains(os.Args, "--no-daemon"):

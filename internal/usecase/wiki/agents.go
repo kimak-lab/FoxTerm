@@ -151,7 +151,7 @@ func (s *Service) propose(a wiki.Agent, p wiki.Proposal) (*question, error) {
 		name = "agent"
 	}
 	q := &question{home: h, key: a.Key, process: a.Process, agent: name, tag: w.copy.Tag, page: p.Page, done: make(chan struct{})}
-	q.Question = Question{ID: s.cfg.NewID(), Account: h.Account, Org: h.Org, Organization: h.Name, Session: a.Session, Agent: name, New: p.Page == "", Time: s.cfg.Now()}
+	q.Question = Question{ID: s.cfg.NewID(), Account: h.Account, Org: h.Org, Organization: h.Name, Session: a.Session, Bot: a.Bot, Agent: name, New: p.Page == "", Time: s.cfg.Now()}
 	var ok bool
 	if p.Page == "" {
 		if p.Revision != 0 || len(p.Edits) > 0 || p.Body == nil {

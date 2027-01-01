@@ -47,7 +47,7 @@ export interface ProjectActions {
 /** What is open around the terminals: the settings, the panels, and the dialogs. */
 class Shell {
 	/** What is shown instead of the terminals. */
-	#page = $state<'settings' | 'wiki'>();
+	#page = $state<'settings' | 'wiki' | 'bots'>();
 	/** Whether the user looks at something else than the terminals, which keep running. */
 	away = $derived(this.#page !== undefined);
 	/** The computer to create a project on, "here" for this one. */
@@ -93,7 +93,7 @@ class Shell {
 		return this.#page === 'settings';
 	}
 
-	/** Closing it also closes the wiki: both go back to the terminals. */
+	/** Closing it also closes the wiki and the bots: all go back to the terminals. */
 	set settingsOpen(open: boolean) {
 		this.#page = open ? 'settings' : undefined;
 	}
@@ -104,6 +104,14 @@ class Shell {
 
 	set wikiOpen(open: boolean) {
 		this.#page = open ? 'wiki' : undefined;
+	}
+
+	get botsOpen() {
+		return this.#page === 'bots';
+	}
+
+	set botsOpen(open: boolean) {
+		this.#page = open ? 'bots' : undefined;
 	}
 
 	/** Not for what somebody else shares: only their terminals are. */

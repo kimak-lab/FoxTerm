@@ -15,15 +15,15 @@ import (
 	"foxterm/internal/domain/editor"
 	localgate "foxterm/internal/infra/editorgate"
 	"foxterm/internal/infra/socket"
-	"foxterm/internal/usecase/sessions"
 )
 
 type gateParts struct {
 	exe string
 	// folder is where FoxTerm keeps its settings of ssh.
-	folder    string
-	window    *ui.App
-	manager   *sessions.Manager
+	folder string
+	window *ui.App
+	// isAgent reports whether a process is an AI CLI that FoxTerm has started.
+	isAgent   func(pid int) bool
 	computers *client.Computers
 	log       access.Log
 }
@@ -46,7 +46,7 @@ func newGate(p gateParts) (*editorgate.Gate, error) {
 	gate, err := editorgate.New(editorgate.Config{
 		Listen: func() (net.Listener, error) { return localgate.Listen(path) },
 		Origin: func(c net.Conn) (editor.Origin, string, error) {
-			chain, err := localgate.Chain(c, func(pid int) bool { return p.manager.HasAgent([]int{pid}) })
+			chain, err := localgate.Chain(c, p.isAgent)
 			if err != nil {
 				return editor.Origin{}, "", err
 			}

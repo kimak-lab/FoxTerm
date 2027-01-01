@@ -2,6 +2,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Connection, OrganizationsService, RemoteComputersService } from '#lib/infra/backend.ts';
+	import { bots } from '#lib/state/bots.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
 	import { editors } from '#lib/state/editors.svelte.ts';
 	import { follow } from '#lib/state/follow.svelte.ts';
@@ -65,6 +66,14 @@
 		<Button variant="outline" size="xs" aria-label={t('Review the change of {title}', { title: q.title })} onclick={() => (wikiQuestions.reviewing = q.id)}>{t('Review…')}</Button>
 	</div>
 {/each}
+{#if bots.asking.length && !shell.botsOpen}
+	<div class="flex items-center gap-2 border-b bg-amber-500/10 py-1 pr-2 pl-3 text-xs" role="status">
+		<p class="min-w-0 flex-1 truncate">
+			{bots.asking.length === 1 ? t('{name} needs your permission.', { name: bots.asking[0].name }) : t('{count} bots need your permission.', { count: bots.asking.length })}
+		</p>
+		<Button variant="outline" size="xs" onclick={() => bots.reveal()}>{t('Open')}</Button>
+	</div>
+{/if}
 {#if shell.offered}
 	<div class="flex items-center gap-2 border-b bg-blue-500/10 py-1 pr-2 pl-3 text-xs" role="status">
 		<p class="min-w-0 flex-1 truncate">{t('An agent wants to show you the terminal {name}.', { name: shell.offered.name })}</p>

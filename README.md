@@ -22,6 +22,7 @@ FoxTerm is a desktop app for Linux and Windows for running interactive Claude Co
 - **Projects**: one folder is one project, with as many terminals as you need, side by side in a grid that you can rearrange.
 - **Sessions that continue**: projects and terminals are saved, and Claude Code and Codex pick up their last conversation.
 - **Status at a glance**: the window title tells you how many sessions are waiting for you.
+- **Bots**: helpers with a name and a role that they keep. You talk to them in a chat instead of a terminal, in any of your projects.
 - **Control over MCP**: an agent can start a session, send a prompt, wait for the answer, and read the screen.
 - **You keep the approvals**: permission and folder trust dialogs can only be answered in the app window.
 - **Your other computers**: use the terminals of one computer from another one, without an ssh server, and let your agents open sessions there. Both are off until you turn them on.
@@ -120,7 +121,7 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 - Drag a project in the sidebar to change the order, or press Alt+↑ or Alt+↓ on it. Pinned projects always come first: pin one from its right-click menu, or drag it between projects that are pinned already. The `list_projects` tool uses the same order.
 - Changing the folder of a project moves no files. If you have already moved the folder yourself, its terminals are reopened in the new one, with their conversations. Claude Code needs version 2.1.223 or newer for that; an older version starts a new conversation. While the old folder still exists, terminals stay in it.
 - Removing a project closes its terminals without touching its folder.
-- Closing the window while terminals are still running, or while remote access is on, only hides it. Run the app again or use the tray icon to bring it back.
+- Closing the window while terminals are still running, while a bot works, or while remote access is on, only hides it. Run the app again or use the tray icon to bring it back.
 - "Stop all terminals and quit" in the tray menu stops all processes.
 - In a terminal: `Ctrl+Shift+C` copies and `Ctrl+Shift+V` pastes, and `Shift+Enter` inserts a new line in Claude Code and Codex. `Ctrl+Enter` in Claude Code sends the messages you have queued right away, which needs version 2.1.275 or newer.
 - To attach files, drag them from the file manager onto a terminal. FoxTerm types their paths there without pressing Enter, and Claude Code and Codex turn the path of an image into an attachment. A terminal that waits for your answer takes no files, and neither does one on another computer, because the files are not there.
@@ -128,6 +129,19 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 ### Wiki
 
 Each organization has a [wiki](docs/wiki.md): pages in Markdown that all of its members can read and change, on each of their computers. Open it at the top of the sidebar. The pages are on the server of the organization, and whoever runs it can read them.
+
+### Bots
+
+A bot is a helper with a name and a role that it keeps, such as a reviewer. You talk to it in a chat, not in a terminal, and it can work in each of your projects on this computer. Open **Bots** at the top of the sidebar, and begin with an example or with a bot of your own.
+
+- A bot runs on the Claude Code or Codex that is installed on this computer, with your own login, and uses your quota. FoxTerm does not read, keep, or pass on that login. You cannot change which of the two a bot runs on later.
+- The role is added to the instructions of the AI CLI. If you change it, it counts from your next message, also in old chats.
+- A chat works in one project, or in none. You choose that before the first message, and it stays. Without a project, the bot has an empty folder of its own. Start a new chat to work somewhere else.
+- The first time that a bot should work in a project, FoxTerm asks whether you trust the folder, because its settings and hooks then apply and can run programs. The answer counts for all bots, until the project has another folder.
+- **The permission decides what a bot may do, not its role.** With **Ask before changing anything**, a card above the message box shows the whole command or change, and nothing happens until you choose **Allow once**. The other choice lets a Claude Code bot edit files, and a Codex bot also run commands in the folder, without asking. What you always allow in your own settings of Claude Code or Codex is not asked for either.
+- Only you can make, change, and use bots and answer their cards, in the app window. Agents cannot do that over MCP and do not see bots in `list`. A bot gets only the [tools for the wiki](#tools-for-the-wiki) from FoxTerm, for the wiki of the project of the chat.
+- Up to 4 bots work at the same time, and the others wait for their turn. Bots stop when FoxTerm quits. A card that is still open then counts as denied, and the chat can continue later.
+- Deleting a bot deletes its chats. The files that it has changed stay.
 
 ### Checks
 
@@ -159,7 +173,7 @@ Open **Settings** at the bottom of the sidebar. Changes are saved and applied ri
 
 - **General**: a dark or light theme, or the one of your desktop. The language, English or Bahasa Indonesia, or the one of your system. Also the version, a check for updates, and whether the app checks by itself.
 - **Terminal**: the font, chosen from the monospace fonts installed on the computer (on Linux, this needs `fc-list`), its size, and the number of scrollback lines. Also the type that the New terminal dialog starts with, and the path of the shell.
-- **Notifications**: desktop notifications when a Claude Code or Codex session, on this computer or on another one that you use from it, needs permission, asks a question, wants to send, has finished, or has failed, while you are not looking at it. You can turn off each kind or all of them, choose which sessions of each other computer count, mute a project from its menu in the sidebar, and add the command or answer, or a sound. A click shows the terminal and answers nothing. If your own hooks notify you too, [the guide](docs/notifications.md#two-notifications-for-one-thing) shows how to get only one notification.
+- **Notifications**: desktop notifications when a [bot](#bots), or a Claude Code or Codex session on this computer or on another one that you use from it, needs permission, asks a question, wants to send, has finished, or has failed, while you are not looking at it. You can turn off each kind or all of them, choose which sessions of each other computer count, mute a project from its menu in the sidebar, and add the command or answer, or a sound. A click shows the terminal and answers nothing. If your own hooks notify you too, [the guide](docs/notifications.md#two-notifications-for-one-thing) shows how to get only one notification.
 - **AI CLIs**: for Claude Code and Codex, the model and permission mode that the New terminal dialog starts with, and the path of the program. The models are the ones that Claude Code and Codex offer for your account; asking for them uses no quota. Sessions opened over MCP use them too, unless the agent names its own model or permission mode. This includes `auto` and `default`.
 
   The permission mode `default` passes no permission flag, so the configuration of Claude Code or Codex decides. That can allow everything without asking, for example with `bypassPermissions` in Claude Code, or `approval_policy = "never"` with `sandbox_mode = "danger-full-access"` in Codex. When a session is reopened, Claude Code restores the mode it was in, with [some exceptions](https://code.claude.com/docs/en/sessions), and Codex applies its own rules.
@@ -336,7 +350,7 @@ These tools are off by default. Turn them on in **Settings > MCP** if an agent s
 | `wiki_read` | Reads one page, with the number of its revision |
 | `wiki_write` | Proposes a new page, or a change to one that the agent has read. You see what is different in the app window, and nothing is saved until you agree |
 
-- **These and the [messages between agents](#messages-between-agents) are the only tools that sessions inside FoxTerm get.** Agents outside of FoxTerm have the ones for the wiki too.
+- **These and the [messages between agents](#messages-between-agents) are the only tools that sessions inside FoxTerm get.** [Bots](#bots) only get the ones for the wiki. Agents outside of FoxTerm have those too.
 - An agent gets the wiki of the organization that its project belongs to, and cannot choose another one. Outside of FoxTerm, the folder that the agent runs in decides that, so it must be in a project.
 - You are asked about every change, also if **Confirm before sending** is off.
 - What an agent reads goes to the company that runs its model. An Owner or Admin can [keep agents out of the wiki](docs/wiki.md#agents).
@@ -395,6 +409,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - What a session shows can contain instructions that are meant to mislead the agent that reads it, for example from a file or a web page. Results from another computer are marked as data, but that does not stop this reliably.
 - A project that still has terminals, including shells, cannot be removed over MCP. Remove it in the app window, or close its terminals first.
 - The `!` prefix and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
+- [Bots](#bots) use the programmatic mode of Claude Code and the `app-server` of Codex, which Codex calls experimental. If a new version changes them, a chat stops and says why. A request that FoxTerm does not know is always refused. You cannot attach files or images to a message yet. Tested with Claude Code 2.1.358 and Codex 0.180.0 on Linux.
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
 - Inside a session, this MCP server only offers the [tools for the wiki](#tools-for-the-wiki) and, if you turn them on, for [messages between agents](#messages-between-agents), so that sessions cannot spawn sessions endlessly.
 
@@ -408,6 +423,8 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log. The folder `wiki` has a copy of the [wiki](docs/wiki.md) of each organization, and what you have not saved there.
 
 `checks.json` has the [checks](#checks) of your projects.
+
+The folder `bots` has your [bots](#bots), what was said in each chat, and the folders of bots for chats without a project.
 
 `worktrees.json` lists the [worktrees](#worktrees) that FoxTerm made. They are in the folder `worktrees`: in `~/.config/foxterm/` on Linux, and in `%LOCALAPPDATA%\foxterm\` on Windows.
 

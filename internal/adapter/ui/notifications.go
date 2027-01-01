@@ -130,9 +130,14 @@ type target struct {
 	terminal  string
 	ProjectID string `json:"projectId"`
 	Name      string `json:"name"`
+	// Chat is the ID of the chat if it is about a bot, and then there is no terminal.
+	Chat string `json:"chat"`
 }
 
 func targetOf(i session.Info) target {
+	if i.Bot {
+		return target{terminal: i.ID, Chat: i.ID}
+	}
 	return target{terminal: i.ID, ProjectID: i.ProjectID, Name: i.Name}
 }
 
@@ -237,8 +242,8 @@ func (n *notifier) follow(sessions []session.Info) {
 	defer n.mu.Unlock()
 	for id, t := range n.targets {
 		i := slices.IndexFunc(sessions, func(s session.Info) bool { return s.ID == t.terminal })
-		if i < 0 {
-			i = slices.IndexFunc(sessions, func(s session.Info) bool { return s.ProjectID == t.ProjectID && s.Name == t.Name })
+		if i < 0 && t.Chat == "" {
+			i = slices.IndexFunc(sessions, func(s session.Info) bool { return !s.Bot && s.ProjectID == t.ProjectID && s.Name == t.Name })
 		}
 		if i >= 0 {
 			n.targets[id] = targetOf(sessions[i])

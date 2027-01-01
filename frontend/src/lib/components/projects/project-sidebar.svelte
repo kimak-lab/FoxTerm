@@ -1,5 +1,6 @@
 <script lang="ts">
 	import BrowserInUseIcon from '@lucide/svelte/icons/app-window';
+	import BotIcon from '@lucide/svelte/icons/bot';
 	import BellOffIcon from '@lucide/svelte/icons/bell-off';
 	import FailedIcon from '@lucide/svelte/icons/circle-x';
 	import CableIcon from '@lucide/svelte/icons/cable';
@@ -20,6 +21,7 @@
 	import { onDestroy, tick } from 'svelte';
 	import { failedLabel } from '#lib/domain/checks.ts';
 	import { checks } from '#lib/state/checks.svelte.ts';
+	import { bots } from '#lib/state/bots.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
 	import { droppedAt, movedTo, pointerSensors, type DragOperation } from '#lib/components/common/drag.ts';
 	import DragSource from '#lib/components/common/drag-source.svelte';
@@ -283,6 +285,17 @@
 		<Sidebar.Menu class="border-b p-2">
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton isActive={shell.wikiOpen} onclick={() => (shell.wikiOpen = true)}><WikiIcon /> {t('Wiki')}</Sidebar.MenuButton>
+			</Sidebar.MenuItem>
+			{const asking = $derived(bots.asking.length)}
+			<Sidebar.MenuItem>
+				<Sidebar.MenuButton isActive={shell.botsOpen} onclick={() => (shell.botsOpen = true)}>
+					<BotIcon /> {t('Bots')}
+					{#if asking}
+						<span class="ml-auto rounded-full bg-amber-500/20 px-1.5 text-xs font-medium text-amber-700 tabular-nums dark:text-amber-300" title={tn(asking, '{count} bot needs your permission', '{count} bots need your permission')}>
+							<span aria-hidden="true">{asking}</span><span class="sr-only">{tn(asking, '{count} bot needs your permission', '{count} bots need your permission')}</span>
+						</span>
+					{/if}
+				</Sidebar.MenuButton>
 			</Sidebar.MenuItem>
 		</Sidebar.Menu>
 		<!-- Scrolling moves the projects under a pointer that stays where it is. -->

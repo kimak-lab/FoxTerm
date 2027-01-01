@@ -1,3 +1,5 @@
+import type { BotItem } from './types.ts';
+
 // The data of the events that the generated types do not have, as the services of the app send it.
 
 /** The data of the "files-changed" event. */
@@ -21,4 +23,11 @@ export interface LanguageChange {
 	projectId: string;
 	/** The errors of the file that is shown have to be asked again. */
 	diagnostics: boolean;
+}
+
+/** The items of the open chat that are new or different. If seq is not the next one, the page has missed something. */
+export interface BotUpdate {
+	chat: string;
+	seq: number;
+	items: BotItem[] | null;
 }
