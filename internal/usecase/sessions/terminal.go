@@ -119,6 +119,17 @@ func (t *terminal) controlledFrom(connection string) bool {
 	return slices.ContainsFunc(t.viewers, func(v *Viewer) bool { return v.id == t.controller && v.options.Seat.Connection == connection })
 }
 
+// controlledByOther reports whether a viewer of another person decides on the size, who cannot change it while
+// this one has control of the typing. The owner always can.
+func (t *terminal) controlledByOther(by session.Seat) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.ContainsFunc(t.viewers, func(v *Viewer) bool {
+		person := v.options.Seat.Person
+		return v.id == t.controller && !person.Owner() && person.ID != by.Person.ID
+	})
+}
+
 func (t *terminal) controlledBy() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()

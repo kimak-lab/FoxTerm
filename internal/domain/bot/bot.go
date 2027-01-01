@@ -83,7 +83,8 @@ func (p Profile) Tidy() (Profile, error) {
 func (p Profile) Instructions() string {
 	text := "Your name is " + p.Name + ". You are a bot that the user has made in FoxTerm, a desktop app. " +
 		"They talk to you in a chat, not in a terminal: they read your answers as Markdown, and allow or deny what needs permission with a button. " +
-		"If you have a question, ask it in your answer."
+		"If you have a question, ask it in your answer. " +
+		"With the tools of the MCP server foxterm, if you have it, you can open and control the Claude Code and Codex sessions in the terminals of FoxTerm."
 	if p.Role != "" {
 		text += "\n\nThis is your role, as the user has written it:\n\n" + p.Role
 	}

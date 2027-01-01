@@ -58,7 +58,8 @@ If the host is not in this list, add it by its address, in the same local networ
 The projects of the host now appear in the sidebar of the client, below its own. The client connects by itself from then on, also after an outage.
 
 - Everything that you do with a terminal of another computer says so, for example "Close terminal api on desktop?".
-- Whoever types in a terminal decides on its size. Looking at it or clicking in it does not count. In the window of the other computer, a button in the title of the terminal fits it to that window again.
+- The host decides on the size of a terminal, also while you type in it on the client. To fit it to the window of the client, use the button in the title of the terminal there. Typing on the host, or the same button there, fits it to the host again. This is also so for a terminal that you open on the client, and when someone takes or gives control of the typing.
+- A program draws for one number of columns and rows, which is the same on both computers. The computer that does not decide on it makes the text larger or smaller, so that the whole terminal fills its tile there.
 - Each computer arranges its own tiles. The client starts with the arrangement of the host, and arranging a project on either computer then leaves the other one as it is.
 - While there is no connection, nothing of what you type is sent, also not later. The host refuses what has been on its way for more than 5 seconds.
 - Agents on the client cannot see or control anything on the host, unless you [allow it there](#let-agents-use-another-computer).

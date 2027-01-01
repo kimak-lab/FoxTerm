@@ -121,8 +121,8 @@ var ops = map[string]op{
 		if w == nil {
 			return nil, errNotWatched
 		}
-		// Refused while another person has control. Otherwise whoever types has it, and decides on the size.
-		// Looking at a terminal or clicking it is not typing.
+		// Refused while another person has control. Otherwise whoever types has it. The size stays, unless
+		// they take it with take-control.
 		if err := c.server.cfg.Manager.InputFrom(w.terminal, w.seat, w.viewer.ID(), a.Data, a.ConfirmID); err != nil {
 			return nil, err
 		}

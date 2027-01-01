@@ -139,7 +139,8 @@ A bot is a helper with a name and a role that it keeps, such as a reviewer. You 
 - A chat works in one project, or in none. You choose that before the first message, and it stays. Without a project, the bot has an empty folder of its own. Start a new chat to work somewhere else.
 - The first time that a bot should work in a project, FoxTerm asks whether you trust the folder, because its settings and hooks then apply and can run programs. The answer counts for all bots, until the project has another folder.
 - **The permission decides what a bot may do, not its role.** With **Ask before changing anything**, a card above the message box shows the whole command or change, and nothing happens until you choose **Allow once**. The other choice lets a Claude Code bot edit files, and a Codex bot also run commands in the folder, without asking. What you always allow in your own settings of Claude Code or Codex is not asked for either.
-- Only you can make, change, and use bots and answer their cards, in the app window. Agents cannot do that over MCP and do not see bots in `list`. A bot gets only the [tools for the wiki](#tools-for-the-wiki) from FoxTerm, for the wiki of the project of the chat.
+- Only you can make, change, and use bots and answer their cards, in the app window. Agents cannot do that over MCP and do not see bots in `list`.
+- A bot can control the terminals of FoxTerm: it gets the same MCP tools as an agent outside of FoxTerm, for all of your projects and [other computers](docs/remote-access.md), if the MCP server of FoxTerm is set up in its AI CLI. What you turn off in **Settings > MCP** is off for bots too, and **Confirm before sending** also applies to them. The sessions that a bot opens cannot open more. The wiki is the one of the project of the chat.
 - Up to 4 bots work at the same time, and the others wait for their turn. Bots stop when FoxTerm quits. A card that is still open then counts as denied, and the chat can continue later.
 - Deleting a bot deletes its chats. The files that it has changed stay.
 
@@ -350,7 +351,7 @@ These tools are off by default. Turn them on in **Settings > MCP** if an agent s
 | `wiki_read` | Reads one page, with the number of its revision |
 | `wiki_write` | Proposes a new page, or a change to one that the agent has read. You see what is different in the app window, and nothing is saved until you agree |
 
-- **These and the [messages between agents](#messages-between-agents) are the only tools that sessions inside FoxTerm get.** [Bots](#bots) only get the ones for the wiki. Agents outside of FoxTerm have those too.
+- **These and the [messages between agents](#messages-between-agents) are the only tools that sessions inside FoxTerm get.** [Bots](#bots) and agents outside of FoxTerm have the ones for the wiki too, and all of the others but messages.
 - An agent gets the wiki of the organization that its project belongs to, and cannot choose another one. Outside of FoxTerm, the folder that the agent runs in decides that, so it must be in a project.
 - You are asked about every change, also if **Confirm before sending** is off.
 - What an agent reads goes to the company that runs its model. An Owner or Admin can [keep agents out of the wiki](docs/wiki.md#agents).
@@ -411,7 +412,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 - The `!` prefix and commands such as `/permissions` or `/config` are rejected over MCP because they can bypass or change permissions. For Codex, only a short list of slash commands is allowed.
 - [Bots](#bots) use the programmatic mode of Claude Code and the `app-server` of Codex, which Codex calls experimental. If a new version changes them, a chat stops and says why. A request that FoxTerm does not know is always refused. You cannot attach files or images to a message yet. Tested with Claude Code 2.1.358 and Codex 0.180.0 on Linux.
 - These guards prevent accidents and are not a security boundary. Other processes of the same user can still find another way.
-- Inside a session, this MCP server only offers the [tools for the wiki](#tools-for-the-wiki) and, if you turn them on, for [messages between agents](#messages-between-agents), so that sessions cannot spawn sessions endlessly.
+- Inside a session, this MCP server only offers the [tools for the wiki](#tools-for-the-wiki) and, if you turn them on, for [messages between agents](#messages-between-agents), so that sessions cannot spawn sessions endlessly. [Bots](#bots) get the other tools too.
 
 ## Files and environment variables
 

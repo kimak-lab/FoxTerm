@@ -237,29 +237,6 @@ func TestChildSessionOnlyHasTheWikiAndMessages(t *testing.T) {
 	}
 }
 
-// A bot is no session: it gets no messages, and nothing that could open a terminal or start another program.
-func TestBotOnlyHasTheWiki(t *testing.T) {
-	t.Parallel()
-	server := NewForBot("test", control.NewClient("x"), everyTool)
-	a, b := mcp.NewInMemoryTransports()
-	if _, err := server.Connect(t.Context(), a, nil); err != nil {
-		t.Fatal(err)
-	}
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "codex-mcp-client"}, nil).Connect(t.Context(), b, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	got := offered(t, c)
-	slices.Sort(got)
-	if want := []agenttools.Name{agenttools.WikiRead, agenttools.WikiSearch, agenttools.WikiWrite}; !slices.Equal(got, want) {
-		t.Errorf("%q", got)
-	}
-	if text := c.InitializeResult().Instructions; strings.Contains(text, "send_message") || !strings.Contains(text, "wiki_search") {
-		t.Error(text)
-	}
-}
-
 func TestWikiOfABot(t *testing.T) {
 	t.Parallel()
 	h := newWikiHarness(t)

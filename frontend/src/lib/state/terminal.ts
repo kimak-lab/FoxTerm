@@ -10,6 +10,7 @@ import { controls } from '#lib/state/control.svelte.ts';
 import { sendsAltBackspace, sendsQueued } from '#lib/domain/keys.ts';
 import { loopbackLink, type LoopbackLink } from '#lib/domain/links.ts';
 import { filesPanel } from '#lib/state/files.svelte.ts';
+import { fontToFit, smallerFont } from '#lib/domain/font.ts';
 import { linesUp, scrollLine } from '#lib/domain/follow.ts';
 import { pathLinks, type PathTarget } from '#lib/domain/paths.ts';
 import { projects } from '#lib/state/projects.svelte.ts';
@@ -131,7 +132,7 @@ interface View {
 	paste: (text: string) => void;
 	setViewOnly: (value: boolean) => void;
 	restyle: (options: ITerminalOptions) => void;
-	/** Fits the terminal to its tile. */
+	/** Fits the terminal to its tile, or its font if the size is from elsewhere. */
 	refit: () => void;
 	/** Scrolls to where the followed one is. */
 	place: () => void;
@@ -140,6 +141,9 @@ interface View {
 	answerControl: (request: string, give: boolean) => Promise<unknown>;
 	dispose: () => void;
 }
+
+/** The width that xterm keeps free for its scrollbar, in pixels. */
+const SCROLLBAR = 14;
 
 const views = new Map<string, View>();
 /** The terminals whose size another viewer decides on. */
@@ -163,10 +167,7 @@ export function setWatching(value: boolean) {
 	watching = value;
 	wanted = undefined;
 	if (value) last = requested = undefined;
-	for (const [id, view] of views) {
-		scrollable(view.host, value || controlled.has(id));
-		if (!value) view.refit();
-	}
+	for (const view of views.values()) view.refit();
 }
 
 /** Scrolls a followed terminal, now or once it is shown. */
@@ -175,20 +176,15 @@ export function scrollTerminal(id: string, lines: number) {
 	views.get(id)?.place();
 }
 
-/** A terminal with a size from elsewhere can be larger than its tile. */
-function scrollable(host: HTMLElement, value: boolean) {
-	host.style.overflow = value ? 'auto' : 'hidden';
-}
-
 /** Whether the user may type in a terminal of another member. */
 export const setViewOnly = (id: string, value: boolean) => views.get(id)?.setViewOnly(value);
 
 /** Tells whether another viewer decides on the size of a terminal. */
 export function setControlled(id: string, value: boolean) {
+	if (value === controlled.has(id)) return;
 	if (value) controlled.add(id);
-	else if (controlled.delete(id)) views.get(id)?.refit();
-	const view = views.get(id);
-	if (view) scrollable(view.host, watching || value);
+	else controlled.delete(id);
+	views.get(id)?.refit();
 }
 
 /** Lets this window decide on the size of a terminal, which also gives it control of the typing. */
@@ -255,11 +251,11 @@ export function showTerminal(element: HTMLElement, id: string, kind: Kind) {
 	} else {
 		const host = document.createElement('div');
 		host.className = 'h-full';
+		host.style.overflow = 'hidden';
 		host.addEventListener('focusin', () => (last = id));
 		element.append(host);
 		view = createView(host, id, kind);
 		views.set(id, view);
-		scrollable(host, watching || controlled.has(id));
 	}
 	const shown = view;
 	return () => {
@@ -348,11 +344,41 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 		clearTimeout(resizing);
 		resizing = setTimeout(() => {
 			if (!host.clientWidth || !host.clientHeight) return;
-			if (!controlled.has(id) && !watching) fit.fit();
-			else showCursor();
+			if (!controlled.has(id) && !watching) {
+				setFont(settings.current.fontSize);
+				scrollable(false);
+				fit.fit();
+			} else {
+				fitFont();
+				showCursor();
+			}
 			lift();
 		}, 60);
 	};
+	/** Set while a terminal with a size from elsewhere is larger than its tile, even with the smallest font. */
+	let larger = false;
+	/** The tile only scrolls then: a hidden part of xterm can stay as high as the text was with a larger font. */
+	function scrollable(value: boolean) {
+		larger = value;
+		host.style.overflow = value ? 'auto' : 'hidden';
+		if (!value) host.scrollTo(0, 0);
+	}
+	function setFont(pixels: number) {
+		if (term.options.fontSize !== pixels) term.options.fontSize = pixels;
+	}
+	/** Makes the text as large as the tile has room for. The columns and rows are from elsewhere, and stay. */
+	function fitFont() {
+		const screen = host.querySelector<HTMLElement>('.xterm-screen');
+		if (!screen) return;
+		// With the room that a scrollbar of the tile takes, which goes away once the text fits.
+		const space = { width: host.offsetWidth - SCROLLBAR, height: host.offsetHeight };
+		const drawn = () => ({ width: screen.offsetWidth, height: screen.offsetHeight });
+		setFont(fontToFit(term.options.fontSize ?? settings.current.fontSize, drawn(), space));
+		// Characters do not grow evenly, because their size is rounded to pixels.
+		for (let next; (next = smallerFont(term.options.fontSize!, drawn(), space)); ) setFont(next);
+		const { width, height } = drawn();
+		scrollable(width > space.width || height > space.height);
+	}
 	function lift() {
 		const covered = covers.get(id) ?? 0;
 		let shift = 0;
@@ -367,9 +393,11 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 	/** What is said about control takes room below a terminal whose size is from elsewhere. Its last lines,
 	 * with what is typed and asked there, stay in view. */
 	function showCursor() {
+		if (!larger) return;
 		if (!watching && !viewOnly && (!controlled.has(id) || (!controls.of(id) && !controls.news(id)))) return;
-		const row = host.scrollHeight / term.rows;
-		const bottom = Math.min(host.scrollHeight, (term.buffer.active.cursorY + 2) * row);
+		const height = host.querySelector<HTMLElement>('.xterm-screen')?.clientHeight ?? 0;
+		const row = height / term.rows;
+		const bottom = Math.min(height, (term.buffer.active.cursorY + 2) * row);
 		// Higher up, the followed one sees the line at the top, so that one has to be in view.
 		if (watching && linesUp(term.buffer.active.baseY, term.buffer.active.viewportY)) host.scrollTop = 0;
 		else if (bottom > host.scrollTop + host.clientHeight) host.scrollTop = bottom - host.clientHeight;
@@ -460,7 +488,8 @@ function createView(host: HTMLElement, id: string, kind: Kind): View {
 			if (ready) refit();
 		},
 		restyle(options) {
-			term.options = options;
+			// A font that is fitted to the tile stays until it is fitted again.
+			term.options = ready ? { ...options, fontSize: term.options.fontSize } : options;
 			if (ready) refit(); // the size of a character may have changed
 		},
 		refit: () => {

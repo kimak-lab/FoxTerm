@@ -273,8 +273,11 @@ func TestTypingHereTakesControlBack(t *testing.T) {
 	if controlled() {
 		t.Error("looking takes control")
 	}
-	if err := c.Input("h1:"+info.ID, theirs.Viewer, "x", ""); err != nil || !controlled() {
-		t.Error("typing there does not take control", err)
+	if err := c.Input("h1:"+info.ID, theirs.Viewer, "x", ""); err != nil || controlled() {
+		t.Error("typing there takes control", err)
+	}
+	if err := c.TakeControl("h1:"+info.ID, theirs.Viewer); err != nil || !controlled() {
+		t.Error("control cannot be taken there", err)
 	}
 	if err := here.Input(info.ID, mine.Viewer, "x", ""); err != nil || controlled() {
 		t.Error("typing here does not take control", err)

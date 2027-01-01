@@ -269,7 +269,14 @@ func TestEverythingFromHere(t *testing.T) {
 	}
 	eventually(t, "the screen", func() bool { return s.has(shown.Viewer, "FAKE source=startup") })
 
-	// A terminal that was opened here gets the size of this window.
+	// A terminal that was opened here has the size of the host too, until this window takes it.
+	eventually(t, "the host has control", func() bool { return find(c.Projects(), "claude").Controller == hostWindow })
+	if ok, err := c.Resize(cli.ID, shown.Viewer, 91, 31); ok || err != nil {
+		t.Fatal("the size was changed without control", err)
+	}
+	if err := c.TakeControl(cli.ID, shown.Viewer); err != nil {
+		t.Fatal(err)
+	}
 	eventually(t, "control", func() bool { return find(c.Projects(), "claude").Controller == "" })
 	if ok, err := c.Resize(cli.ID, shown.Viewer, 91, 31); !ok || err != nil {
 		t.Fatal(ok, err)

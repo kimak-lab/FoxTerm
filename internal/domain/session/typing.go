@@ -76,7 +76,7 @@ var (
 	answerKey = regexp.MustCompile(`^(?:[\r0-9yYnN]|\x1b[\[O]Z)$`)
 )
 
-// Typed reports whether input has anything that the user typed. Only that gives a viewer control of the size: a
+// Typed reports whether input has anything that the user typed. Only that gives control of the typing, and the size back to the app window: a
 // terminal also reports by itself that it got or lost the focus, or what the mouse does over it.
 func Typed(data string) bool { return TypedKeys(data) != "" }
 

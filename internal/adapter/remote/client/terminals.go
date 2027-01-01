@@ -121,7 +121,7 @@ type local struct {
 	files files.Reader
 }
 
-// Input also takes back control of the size, as on another computer: whoever types has it. It is refused
+// Input also takes back control of the size, which typing on another computer does not take. It is refused
 // while another person has control of the terminal.
 func (l local) Input(id, viewer, data, confirmID string) error {
 	return l.InputFrom(id, session.Seat{}, viewer, data, confirmID)

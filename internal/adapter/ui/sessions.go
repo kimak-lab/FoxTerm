@@ -237,7 +237,7 @@ func (s *SessionService) Detach(viewer string) {
 }
 
 // Input forwards what the user types to the session's terminal. confirmID is the one of the question
-// that was shown meanwhile, if any. Typing takes control of the size of the terminal.
+// that was shown meanwhile, if any. Typing in a terminal of this computer takes its size back.
 func (s *SessionService) Input(id, viewer, data, confirmID string) error {
 	b, err := s.terminals.Of(id)
 	if err != nil {

@@ -28,9 +28,8 @@ type hold struct {
 }
 
 type request struct {
-	id     string
-	by     session.Seat
-	viewer string
+	id string
+	by session.Seat
 }
 
 func (s *record) holdingLocked() bool {
@@ -263,7 +262,7 @@ func (m *Manager) AskControl(id, viewer string) error {
 	case s.hold.by.Person.ID == by.Person.ID:
 		err = errors.New("You have control of this terminal already.")
 	case s.hold.asked == nil:
-		s.hold.asked = &request{id: rand.Text(), by: by, viewer: viewer}
+		s.hold.asked = &request{id: rand.Text(), by: by}
 		holder := s.hold.by
 		events = []session.ControlEvent{s.event(session.ControlAsk, by, &holder)}
 	case s.hold.asked.by.Person.ID != by.Person.ID:
@@ -298,12 +297,10 @@ func (m *Manager) AnswerControl(id string, by session.Seat, request string, give
 	case give:
 		s.hold.asked = nil
 		m.holdLocked(s, asked.by)
-		// The size goes with it, to the app window if the other one does not show the terminal anymore.
-		size, _, gone := s.term.control(asked.viewer)
-		if gone != nil {
-			size = ""
+		// The size does not go with it. It only goes back to the app window from somebody who cannot change it anymore.
+		if asked.by.Connection == "" || s.term.controlledByOther(asked.by) {
+			resized = s.term.setController("")
 		}
-		resized = s.term.setController(size)
 		events = []session.ControlEvent{s.event(session.ControlGive, by, &asked.by)}
 	default:
 		s.hold.asked = nil

@@ -1161,8 +1161,8 @@ func (m *Manager) Input(id, data, confirmID string) error {
 // because this is where the user answers permission dialogs.
 //
 // While another person has control of the terminal, nothing is written, also not later. Otherwise whoever
-// types has control, and their viewer decides on the size. What a terminal reports by itself gives
-// neither.
+// types has control. That does not give their viewer the size, which only TakeControl does, but typing in the
+// app window takes it back. What a terminal reports by itself does neither.
 //
 // Pressing Enter in the terminal answers the question of Submit too. confirmID is the one of the
 // question that the user saw while typing, or "". If that is not the current one, Enter would do
@@ -1190,14 +1190,14 @@ func (m *Manager) InputFrom(id string, by session.Seat, viewer, data, confirmID 
 		}
 		m.tell(events)
 	}()
-	size, sizes := "", false
+	home := false
 	if keys && viewer != "" {
 		// A resize that has started must not end after control has changed.
 		s.resizing.Lock()
 		defer s.resizing.Unlock()
 		switch controller, _, err := s.term.control(viewer); {
 		case err == nil:
-			size, sizes = controller, true
+			home = controller == "" || s.term.controlledByOther(by)
 		case by.Connection != "":
 			return err
 		}
@@ -1218,7 +1218,7 @@ func (m *Manager) InputFrom(id string, by session.Seat, viewer, data, confirmID 
 	}
 	if s.delivering {
 		s.held = append(s.held, data...)
-		resized = sizes && s.term.setController(size)
+		resized = home && s.term.setController("")
 		return nil
 	}
 	typed, open := s.typed, ""
@@ -1244,6 +1244,6 @@ func (m *Manager) InputFrom(id string, by session.Seat, viewer, data, confirmID 
 	}
 	s.typed = typed
 	s.input.push([]byte(data))
-	resized = sizes && s.term.setController(size)
+	resized = home && s.term.setController("")
 	return nil
 }

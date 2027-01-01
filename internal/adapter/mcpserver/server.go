@@ -103,13 +103,6 @@ type waitArgs struct {
 // New creates the MCP server. launch opens the app if it is not running. If child is true,
 // the server only offers the wiki and messages, so that sessions cannot spawn sessions endlessly. remote says that the user
 // has other computers. Otherwise, the only tool for them is remote_list, which adds the rest once there is one. tools says
-// NewForBot is the server for a bot of FoxTerm. It has the wiki and nothing else: a bot is no session, so it has no messages.
-func NewForBot(version string, c *control.Client, tools func(agenttools.Name) bool) *Server {
-	server := newServer(version, childInstructions, tools)
-	addWiki(server, c)
-	return server
-}
-
 // which ones the user has turned on, and nil stands for the defaults, see Server.SetTools.
 func New(version string, c *control.Client, launch func(context.Context) error, child, remote bool, tools func(agenttools.Name) bool) *Server {
 	if child {

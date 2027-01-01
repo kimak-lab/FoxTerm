@@ -687,7 +687,7 @@ func TestRemovedDevice(t *testing.T) {
 	d, again := a.connect(key), a.connect(key)
 	other, _ := a.approved("Desktop")
 	d.must("watch", api.WatchArgs{Watch: 1, Terminal: shell.ID}, nil)
-	d.must("input", api.InputArgs{Watch: 1, Data: "x"}, nil)
+	d.must("take-control", api.OfWatch{Watch: 1}, nil)
 	eventually(t, "the device has control", func() bool { _, i := a.status(shell.ID); return i.Controller != "" })
 	if n := len(a.server.State().Connections); n != 3 {
 		t.Error(n, "connections")
@@ -829,7 +829,11 @@ func TestOwnerFromElsewhere(t *testing.T) {
 	eventually(t, "the CLI goes on", is(session.Idle))
 	same("the answer")
 
-	// Whoever types decides on the size.
+	// Typing leaves the size with the app window, until the device takes it.
+	if _, i := a.status(cli.ID); i.Controller != "" {
+		t.Errorf("control is with %q", i.Controller)
+	}
+	d.must("take-control", api.OfWatch{Watch: 9}, nil)
 	if _, i := a.status(cli.ID); i.Controller != w.Viewer {
 		t.Errorf("control is with %q", i.Controller)
 	}

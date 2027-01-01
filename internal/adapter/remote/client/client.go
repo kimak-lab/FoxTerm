@@ -129,8 +129,6 @@ type Client struct {
 	link     *link             // nil while offline
 	watches  []*watch
 	last     uint32 // number of the last watch
-	// started has the terminals that were opened from here. They get the size of this window.
-	started map[string]bool
 	// forward has the ports that are on, see forward.go. It has its own lock, which is taken before
 	// mu if both are.
 	forward *forwarder
@@ -175,7 +173,7 @@ func Start(cfg Config) *Client {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &Client{
 		cfg: cfg, prefix: cfg.Host.ID + ":", ctx: ctx, cancel: cancel, ended: make(chan struct{}), retry: make(chan struct{}, 1),
-		host: cfg.Host, status: Connecting, started: map[string]bool{}, said: make(chan struct{}),
+		host: cfg.Host, status: Connecting, said: make(chan struct{}),
 	}
 	c.forward = newForwarder(c)
 	go c.run(ctx)
@@ -747,13 +745,6 @@ func (c *Client) Attach(id string) (session.Attached, error) {
 		c.forget(w)
 		return session.Attached{}, err
 	}
-	c.mu.Lock()
-	started := c.started[w.terminal]
-	delete(c.started, w.terminal)
-	c.mu.Unlock()
-	if started {
-		_ = c.TakeControl(id, w.id)
-	}
 	select {
 	case size := <-first:
 		return session.Attached{Screen: session.Screen{Cols: size.Cols, Rows: size.Rows}, Viewer: w.id}, nil
@@ -864,7 +855,6 @@ func (c *Client) opened(op string, args any) (session.Info, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.started[out.ID] = true
 	return c.infoLocked(out), nil
 }
 

@@ -212,7 +212,7 @@ func (t *terminal) setController(id string) bool {
 
 // TakeControl lets a viewer decide on the size of a terminal, which the app window does until then. It also
 // gives the viewer control of the typing. While another person has that, only the owner of this computer
-// can take it.
+// can take it, and then only the typing: who types next does not change what the app window shows.
 func (m *Manager) TakeControl(id, viewer string) error {
 	if err := m.Locked(); err != nil {
 		return err
@@ -231,11 +231,17 @@ func (m *Manager) TakeControl(id, viewer string) error {
 	m.mu.Lock()
 	var events []session.ControlEvent
 	changed := false
-	if !s.mayLocked(by) && !by.Person.Owner() {
-		err = s.refusedLocked(by)
-	} else {
+	switch {
+	case s.mayLocked(by):
 		events = m.claimLocked(s, by)
 		changed = s.term.setController(controller)
+	case by.Person.Owner():
+		events = m.claimLocked(s, by)
+		if controller == "" || s.term.controlledByOther(by) {
+			changed = s.term.setController("")
+		}
+	default:
+		err = s.refusedLocked(by)
 	}
 	m.mu.Unlock()
 	if changed {

@@ -135,7 +135,8 @@ func (h *held) request() string {
 	return ""
 }
 
-// Control only matters between persons: the devices of one type as before.
+// Control only matters between persons: the devices of one type as before. Typing on another computer leaves the
+// size as it is, and typing in the app window takes it back.
 func TestControlOfOnePerson(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHeld(t)
@@ -143,8 +144,14 @@ func TestControlOfOnePerson(t *testing.T) {
 		for _, step := range []struct {
 			by     session.Seat
 			viewer *Viewer
+			take   bool
 			size   string
-		}{{ownerHere, window, ""}, {ownerPhone, phone, phone.ID()}, {ownerHere, window, ""}, {ownerPhone, phone, phone.ID()}} {
+		}{{ownerHere, window, false, ""}, {ownerPhone, phone, false, ""}, {ownerPhone, phone, true, phone.ID()}, {ownerHere, window, false, ""}, {ownerPhone, phone, false, ""}} {
+			if step.take {
+				if err := h.m.TakeControl("a", step.viewer.ID()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			if err := h.m.InputFrom("a", step.by, step.viewer.ID(), "x", ""); err != nil || h.written() != "x" {
 				t.Fatal(err)
 			}
@@ -163,6 +170,80 @@ func TestControlOfOnePerson(t *testing.T) {
 		h.types(ownerPhone, "z")
 		time.Sleep(time.Minute)
 		h.expect("")
+	})
+}
+
+// A size that someone has taken goes back to the app window once another person types, because they could not change
+// it anymore. The one of the owner stays, who always can.
+func TestSizeOfAnotherPerson(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHeld(t)
+		phone, far, third := h.viewer(ownerPhone), h.viewer(rani), h.viewer(budi)
+		for _, step := range []struct {
+			taker *Viewer
+			by    session.Seat
+			at    *Viewer
+			size  string
+		}{{far, rani, far, far.ID()}, {far, budi, third, ""}, {far, ownerPhone, phone, ""}, {phone, rani, far, phone.ID()}} {
+			if err := h.m.TakeControl("a", step.taker.ID()); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Minute) // control of the typing is free again
+			if err := h.m.InputFrom("a", step.by, step.at.ID(), "x", ""); err != nil {
+				t.Fatal(err)
+			}
+			if got := h.s.term.controlledBy(); got != step.size {
+				t.Fatalf("%s typed, and the size is with %q, want %q", step.by.Person.Name, got, step.size)
+			}
+			time.Sleep(time.Minute)
+		}
+	})
+}
+
+// Giving control and taking it over are about the typing. The app window keeps its size, and gets it back from somebody
+// who cannot change it anymore.
+func TestControlLeavesTheSize(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHeld(t)
+		phone, far, third := h.viewer(ownerPhone), h.viewer(rani), h.viewer(budi)
+		size := func(step, want string) {
+			t.Helper()
+			if got := h.s.term.controlledBy(); got != want {
+				t.Fatalf("%s: the size is with %q, want %q", step, got, want)
+			}
+		}
+		take := func(v *Viewer) {
+			t.Helper()
+			if err := h.m.TakeControl("a", v.ID()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.types(rani, "a")
+		take(phone)
+		size("the owner takes over", "")
+		take(phone)
+		size("the owner fits it", phone.ID())
+
+		time.Sleep(time.Minute)
+		h.types(rani, "b")
+		take(phone)
+		size("the owner takes over with the size", phone.ID())
+
+		time.Sleep(time.Minute)
+		take(far)
+		size("another person fits it", far.ID())
+		take(phone)
+		size("the owner takes over from who has the size", "")
+
+		time.Sleep(time.Minute)
+		take(far)
+		if err := h.m.AskControl("a", third.ID()); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.m.AnswerControl("a", rani, h.request(), true); err != nil {
+			t.Fatal(err)
+		}
+		size("who has the size gives control", "")
 	})
 }
 
@@ -310,7 +391,7 @@ func TestAskForControl(t *testing.T) {
 			t.Fatal(err)
 		}
 		h.expect("ask Rani>owner, give owner>Rani")
-		if got := h.s.term.controlledBy(); got != far.ID() {
+		if got := h.s.term.controlledBy(); got != "" {
 			t.Fatalf("the size is with %q", got)
 		}
 		h.types(rani, "given")

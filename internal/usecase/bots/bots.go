@@ -1,7 +1,7 @@
 // Package bots lets the user chat with bots: it starts their AI CLIs, keeps what was said, and asks the user for permissions.
 //
 // A bot works with all rights of the user, and only they may decide what it does. So nothing that agents or other computers
-// reach may use this package, but for Service.AgentOf, which limits what a bot can do in FoxTerm.
+// reach may use this package, but for Service.AgentOf, which tells FoxTerm that a bot calls it.
 package bots
 
 import (
@@ -503,8 +503,8 @@ func (s *Service) Busy() bool {
 	return slices.ContainsFunc(s.Overview().Bots, func(b bot.View) bool { return b.Status != bot.Idle })
 }
 
-// AgentOf returns the bot that one of these processes belongs to. It only tells who it is, so that FoxTerm can limit what a bot
-// does here.
+// AgentOf returns the bot that one of these processes belongs to. It only tells who it is, so that FoxTerm knows
+// its project, and does not take it for a session.
 func (s *Service) AgentOf(pids []int) (bot.Agent, bool) {
 	if s == nil {
 		return bot.Agent{}, false

@@ -40,3 +40,10 @@ func TestToolChoices(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 }
+
+func TestBotsAreNotLimited(t *testing.T) {
+	// The app and the environment both say that a bot runs in the app.
+	if limitedTools(true, true) || limitedTools(false, false) || !limitedTools(true, false) {
+		t.Error("only sessions in the app are limited")
+	}
+}
