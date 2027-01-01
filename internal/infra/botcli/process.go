@@ -287,5 +287,21 @@ func compact(raw json.RawMessage) string {
 	return out.String()
 }
 
+// The MCP server of FoxTerm, under the name that the README tells the user to give it, and its tool for messages.
+const (
+	ownServer = "foxterm"
+	sendTool  = "send_message"
+)
+
+// messageOf returns what the tool for messages is given. ok is false for anything else, and if there is more to it.
+func messageOf(server, tool string, raw json.RawMessage) (to, text string, ok bool) {
+	var given map[string]string
+	if server != ownServer || tool != sendTool || json.Unmarshal(raw, &given) != nil {
+		return "", "", false
+	}
+	to, text = given["to"], given["message"]
+	return to, text, len(given) == 2 && to != "" && text != ""
+}
+
 // toolName is the name of a tool of an MCP server for the user.
 func toolName(server, tool string) string { return server + ": " + tool }

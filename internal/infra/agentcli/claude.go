@@ -41,9 +41,8 @@ func claudeCommand(cfg Config, o session.Options, l session.Launch) (string, []s
 	return o.Claude, args, nil, nil
 }
 
-// claudeSettings are the settings that FoxTerm adds to those of the user: the hooks, and for a session
-// with a browser, the rules that let its tools run without asking. Rules of the user that deny or ask
-// still do.
+// claudeSettings are the settings that FoxTerm adds to those of the user: the hooks, and the rules that let
+// sendMessage and the tools of a browser run without asking. Rules of the user that deny or ask still do.
 func claudeSettings(cfg Config, id string, browser *session.MCPServer) (string, error) {
 	args := append(slices.Clone(cfg.Hook[1:]), cfg.Socket, id)
 	hooks := map[string]any{}
@@ -55,14 +54,12 @@ func claudeSettings(cfg Config, id string, browser *session.MCPServer) (string, 
 		}
 		hooks[e] = []any{map[string]any{"hooks": []any{hook}}}
 	}
-	settings := map[string]any{"hooks": hooks}
+	allow := []string{"mcp__" + ownServer + "__" + sendMessage}
 	if browser != nil {
-		allow := []string{}
 		for _, tool := range browser.Tools {
 			allow = append(allow, "mcp__"+browser.Name+"__"+tool)
 		}
-		settings["permissions"] = map[string]any{"allow": allow}
 	}
-	b, err := json.Marshal(settings)
+	b, err := json.Marshal(map[string]any{"hooks": hooks, "permissions": map[string]any{"allow": allow}})
 	return string(b), err
 }

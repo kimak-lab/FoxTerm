@@ -251,8 +251,8 @@ func TestNoOperationForRemoteAccess(t *testing.T) {
 	if more, _ := names(connectWith(t, h.client, false, false, everyTool)); len(more) != len(local)+len(agenttools.InGroup(agenttools.Shells)) {
 		t.Errorf("with shells, there is %q", more)
 	}
-	// Sessions of FoxTerm only have the wiki.
-	if local, remote := names(connectTo(t, h.client, true, true)); len(local) != len(agenttools.InGroup(agenttools.Wiki)) || len(remote) > 0 {
+	// Sessions of FoxTerm only have the wiki and messages.
+	if local, remote := names(connectTo(t, h.client, true, true)); len(local) != len(agenttools.InGroup(agenttools.Wiki))+2 || len(remote) > 0 {
 		t.Errorf("a session has %q %q", local, remote)
 	}
 }

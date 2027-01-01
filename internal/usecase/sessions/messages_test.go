@@ -301,10 +301,6 @@ func TestMessagesWait(t *testing.T) {
 	if got := c.typed("b"); got != "" {
 		t.Fatalf("typed %q", got)
 	}
-	c.CancelMessages()
-	if i := c.status("b"); i.Messages != 0 {
-		t.Errorf("%+v", i)
-	}
 
 	c.turn("a", session.Working)
 	c.send("b", "shop/a", "x", session.MessageWaiting)

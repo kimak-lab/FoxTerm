@@ -253,6 +253,7 @@ type claudeInput struct {
 	All                  bool   `json:"replace_all"`
 	Pattern, URL, Query  string
 	Prompt               string
+	To, Message          string
 }
 
 // claudeTool describes a tool for the list. It only has to be good enough to follow along.
@@ -275,6 +276,8 @@ func claudeTool(name string, raw json.RawMessage) bot.Tool {
 		t.Action, t.Detail = bot.Web, in.URL
 	case "WebSearch":
 		t.Action, t.Detail = bot.Web, in.Query
+	case claudeSend:
+		t.Action, t.Name, t.Detail, t.Message = bot.Write, claudeName(name), in.To, bot.Reveal(in.Message)
 	default:
 		t.Action, t.Name, t.Detail = bot.Other, claudeName(name), in.Description
 		if t.Detail == "" {
@@ -291,6 +294,9 @@ func (in claudeInput) change(tool string) bot.Change {
 	}
 	return bot.Change{Path: in.Path, Kind: bot.UpdateFile, Before: in.Old, After: in.New, All: in.All}
 }
+
+// claudeSend is the tool of FoxTerm that writes to the agent in a terminal.
+const claudeSend = "mcp__" + ownServer + "__" + sendTool
 
 // claudeName is the name of a tool, with the one of its MCP server if it has one.
 func claudeName(name string) string {
@@ -341,6 +347,8 @@ func claudeRequest(name string, raw json.RawMessage) bot.Request {
 		}
 	case name == "WebSearch" && only("query") && in.Query != "":
 		r.Action, r.Text = bot.Web, in.Query
+	case name == claudeSend && only("to", "message") && in.To != "" && in.Message != "":
+		r.Action, r.To, r.Text = bot.Write, in.To, in.Message
 	default:
 		r.Text = indented(raw)
 	}

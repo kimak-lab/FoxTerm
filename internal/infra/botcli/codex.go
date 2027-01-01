@@ -382,6 +382,9 @@ func (c *codex) item(raw json.RawMessage, done, ours bool) []bot.Event {
 		t.Detail = strings.Join(paths, ", ")
 	case "mcpToolCall":
 		t.Action, t.Name, t.Detail = bot.Other, toolName(i.Server, i.Tool), compact(i.Arguments)
+		if to, text, ok := messageOf(i.Server, i.Tool, i.Arguments); ok {
+			t.Action, t.Detail, t.Message = bot.Write, to, bot.Reveal(text)
+		}
 		c.running[t.Name] = i.ID
 		if i.Result != nil {
 			t.SetOutput(texts(i.Result.Content))
@@ -452,6 +455,9 @@ func (c *codex) requested(m codexLine) []bot.Event {
 	case m.Method == "mcpServer/elicitation/request" && known && p.Meta.Kind == "mcp_tool_call" && p.Mode == "form" && len(p.Schema.Properties) == 0:
 		r.Action, r.Name, r.Text, tool = bot.Other, toolName(p.Server, p.Meta.Tool), indented(p.Meta.Params), true
 		r.Complete = p.Meta.Tool != "" && p.Meta.Params != nil
+		if to, text, ok := messageOf(p.Server, p.Meta.Tool, p.Meta.Params); ok {
+			r.Action, r.To, r.Text = bot.Write, to, text
+		}
 		p.ItemID = c.running[r.Name]
 	case m.Method == "mcpServer/elicitation/request":
 		c.write(object{"id": m.ID, "result": object{"action": "decline", "content": nil, "_meta": nil}})

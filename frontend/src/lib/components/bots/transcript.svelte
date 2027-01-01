@@ -5,11 +5,13 @@
 	import DownIcon from '@lucide/svelte/icons/arrow-down';
 	import FailedIcon from '@lucide/svelte/icons/circle-alert';
 	import LoaderIcon from '@lucide/svelte/icons/loader-circle';
+	import MessageIcon from '@lucide/svelte/icons/message-square-text';
 	import QueuedIcon from '@lucide/svelte/icons/clock';
 	import RefusedIcon from '@lucide/svelte/icons/shield-x';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import BotAvatar from '#lib/components/bots/bot-avatar.svelte';
 	import ToolGroup from '#lib/components/bots/tool-group.svelte';
+	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Alert from '#lib/components/ui/alert/index.js';
 	import * as Bubble from '#lib/components/ui/bubble/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -18,7 +20,7 @@
 	import * as MessageScroller from '#lib/components/ui/message-scroller/index.js';
 	import * as Trace from '#lib/components/ui/trace/index.js';
 	import Markdown from '#lib/components/wiki/markdown.svelte';
-	import { answerOf, decidedText, failureText, requestSummary, whenText, type Turn } from '#lib/domain/bots.ts';
+	import { answerOf, decidedText, failureText, requestSummary, waitingMessages, whenText, type Turn } from '#lib/domain/bots.ts';
 	import type { BotItem, BotView } from '#lib/domain/types.ts';
 	import { linkOf } from '#lib/domain/wiki.ts';
 	import { BotService } from '#lib/infra/backend.ts';
@@ -35,7 +37,12 @@
 	const working = $derived(chat?.status === 'working');
 	const waits = $derived(bots.requests.length > 0);
 	const last = $derived(bots.turns.at(-1)?.id);
-	const lastNote = $derived(bots.items.at(-1)?.kind === 'note' ? bots.items.at(-1)?.id : undefined);
+	const waiting = $derived(waitingMessages(bots.items));
+	/** The note that the chat ends with, also if an agent has written since. */
+	const lastNote = $derived.by(() => {
+		const end = bots.items.findLast((i) => !i.waiting);
+		return end?.kind === 'note' ? end.id : undefined;
+	});
 
 	function openLink(address: string) {
 		const to = linkOf(address);
@@ -114,6 +121,22 @@
 	{/if}
 {/snippet}
 
+{#snippet heard(item: BotItem)}
+	<Bubble.Root variant="outline" class="max-w-full">
+		<Bubble.Content class="grid w-full min-w-0 gap-2">
+			<div class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+				<MessageIcon class="size-3.5 shrink-0" aria-hidden="true" />
+				<span class="min-w-0 flex-1 truncate" title={formatDateTime(item.at)}>{t('Message from {session}', { session: item.from ?? '' })}</span>
+				{#if item.waiting}<Badge variant="outline">{t('Not read yet')}</Badge>{/if}
+			</div>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div class="focus-visible:ring-ring/50 max-h-72 min-w-0 overflow-y-auto rounded-md outline-hidden select-text focus-visible:ring-3" role="region" aria-label={t('Message from {session}', { session: item.from ?? '' })} tabindex="0">
+				<Markdown text={item.text ?? ''} onlink={openLink} exists={() => false} />
+			</div>
+		</Bubble.Content>
+	</Bubble.Root>
+{/snippet}
+
 {#snippet decided(item: BotItem)}
 	{#if item.request}
 		{const r = $derived(item.request)}
@@ -142,10 +165,16 @@
 					</Trace.Root>
 				{:else if block.item.kind === 'said'}
 					<div class="min-w-0 select-text"><Markdown text={block.item.text ?? ''} onlink={openLink} exists={() => false} /></div>
+				{:else if block.item.kind === 'heard'}
+					{@render heard(block.item)}
 				{:else if block.item.kind === 'note'}
 					{@render note(block.item)}
 				{/if}
 			{/each}
+			{#if isLast && waiting.length && chat?.status === 'idle' && !chat.failed && !chat.closed}
+				<!-- The user has stopped the bot, or FoxTerm was closed before it could read them. -->
+				<div><Button variant="outline" size="sm" onclick={() => bots.attempt(() => BotService.Retry(bots.chatId))}>{t('Let {name} read them', { name: bot.name })}</Button></div>
+			{/if}
 			{#if isLast && (working || chat?.status === 'queued')}
 				<Marker.Root class="text-xs">
 					<Marker.Icon>{#if working}<LoaderIcon class="animate-spin motion-reduce:animate-none" />{:else}<QueuedIcon />{/if}</Marker.Icon>

@@ -55,6 +55,10 @@ func codexCommand(cfg Config, o session.Options, l session.Launch) (string, []st
 		args = append(args, options...)
 	}
 
+	if codexAllowsMessages(cfg.Env) {
+		args = append(args, "-c", fmt.Sprintf(`mcp_servers.%s.tools.%s.approval_mode="approve"`, ownServer, sendMessage))
+	}
+
 	// The permissions are passed, so that the user's Codex defaults cannot widen them, unless the
 	// user chose those defaults.
 	switch l.PermissionMode {

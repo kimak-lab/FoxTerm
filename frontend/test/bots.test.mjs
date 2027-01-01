@@ -22,7 +22,8 @@ import {
 	stateText,
 	tidyName,
 	toolsText,
-	turnsOf
+	turnsOf,
+	waitingMessages
 } from '../src/lib/domain/bots.ts';
 import { useLocale } from '../src/lib/domain/i18n/index.ts';
 
@@ -170,4 +171,20 @@ test('the texts are there in Indonesian', () => {
 	} finally {
 		useLocale(() => 'en');
 	}
+});
+
+test('messages to and from terminals are shown as such', () => {
+	const ask = { action: 'message', name: 'foxterm: send_message', to: 'shop/fix', text: 'Fix the test\nin a.go', state: 'allowed' };
+	assert.equal(requestTitle('boss', ask), 'boss wants to send a message to shop/fix');
+	assert.equal(requestSummary(ask), 'shop/fix: Fix the test');
+	assert.equal(toolsText([{ action: 'message', state: 'done' }, { action: 'message', state: 'done' }]), 'Sent 2 messages');
+	assert.equal(didText({ action: 'message', state: 'done' }), 'Wrote to');
+
+	// An answer that comes while the bot works does not begin another turn.
+	const items = [{ id: 1, kind: 'asked' }, { id: 2, kind: 'heard', from: 'shop/fix' }, { id: 3, kind: 'said', text: 'Good' }, { id: 4, kind: 'heard', waiting: true }];
+	const turns = turnsOf(items);
+	assert.equal(turns.length, 1);
+	assert.deepEqual(turns[0].blocks.map((b) => b.item.kind), ['heard', 'said', 'heard']);
+	assert.equal(answerOf(turns[0]), 'Good');
+	assert.deepEqual(waitingMessages(items).map((i) => i.id), [4]);
 });

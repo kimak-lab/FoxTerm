@@ -98,7 +98,7 @@ func Serve(l net.Listener, m *sessions.Manager, bots bot.Agents, remote delegate
 	}
 	mux := http.NewServeMux()
 	handle := func(op string, fn func(context.Context, request, *response) error) {
-		if !noTool[op] && len(toolsOf[op]) == 0 {
+		if !noTool[op] && !always[op] && len(toolsOf[op]) == 0 {
 			panic("no tool uses " + op)
 		}
 		mux.HandleFunc("POST /"+op, func(w http.ResponseWriter, r *http.Request) {
@@ -290,7 +290,7 @@ func Serve(l net.Listener, m *sessions.Manager, bots bot.Agents, remote delegate
 		return nil
 	})
 	serveWiki(handle, m, bots, pages)
-	serveMessages(handle, m)
+	serveMessages(handle, m, bots)
 	if remote != nil {
 		serveRemote(handle, remote)
 	}
@@ -300,6 +300,9 @@ func Serve(l net.Listener, m *sessions.Manager, bots bot.Agents, remote delegate
 type noBots struct{}
 
 func (noBots) AgentOf([]int) (bot.Agent, bool) { return bot.Agent{}, false }
+func (noBots) Allowed(_, _, _ string) bool     { return false }
+func (noBots) ChatAt(string) string            { return "" }
+func (noBots) Hear(_, _, _ string) error       { return errors.New("There are no bots.") }
 
 // Client calls the running app.
 type Client struct {

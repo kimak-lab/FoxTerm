@@ -30,7 +30,7 @@
 	</Trace.Line>
 {/snippet}
 
-{#if !running && (tool.hasOutput || tool.changes?.length)}
+{#if !running && (tool.hasOutput || tool.changes?.length || tool.message)}
 	<Trace.Collapsible
 		bind:open={
 			() => open,
@@ -44,6 +44,10 @@
 		<Trace.CollapsibleTrigger>{@render line()}</Trace.CollapsibleTrigger>
 		<Trace.CollapsibleContent class="grid gap-2">
 			{#if seen && tool.changes?.length}<Changes changes={tool.changes} />{/if}
+			{#if seen && tool.message}
+				<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+				<pre class="bg-muted/60 text-foreground max-h-72 overflow-auto rounded-md border p-2.5 font-mono text-xs whitespace-pre-wrap wrap-anywhere select-text" role="region" aria-label={t('Message that was sent')} tabindex="0">{tool.message}</pre>
+			{/if}
 			{#if seen && tool.hasOutput}
 				{#await BotService.Output(bots.chatId, item.id)}
 					<p class="text-xs" role="status">{t('Loading…')}</p>

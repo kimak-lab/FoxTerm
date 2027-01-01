@@ -26,6 +26,9 @@ func toolFrom(ctx context.Context) agenttools.Name {
 // noTool are the operations that are not for agents, and the ones that only answer to earlier versions.
 var noTool = map[string]bool{"hook": true, "in-child": true, "show": true, "send": true, "wiki-leave": true}
 
+// always are the operations of tools that the user cannot turn off. They decide by themselves who may use them.
+var always = map[string]bool{"list-peers": true, "send-message": true}
+
 // toolsOf has the tools that use each operation. For a request that does not name its tool, one of them has to be on.
 var toolsOf = map[string][]agenttools.Name{
 	"create-project":      {agenttools.CreateProject},
@@ -63,9 +66,6 @@ var toolsOf = map[string][]agenttools.Name{
 	"wiki-read":   {agenttools.WikiRead},
 	"wiki-write":  {agenttools.WikiWrite},
 
-	"list-peers":   {agenttools.ListPeers},
-	"send-message": {agenttools.SendMessage},
-
 	"remote-list":   {agenttools.RemoteList},
 	"remote-start":  {agenttools.RemoteStart},
 	"remote-draft":  {agenttools.RemotePrompt, agenttools.RemoteRun},
@@ -79,7 +79,7 @@ var toolsOf = map[string][]agenttools.Name{
 // checkTool returns why an operation is refused because of the tool that needs it.
 func checkTool(on func(agenttools.Name) bool, op string, name agenttools.Name) error {
 	switch {
-	case noTool[op]:
+	case noTool[op], always[op]:
 		return nil
 	case name != "" && !on(name):
 		return ToolOff(name)

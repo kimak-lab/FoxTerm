@@ -5,6 +5,7 @@ go 1.27
 require (
 	charm.land/cvt v1.1.0
 	foxterm/protocol v0.0.0
+	github.com/BurntSushi/toml v1.6.0
 	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
 	github.com/charmbracelet/x/ansi v0.12.2
 	github.com/coder/websocket v1.8.14

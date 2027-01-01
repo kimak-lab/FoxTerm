@@ -37,7 +37,6 @@ func runMCP(version string) error {
 	child, bot := app.Inside(ask, procenv.Ancestors())
 	done()
 	child = child || procenv.InChild()
-	limited := limitedTools(child, bot)
 	folder, _ := os.Getwd()
 	process := rand.Text()
 	app.As(func() control.Caller {
@@ -45,7 +44,11 @@ func runMCP(version string) error {
 	})
 	tools := toolChoices{path: settingsPath()}
 	tools.changed()
-	server := mcpserver.New(version, app, launch, limited, !limited && hasComputers(), tools.chosen.On)
+	remote := (bot || !child) && hasComputers()
+	server := mcpserver.New(version, app, launch, child, remote, tools.chosen.On)
+	if bot {
+		server = mcpserver.NewForBot(version, app, launch, remote, tools.chosen.On)
+	}
 	go tools.follow(ctx, server)
 	err = server.Run(ctx, &mcp.StdioTransport{})
 	// Nobody waits for what the user decides anymore.
@@ -54,11 +57,6 @@ func runMCP(version string) error {
 	_ = app.LeaveWiki(last)
 	return err
 }
-
-// limitedTools reports whether an agent in the app only gets the wiki and messages. A bot is there to control the terminals, so
-// it gets what an agent outside of the app gets. The sessions that it opens are limited like all others, so they cannot go on
-// opening more.
-func limitedTools(child, bot bool) bool { return child && !bot }
 
 // toolChoices follows which tools the user has turned on or off. It looks at the file, because an agent can start before the
 // app does.

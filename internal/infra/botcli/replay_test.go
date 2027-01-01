@@ -26,7 +26,11 @@ func describe(e bot.Event) string {
 		}
 		return line
 	case bot.Wants:
-		line := fmt.Sprintf("wants %s %s %q in %q complete=%t", e.Request.Action, e.Request.Name, e.Request.Text, e.Request.Folder, e.Request.Complete)
+		text := e.Request.Text
+		if e.Request.To != "" {
+			text = "to " + e.Request.To + ": " + text
+		}
+		line := fmt.Sprintf("wants %s %s %q in %q complete=%t", e.Request.Action, e.Request.Name, text, e.Request.Folder, e.Request.Complete)
 		for _, c := range e.Request.Changes {
 			line += fmt.Sprintf(" %s %s %q %q", c.Kind, c.Path, c.Before, c.After)
 		}

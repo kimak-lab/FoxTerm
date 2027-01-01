@@ -64,15 +64,16 @@ const wants: Record<string, Key> = {
 };
 
 /** The title of a request for permission. */
-export function requestTitle(name: string, r: Pick<BotRequest, 'action' | 'name' | 'changes'>) {
+export function requestTitle(name: string, r: Pick<BotRequest, 'action' | 'name' | 'changes' | 'to'>) {
 	const count = r.changes?.length ?? 0;
+	if (r.to) return t('{name} wants to send a message to {session}', { name, session: r.to });
 	if (r.action === 'edit' && count === 1) return t('{name} wants to change a file', { name });
 	const key = wants[r.action];
 	return key ? t(key, { name }) : t('{name} wants to use {tool}', { name, tool: r.name });
 }
 
 /** What a request is about, on one line. */
-export const requestSummary = (r: BotRequest) => r.text.split('\n')[0] || (r.changes ?? []).map((c) => c.path).join(', ') || r.name;
+export const requestSummary = (r: BotRequest) => (r.to ? `${r.to}: ` : '') + r.text.split('\n')[0] || (r.changes ?? []).map((c) => c.path).join(', ') || r.name;
 
 /** What the user has decided, before requestSummary. */
 export function decidedText(r: BotRequest) {
@@ -131,6 +132,9 @@ export const answerOf = (turn: Turn) =>
 		.join('\n\n')
 		.trim();
 
+/** The messages of agents in terminals that the bot has not been given yet. */
+export const waitingMessages = (items: readonly BotItem[]) => items.filter((i) => i.kind === 'heard' && i.waiting);
+
 export const openRequests = (items: readonly BotItem[]) => items.filter((i) => i.kind === 'permission' && i.request?.state === 'open');
 
 const counted: Record<string, [Key, Key]> = {
@@ -139,6 +143,7 @@ const counted: Record<string, [Key, Key]> = {
 	edit: ['changed {count} file', 'changed {count} files'],
 	command: ['ran {count} command', 'ran {count} commands'],
 	web: ['used the web {count} time', 'used the web {count} times'],
+	message: ['sent {count} message', 'sent {count} messages'],
 	other: ['used {count} other tool', 'used {count} other tools']
 };
 
@@ -158,7 +163,7 @@ export function toolsText(tools: readonly BotTool[]) {
 	return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const doing: Record<string, Key> = { read: 'Reads', search: 'Searches', edit: 'Changes', command: 'Runs', web: 'Looks up', other: 'Uses' };
+const doing: Record<string, Key> = { read: 'Reads', search: 'Searches', edit: 'Changes', command: 'Runs', web: 'Looks up', message: 'Writes to', other: 'Uses' };
 
 /** What one tool is about. */
 export const toolDetail = (tool: BotTool) => tool.detail || (tool.changes ?? []).map((c) => c.path).join(', ') || tool.name;
@@ -166,7 +171,7 @@ export const toolDetail = (tool: BotTool) => tool.detail || (tool.changes ?? [])
 /** What a tool does now, such as "Runs npm test". */
 export const doingText = (tool: BotTool) => `${t(doing[tool.action] ?? 'Uses')} ${toolDetail(tool).split('\n')[0]}`;
 
-const did: Record<string, Key> = { read: 'Read|did', search: 'Searched', edit: 'Changed|did', command: 'Ran', web: 'Looked up', other: 'Used' };
+const did: Record<string, Key> = { read: 'Read|did', search: 'Searched', edit: 'Changed|did', command: 'Ran', web: 'Looked up', message: 'Wrote to', other: 'Used' };
 
 /** What a tool has done, in front of what it is about. It is "" for one that may not have done it. */
 export const didText = (tool: BotTool) => (tool.state === 'done' ? t(did[tool.action] ?? 'Used') : '');

@@ -109,8 +109,11 @@ func (a *app) servers(i session.Info) (out fakecli.MCPServers) {
 	return out
 }
 
+// allowsMessages is the rule that every session of Claude Code has.
+const allowsMessages = "mcp__foxterm__send_message"
+
 func given(s fakecli.MCPServers) bool {
-	return len(s.Servers) > 0 || len(s.Allow) > 0 || len(s.Options) > 0
+	return len(s.Servers) > 0 || len(s.Allow) > 0 && !slices.Equal(s.Allow, []string{allowsMessages}) || len(s.Options) > 0
 }
 
 func (a *app) start(o session.StartOptions) session.Info {
@@ -134,7 +137,7 @@ func TestBrowserOfASession(t *testing.T) {
 			got := a.servers(i)
 			if kind == session.Claude {
 				if s := got.Servers["foxterm-browser"]; len(got.Servers) != 1 || s.Command != "/node" || s.Env["TMPDIR"] != "/t" ||
-					!slices.Equal(got.Allow, []string{"mcp__foxterm-browser__click"}) || got.Strict {
+					!slices.Equal(got.Allow, []string{allowsMessages, "mcp__foxterm-browser__click"}) || got.Strict {
 					t.Errorf("%+v", got)
 				}
 			} else if len(got.Options) != 4 || got.Options[3] != `mcp_servers.foxterm-browser.default_tools_approval_mode="approve"` {

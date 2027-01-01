@@ -106,16 +106,23 @@ type waitArgs struct {
 // which ones the user has turned on, and nil stands for the defaults, see Server.SetTools.
 func New(version string, c *control.Client, launch func(context.Context) error, child, remote bool, tools func(agenttools.Name) bool) *Server {
 	if child {
-		text := childInstructions
-		if tools != nil && tools(agenttools.SendMessage) {
-			text = messageInstructions + " " + text
-		}
-		server := newServer(version, text, tools)
+		server := newServer(version, messageInstructions+" "+answerInstructions+" "+childInstructions, tools)
 		addWiki(server, c)
-		addMessages(server, c)
+		addMessages(server, c, forSessions)
 		return server
 	}
-	text := instructions
+	return newFull(version, c, launch, instructions, remote, tools)
+}
+
+// NewForBot creates the MCP server for a bot of FoxTerm. It has all tools, because a bot is there to control the terminals. The
+// sessions that it opens are limited like all others, so they cannot go on opening more.
+func NewForBot(version string, c *control.Client, launch func(context.Context) error, remote bool, tools func(agenttools.Name) bool) *Server {
+	server := newFull(version, c, launch, botInstructions, remote, tools)
+	addMessages(server, c, forBots)
+	return server
+}
+
+func newFull(version string, c *control.Client, launch func(context.Context) error, text string, remote bool, tools func(agenttools.Name) bool) *Server {
 	if remote {
 		text += remoteInstructions
 	} else {

@@ -45,6 +45,15 @@ func TestUnknownRequests(t *testing.T) {
 		{"codex", `{"id":7,"method":"execCommandApproval","params":{"command":["ls"]}}`, "declined execCommandApproval", `"error"`},
 		{"codex", `{"id":7,"method":"mcpServer/elicitation/request","params":{"serverName":"notes","mode":"form","_meta":null,"message":"Your password?","requestedSchema":{"type":"object","properties":{"p":{"type":"string"}}}}}`,
 			"declined notes", `"action":"decline"`},
+		// A message of the bot is shown as one, unless there is more to it.
+		{"codex", `{"id":7,"method":"mcpServer/elicitation/request","params":{"serverName":"foxterm","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"send_message","tool_params":{"to":"shop/fix","message":"a\nb"}},"requestedSchema":{"properties":{}}}}`,
+			`wants message foxterm: send_message "to shop/fix: a\nb" in "" complete=true`, ""},
+		{"codex", `{"id":7,"method":"mcpServer/elicitation/request","params":{"serverName":"other","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"send_message","tool_params":{"to":"a"}},"requestedSchema":{"properties":{}}}}`,
+			`wants other other: send_message "{\n  \"to\": \"a\"\n}" in "" complete=true`, ""},
+		{"claude", `{"type":"control_request","request_id":"7","request":{"subtype":"can_use_tool","tool_name":"mcp__foxterm__send_message","input":{"to":"shop/fix","message":"a\nb"}}}`,
+			`wants message foxterm: send_message "to shop/fix: a\nb" in "" complete=true`, ""},
+		{"claude", `{"type":"control_request","request_id":"7","request":{"subtype":"can_use_tool","tool_name":"mcp__foxterm__send_message","input":{"to":"a","message":"b","x":1}}}`,
+			`wants other foxterm: send_message "{\n  \"to\": \"a\",\n  \"message\": \"b\",\n  \"x\": 1\n}" in "" complete=true`, ""},
 		// A form that only says that it is a permission.
 		{"codex", `{"id":7,"method":"mcpServer/elicitation/request","params":{"serverName":"notes","mode":"form","_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"x","tool_params":{}},"requestedSchema":{"properties":{"p":{"type":"string"}}}}}`,
 			"declined notes", `"action":"decline"`},

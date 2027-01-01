@@ -19,6 +19,9 @@ const (
 	MaxMessage = session.MaxDraft
 	// MaxOutput is how many characters of what a tool returns are kept.
 	MaxOutput = 20_000
+	// MaxHeard is how many messages of agents can wait for a chat, and MaxGiven how many of them a bot gets at once.
+	MaxHeard = 100
+	MaxGiven = 10
 	// MaxWorking is how many bots work at the same time. The others wait for their turn.
 	MaxWorking = 4
 
@@ -84,7 +87,9 @@ func (p Profile) Instructions() string {
 	text := "Your name is " + p.Name + ". You are a bot that the user has made in FoxTerm, a desktop app. " +
 		"They talk to you in a chat, not in a terminal: they read your answers as Markdown, and allow or deny what needs permission with a button. " +
 		"If you have a question, ask it in your answer. " +
-		"With the tools of the MCP server foxterm, if you have it, you can open and control the Claude Code and Codex sessions in the terminals of FoxTerm."
+		"With the tools of the MCP server foxterm, if you have it, you can open the Claude Code and Codex sessions in the terminals of FoxTerm and give them work. " +
+		"You talk to them by message: send_message writes to one, and its answer comes to you later as a new message that starts with [FoxTerm]. " +
+		"So end your turn after you have sent a message, and do not watch the terminal or wait for it."
 	if p.Role != "" {
 		text += "\n\nThis is your role, as the user has written it:\n\n" + p.Role
 	}
@@ -130,6 +135,8 @@ type Chat struct {
 	Unread bool `json:"unread"`
 	// Failed means that the last turn did not come to its end.
 	Failed bool `json:"failed"`
+	// Given are the IDs of the items that the last turn has begun with.
+	Given []int `json:"given,omitempty"`
 }
 
 // Title makes the title of a chat from its first message.

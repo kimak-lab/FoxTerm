@@ -39,7 +39,8 @@ func (s *Server) register(name agenttools.Name, add func()) {
 }
 
 func (s *Server) offerLocked(name agenttools.Name) {
-	switch on := s.on(name); {
+	// The ones that are not in the settings, for messages, are always there.
+	switch on := s.on(name) || !name.Known(); {
 	case on == s.offered[name]:
 	case on:
 		s.tools[name]()

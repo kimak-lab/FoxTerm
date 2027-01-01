@@ -37,6 +37,12 @@ type chat struct {
 	stopping, idle *time.Timer
 	// message is the one that waits for its turn.
 	message string
+	// allowed are the messages to sessions that the user has allowed in this turn, and that were not sent yet.
+	allowed []sending
+	// paused means that the user has stopped the bot. Messages of agents then wait for the next one of the user.
+	paused bool
+	// later is set while messages wait for FoxTerm to be unlocked.
+	later *time.Timer
 }
 
 func (c *chat) find(id int) *bot.Item {
@@ -172,9 +178,9 @@ func (s *Service) Send(m bot.Message) (string, error) {
 	if m.ChatID == "" {
 		s.chats[c.ID] = c
 	}
-	s.addLocked(c, bot.Item{Kind: bot.Asked, Text: text})
+	given := append(c.waiting(), s.addLocked(c, bot.Item{Kind: bot.Asked, Text: text}))
 	c.Preview = bot.Preview(text)
-	s.askLocked(c, text)
+	s.giveLocked(c, given)
 	return c.ID, nil
 }
 
@@ -220,7 +226,7 @@ func (s *Service) readyLocked(c *chat, projects []session.Project) error {
 	return s.loadLocked(c)
 }
 
-// Retry sends the last message again, after a turn that has failed.
+// Retry sends the last message again, after a turn that has failed. It also gives the bot the messages of agents that wait.
 func (s *Service) Retry(id string) error {
 	if err := s.open(); err != nil {
 		return err
@@ -232,17 +238,24 @@ func (s *Service) Retry(id string) error {
 	if c == nil {
 		return errNoChat
 	}
-	if s.closed || c.status != bot.Idle || !c.Failed {
+	if s.closed || c.status != bot.Idle {
 		return nil // it was pressed twice
 	}
 	if err := s.readyLocked(c, projects); err != nil {
 		return err
 	}
-	for _, i := range slices.Backward(c.items) {
-		if i.Kind == bot.Asked {
-			s.askLocked(c, i.Text)
-			return nil
+	given := c.waiting()
+	if c.Failed {
+		for _, i := range slices.Backward(c.items) {
+			// An earlier version did not note what the turn has begun with.
+			if i.Kind == bot.Asked && (c.Given == nil || slices.Contains(c.Given, i.ID)) {
+				given = append(given, i.ID)
+				break
+			}
 		}
+	}
+	if len(given) > 0 {
+		s.giveLocked(c, given)
 	}
 	return nil
 }
@@ -373,10 +386,12 @@ func (s *Service) Stop(id string) error {
 	case c == nil:
 		return errNoChat
 	case c.status == bot.Queued:
+		c.paused = true
 		s.endLocked(c, false)
 		s.cfg.OnChange()
 	case c.status != bot.Idle && c.stopping == nil:
 		run := c.run
+		c.paused = true
 		c.stopping = time.AfterFunc(s.cfg.Stop, func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -417,6 +432,9 @@ func (s *Service) Answer(chatID string, item int, allow bool) error {
 	i.Request.State = bot.Refused
 	if allow {
 		i.Request.State = bot.Allowed
+		if i.Request.To != "" {
+			c.allowed = append(c.allowed, sending{i.Request.To, i.Request.Text})
+		}
 	} else if t := c.find(c.about[item]); t != nil && t.Tool.State == bot.Running {
 		t.Tool.State = bot.Denied
 		s.touchLocked(c, t.ID)
@@ -507,6 +525,9 @@ func (s *Service) told(c *chat, run int, e bot.Event) {
 		})
 		s.nextLocked()
 		s.cfg.OnChange()
+		if len(c.waiting()) > 0 {
+			go s.goOn(c.ID)
+		}
 		return
 	}
 	if c.status == bot.Idle {
@@ -603,8 +624,11 @@ func (s *Service) finishLocked(c *chat, why *bot.Failure) {
 		}
 	}
 	c.turn = &turn
-	c.status, c.message, c.since, c.Updated = bot.Idle, "", time.Time{}, turn.Ended
 	c.Failed = why != nil && why.Reason != bot.ReasonStopped
+	if c.Failed || c.message != "" {
+		s.takeBackLocked(c)
+	}
+	c.status, c.message, c.since, c.Updated, c.allowed = bot.Idle, "", time.Time{}, turn.Ended, nil
 	c.Unread = s.shown != c && (why == nil || c.Failed)
 	s.saveLocked(c)
 	s.keepOrLogLocked()

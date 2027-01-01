@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"foxterm/internal/domain/session"
@@ -21,13 +22,39 @@ const (
 	messageTimeout = 2 * time.Second
 )
 
+// sender is either a session or a bot.
+type sender struct {
+	session *record
+	bot     session.BotSender
+}
+
+// key is different for each sender.
+func (f sender) key() string {
+	if f.session == nil {
+		return botKey(f.bot.Chat)
+	}
+	return f.session.id
+}
+
+func (f sender) addressLocked() string {
+	if f.session == nil {
+		return f.bot.Address
+	}
+	return f.session.addressLocked()
+}
+
+func botKey(chat string) string { return session.BotMark + chat }
+
 type message struct {
 	id    string
-	from  *record
+	from  sender
 	text  string
 	state session.MessageState
-	// chain counts the messages that led to this one since the user last sent something, with this one.
+	// chain counts the messages that led to this one since the user last sent something, with this one. It is 0 for one of a
+	// bot, which has no limit.
 	chain int
+	// allowed means that the user has allowed this text in the chat with the bot.
+	allowed bool
 }
 
 func (s *record) addressLocked() string { return s.project.name + "/" + s.spec.Name }
@@ -70,6 +97,78 @@ func (m *Manager) Peers(id string) ([]session.Peer, error) {
 	return out, nil
 }
 
+// BotPeers lists the sessions that a bot can send messages to, which are the ones of all projects.
+func (m *Manager) BotPeers(b session.BotSender) ([]session.Peer, error) {
+	if err := m.Locked(); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []session.Peer{}
+	for _, s := range m.sessions {
+		if !s.messengerLocked() {
+			continue
+		}
+		p := session.Peer{Name: s.addressLocked(), Kind: s.spec.Kind, Status: m.infoLocked(s).Status}
+		if last := s.lastFrom[botKey(b.Chat)]; last != nil {
+			p.Last = last.state
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// BotsOf lists the bots that have written to a session, which its agent can answer.
+func (m *Manager) BotsOf(id string) ([]session.Peer, error) {
+	if err := m.Locked(); err != nil {
+		return nil, err
+	}
+	s, err := m.messenger(id)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []session.Peer{}
+	for _, msg := range s.lastFrom {
+		if msg.from.session == nil {
+			out = append(out, session.Peer{Name: msg.from.bot.Address})
+		}
+	}
+	slices.SortFunc(out, func(a, b session.Peer) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// Answering returns the session with this ID if its agent may write to a bot, which has to have written to it before.
+func (m *Manager) Answering(id string, b session.BotSender) (session.Info, error) {
+	if err := m.Locked(); err != nil {
+		return session.Info{}, err
+	}
+	s, err := m.messenger(id)
+	if err != nil {
+		return session.Info{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s.lastFrom[botKey(b.Chat)] == nil {
+		return session.Info{}, session.ErrNoBot(b.Address)
+	}
+	return m.infoLocked(s), nil
+}
+
+// SendFromBot is SendMessage for a bot, which can write to the sessions of all projects. allowed means that the user has
+// allowed this text for this session in the chat, so that they are not asked again.
+func (m *Manager) SendFromBot(ctx context.Context, b session.BotSender, to, text string, allowed bool) (session.MessageState, error) {
+	if err := m.Locked(); err != nil {
+		return "", err
+	}
+	s := m.find(func(s *record) bool { return s.messengerLocked() && s.addressLocked() == to })
+	if s == nil {
+		return "", session.ErrNoSession(to)
+	}
+	return m.leave(ctx, s, to, &message{from: sender{bot: b}, text: text, allowed: allowed})
+}
+
 // SendMessage sends a text from the agent in a session to the one in another session of the same project. It does not wait for
 // an answer, or until a session that is busy takes it.
 func (m *Manager) SendMessage(ctx context.Context, id, to, text string) (session.MessageState, error) {
@@ -86,8 +185,13 @@ func (m *Manager) SendMessage(ctx context.Context, id, to, text string) (session
 	if s == nil {
 		return "", session.ErrNoPeer(to)
 	}
+	return m.leave(ctx, s, to, &message{from: sender{session: from}, text: text})
+}
+
+// leave puts a message into the inbox of a session.
+func (m *Manager) leave(ctx context.Context, s *record, to string, msg *message) (session.MessageState, error) {
 	m.mu.Lock()
-	err = session.CheckMessage(s.spec.Kind, from.addressLocked(), text)
+	err := session.CheckMessage(s.spec.Kind, msg.from.addressLocked(), msg.text)
 	switch {
 	case err != nil:
 	case s.dead:
@@ -99,12 +203,15 @@ func (m *Manager) SendMessage(ctx context.Context, id, to, text string) (session
 		m.mu.Unlock()
 		return "", err
 	}
-	msg := &message{id: rand.Text(), from: from, text: text, state: session.MessageWaiting, chain: from.chain + 1}
+	msg.id, msg.state = rand.Text(), session.MessageWaiting
+	if from := msg.from.session; from != nil {
+		msg.chain = from.chain + 1
+	}
 	s.inbox = append(s.inbox, msg)
 	if s.lastFrom == nil {
 		s.lastFrom = map[string]*message{}
 	}
-	s.lastFrom[from.id] = msg
+	s.lastFrom[msg.from.key()] = msg
 	ready := m.infoLocked(s).Status == session.Idle
 	m.pumpLocked(s)
 	m.mu.Unlock()
@@ -140,7 +247,7 @@ func (m *Manager) Messages(id string) ([]session.Message, error) {
 }
 
 // CancelMessage removes a message that waits for a session.
-func (m *Manager) CancelMessage(id, message string) error {
+func (m *Manager) CancelMessage(id, which string) error {
 	if err := m.Locked(); err != nil {
 		return err
 	}
@@ -149,7 +256,7 @@ func (m *Manager) CancelMessage(id, message string) error {
 		return err
 	}
 	m.mu.Lock()
-	dropped := s.dropMessagesLocked(func(x string) bool { return x == message })
+	dropped := s.dropMessagesLocked(func(x *message) bool { return x.id == which })
 	m.mu.Unlock()
 	if !dropped {
 		return errors.New("The message is not waiting anymore.")
@@ -158,23 +265,10 @@ func (m *Manager) CancelMessage(id, message string) error {
 	return nil
 }
 
-// CancelMessages removes all messages that wait, because the user has turned them off.
-func (m *Manager) CancelMessages() {
-	m.mu.Lock()
-	dropped := false
-	for _, s := range m.sessions {
-		dropped = s.dropMessagesLocked(func(string) bool { return true }) || dropped
-	}
-	m.mu.Unlock()
-	if dropped {
-		m.changed()
-	}
-}
-
-func (s *record) dropMessagesLocked(match func(id string) bool) bool {
+func (s *record) dropMessagesLocked(match func(*message) bool) bool {
 	n := len(s.inbox)
 	s.inbox = slices.DeleteFunc(s.inbox, func(msg *message) bool {
-		if !match(msg.id) {
+		if !match(msg) {
 			return false
 		}
 		if s.asked == msg {
@@ -205,7 +299,7 @@ func (m *Manager) pump(s *record) {
 		m.mu.Lock()
 		over := s.dead || m.closed
 		if over {
-			s.dropMessagesLocked(func(string) bool { return true })
+			s.dropMessagesLocked(func(*message) bool { return true })
 		}
 		if len(s.inbox) == 0 {
 			s.pumping = false
@@ -243,7 +337,7 @@ func (m *Manager) nextMessage(s *record) {
 	text := session.MessageText(from, msg.text)
 	long := msg.chain > session.MaxMessageChain
 	keys, err := session.KeysFor(text, bracketed)
-	ask := !skip || s.leftover || long || err != nil
+	ask := !skip && !msg.allowed || s.leftover || long || err != nil
 	if ask {
 		s.submission, s.confirmID, s.asked = asking, rand.Text(), msg
 		s.question = &session.SendQuestion{From: from, Text: text, Agent: true, Long: long}

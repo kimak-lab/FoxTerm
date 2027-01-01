@@ -17,6 +17,8 @@ const (
 	// Asked is a message of the user, and Said one of the bot.
 	Asked ItemKind = "asked"
 	Said  ItemKind = "said"
+	// Heard is a message of the agent in a terminal.
+	Heard ItemKind = "heard"
 	// Used is a tool that the bot has used.
 	Used ItemKind = "used"
 	// Permission is a question that only the user can answer.
@@ -31,8 +33,11 @@ type Item struct {
 	ID   int       `json:"id"`
 	Kind ItemKind  `json:"kind"`
 	At   time.Time `json:"at"`
-	// Text is Markdown for Said, and plain text otherwise.
+	// Text is Markdown for Said and Heard, and plain text otherwise.
 	Text string `json:"text,omitempty"`
+	// From is the full name of the session for Heard. Waiting means that the bot has not been given it yet.
+	From    string `json:"from,omitempty"`
+	Waiting bool   `json:"waiting,omitempty"`
 	// Tool is set for Used, Request for Permission, and Why for a Note about a failure.
 	Tool    *Tool    `json:"tool,omitempty"`
 	Request *Request `json:"request,omitempty"`
@@ -48,6 +53,8 @@ const (
 	Edit    Action = "edit"
 	Command Action = "command"
 	Web     Action = "web"
+	// Message writes to the agent in a terminal.
+	Write Action = "message"
 	// Other is any other tool, such as one of an MCP server.
 	Other Action = "other"
 )
@@ -69,9 +76,10 @@ type Tool struct {
 	Action Action `json:"action"`
 	// Name is what the AI CLI calls it.
 	Name string `json:"name"`
-	// Detail is the command, the file, or what was searched for.
-	Detail string    `json:"detail"`
-	State  ToolState `json:"state"`
+	// Detail is the command, the file, what was searched for, or the session that Message is for.
+	Detail  string    `json:"detail"`
+	Message string    `json:"message,omitempty"`
+	State   ToolState `json:"state"`
 	// Changes are the ones to files.
 	Changes []Change `json:"changes,omitempty"`
 	// Output is what the tool has returned. The window only gets it when the user opens it, and knows by HasOutput that there is
@@ -129,8 +137,10 @@ const (
 type Request struct {
 	Action Action `json:"action"`
 	Name   string `json:"name"`
-	// Text is the command, or what another tool is given.
-	Text    string   `json:"text"`
+	// Text is the command, the message, or what another tool is given.
+	Text string `json:"text"`
+	// To is the session that a message is for.
+	To      string   `json:"to,omitempty"`
 	Changes []Change `json:"changes,omitempty"`
 	// Folder is where a command runs.
 	Folder string `json:"folder"`
@@ -163,8 +173,24 @@ func Reveal(text string) string {
 
 // Shown returns the request with everything visible.
 func (r Request) Shown() Request {
-	r.Name, r.Text, r.Folder, r.Reason, r.Changes = Reveal(r.Name), Reveal(r.Text), Reveal(r.Folder), Reveal(r.Reason), ShownChanges(r.Changes)
+	r.Name, r.Text, r.To, r.Folder, r.Reason, r.Changes = Reveal(r.Name), Reveal(r.Text), Reveal(r.To), Reveal(r.Folder), Reveal(r.Reason), ShownChanges(r.Changes)
 	return r
+}
+
+// Prompt is what a bot is given for messages of the user and of agents.
+func Prompt(items []Item) string {
+	var parts []string
+	for _, i := range items {
+		switch {
+		case i.Kind == Heard:
+			parts = append(parts, session.BotText(i.From, i.Text))
+		case len(items) > 1:
+			parts = append(parts, session.UserText(i.Text))
+		default:
+			parts = append(parts, i.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // ShownChanges returns the changes with everything visible.

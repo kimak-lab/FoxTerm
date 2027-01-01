@@ -1,7 +1,7 @@
 // Package bots lets the user chat with bots: it starts their AI CLIs, keeps what was said, and asks the user for permissions.
 //
 // A bot works with all rights of the user, and only they may decide what it does. So nothing that agents or other computers
-// reach may use this package, but for Service.AgentOf, which tells FoxTerm that a bot calls it.
+// reach may use this package, but for bot.Agents, see messages.go.
 package bots
 
 import (
@@ -30,6 +30,8 @@ const (
 	saveTime = 2 * time.Second
 	// closeTime is how long Close waits for the programs.
 	closeTime = 3 * time.Second
+	// pollTime is how often a message of an agent is tried again while FoxTerm is locked.
+	pollTime = time.Second
 )
 
 type Config struct {
@@ -45,8 +47,8 @@ type Config struct {
 	Locked func() error
 	// OnChange is called when Overview may return something else, and OnChat when Update does. They must return at once.
 	OnChange, OnChat func()
-	// Idle, Stop, and Save are the times above. Only tests change them.
-	Idle, Stop, Save time.Duration
+	// Idle, Stop, Save, and Poll are the times above. Only tests change them.
+	Idle, Stop, Save, Poll time.Duration
 }
 
 // Service has the bots of this computer. A nil one has none, and does nothing when it is told about something.
@@ -87,6 +89,7 @@ func New(cfg Config) *Service {
 	set(&cfg.Idle, idleTime)
 	set(&cfg.Stop, stopTime)
 	set(&cfg.Save, saveTime)
+	set(&cfg.Poll, pollTime)
 	s := &Service{cfg: cfg, chats: map[string]*chat{}, trusted: map[string]string{}, changed: map[int]bool{}}
 	body, err := cfg.File.Read()
 	if errors.Is(err, fs.ErrNotExist) {

@@ -48,7 +48,8 @@ func newApp(t *testing.T, change ...func(*sessions.Config)) *app {
 		t.Fatal(ok, err)
 	}
 	cfg := sessions.Config{
-		Ports:   local.Ports(agentcli.Config{Hook: []string{exe, "hook"}, Socket: address, Env: append(os.Environ(), fakecli.FastExit, fakecli.Shell)}),
+		// The folder of Codex has no configuration, so that the one of whoever runs the tests does not count.
+		Ports:   local.Ports(agentcli.Config{Hook: []string{exe, "hook"}, Socket: address, Env: append(os.Environ(), fakecli.FastExit, fakecli.Shell, "CODEX_HOME="+dir)}),
 		Options: session.Options{Claude: exe, Codex: exe, Shell: exe},
 		OnChange: func() {
 			a.mu.Lock()

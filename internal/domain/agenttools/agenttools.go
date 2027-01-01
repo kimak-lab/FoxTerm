@@ -1,4 +1,5 @@
-// Package agenttools lists the tools that agents on this computer get over MCP. The user can turn each of them on or off.
+// Package agenttools lists the tools that agents on this computer get over MCP and that the user can turn on or off. The ones for
+// messages are not here: sessions and bots always have them.
 package agenttools
 
 import "slices"
@@ -51,10 +52,6 @@ const (
 	WikiSearch Name = "wiki_search"
 	WikiRead   Name = "wiki_read"
 	WikiWrite  Name = "wiki_write"
-
-	// Only sessions in FoxTerm get these.
-	ListPeers   Name = "list_peers"
-	SendMessage Name = "send_message"
 )
 
 // Group is what the settings show tools under.
@@ -70,8 +67,6 @@ const (
 	// Shells are off until the user turns them on: a command there does not go through the permissions of an AI CLI.
 	Shells Group = "shells"
 	Wiki   Group = "wiki"
-	// Messages are off until the user turns them on: they make another agent work, with the permissions that it has.
-	Messages Group = "messages"
 )
 
 // Tool is one of them.
@@ -90,7 +85,6 @@ var all = slices.Concat(
 	group(Organizations, true, ListOrganizations, SwitchOrganization),
 	group(Computers, true, RemoteList, RemoteStart, RemoteRun, RemotePrompt, RemoteSend, RemoteWait, RemoteWaitAny, RemoteRead, RemoteStop),
 	group(Wiki, true, WikiSearch, WikiRead, WikiWrite),
-	group(Messages, false, ListPeers, SendMessage),
 	group(Shells, false, ShellStart, ShellRun, ShellScreen, ShellStop),
 )
 

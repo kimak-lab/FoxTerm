@@ -139,18 +139,6 @@ func newWikiHarness(t *testing.T) *wikiHarness {
 	return h
 }
 
-// fakeBots has the bot of each process.
-type fakeBots map[int]bot.Agent
-
-func (b fakeBots) AgentOf(pids []int) (bot.Agent, bool) {
-	for _, pid := range pids {
-		if a, ok := b[pid]; ok {
-			return a, true
-		}
-	}
-	return bot.Agent{}, false
-}
-
 // as makes h.mcp the one of an agent.
 func (h *wikiHarness) as(child bool, who control.Caller) {
 	h.t.Helper()
@@ -195,10 +183,11 @@ func (h *wikiHarness) later(want, tool string, a args) chan struct{} {
 	return done
 }
 
-// The rest could open a session in a session, without an end.
+// The rest could open a session in a session, without an end. Messages are not in the settings, so they are always
+// there.
 func TestChildSessionOnlyHasTheWikiAndMessages(t *testing.T) {
 	t.Parallel()
-	want := []agenttools.Name{agenttools.ListPeers, agenttools.SendMessage, agenttools.WikiRead, agenttools.WikiSearch, agenttools.WikiWrite}
+	want := []agenttools.Name{"list_peers", "send_message", agenttools.WikiRead, agenttools.WikiSearch, agenttools.WikiWrite}
 	for _, client := range []string{"claude-code", "codex-mcp-client"} {
 		for _, remote := range []bool{false, true} {
 			// Also if the user has turned on everything.
@@ -225,15 +214,47 @@ func TestChildSessionOnlyHasTheWikiAndMessages(t *testing.T) {
 			if !slices.Equal(got, want[:4]) {
 				t.Errorf("%s: %q", client, got)
 			}
-			// Messages are off until the user turns them on.
 			server.SetTools(agenttools.Choices(nil).On)
 			got = offered(t, c)
 			slices.Sort(got)
-			if !slices.Equal(got, want[2:]) {
+			if !slices.Equal(got, want) {
 				t.Errorf("%s: %q", client, got)
 			}
 			c.Close()
 		}
+	}
+}
+
+// A bot is there to control the terminals.
+func TestBotHasEveryTool(t *testing.T) {
+	t.Parallel()
+	server := NewForBot("test", control.NewClient("x"), nil, true, everyTool)
+	a, b := mcp.NewInMemoryTransports()
+	if _, err := server.Connect(t.Context(), a, nil); err != nil {
+		t.Fatal(err)
+	}
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "codex-mcp-client"}, nil).Connect(t.Context(), b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	all := []agenttools.Name{"list_peers", "send_message"}
+	for _, tool := range agenttools.All() {
+		all = append(all, tool.Name)
+	}
+	got := offered(t, c)
+	slices.Sort(all)
+	slices.Sort(got)
+	if !slices.Equal(got, all) {
+		t.Errorf("%q", got)
+	}
+	// Codex shows its model no more than about that much.
+	if text := c.InitializeResult().Instructions; !strings.Contains(text[:200], "send_message") || !strings.Contains(text, "wiki_search") {
+		t.Error(text)
+	}
+	server.SetTools(func(agenttools.Name) bool { return false })
+	if got := offered(t, c); len(got) != 2 {
+		t.Errorf("%q", got)
 	}
 }
 
@@ -259,13 +280,6 @@ func TestWikiOfABot(t *testing.T) {
 		t.Errorf("%+v", q)
 	}
 	<-done
-	// Also if the user has turned them on, and it calls one that it was not offered.
-	h.user.set(agenttools.Choices{agenttools.ListPeers: true, agenttools.SendMessage: true})
-	for tool, a := range map[string]args{"send_message": {"to": "shop/main", "message": "x"}, "list_peers": {}} {
-		if text, isErr := h.call(tool, a); !isErr || !strings.Contains(text, session.ErrNoMessages.Error()) {
-			t.Errorf("%s: %s", tool, text)
-		}
-	}
 
 	h.as(true, control.Caller{Child: true, Pids: []int{1<<30 + 1}, Folder: h.folder["shop"], Process: "b"})
 	for tool, a := range map[string]args{"wiki_search": {}, "wiki_read": {"page": h.page["shop"]}, "wiki_write": {"title": "x", "body": "x"}} {

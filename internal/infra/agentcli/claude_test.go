@@ -81,7 +81,7 @@ func TestClaudeBrowser(t *testing.T) {
 	// Without permission, nothing says that there is a browser.
 	for _, s := range []session.Launch{{PermissionMode: "manual"}, {PermissionMode: session.DefaultMode, Conversation: "c"}} {
 		args := command(s, nil)
-		if got := settings(args); got.Permissions != nil || slices.Contains(args, "--mcp-config") || strings.Contains(strings.Join(args, " "), "foxterm-browser") {
+		if got := settings(args); got.Permissions == nil || !slices.Equal(got.Permissions.Allow, []string{"mcp__foxterm__send_message"}) || slices.Contains(args, "--mcp-config") || strings.Contains(strings.Join(args, " "), "foxterm-browser") {
 			t.Errorf("%q", args)
 		}
 	}
@@ -97,7 +97,7 @@ func TestClaudeBrowser(t *testing.T) {
 			t.Errorf("%q and %q", args, plain)
 		}
 		got := settings(args)
-		if got.Permissions == nil || !slices.Equal(got.Permissions.Allow, []string{"mcp__foxterm-browser__click", "mcp__foxterm-browser__take_snapshot"}) || got.Permissions.Deny != nil || got.Permissions.Ask != nil {
+		if got.Permissions == nil || !slices.Equal(got.Permissions.Allow, []string{"mcp__foxterm__send_message", "mcp__foxterm-browser__click", "mcp__foxterm-browser__take_snapshot"}) || got.Permissions.Deny != nil || got.Permissions.Ask != nil {
 			t.Errorf("%+v", got.Permissions)
 		}
 		if !reflect.DeepEqual(got.Hooks, settings(plain).Hooks) {

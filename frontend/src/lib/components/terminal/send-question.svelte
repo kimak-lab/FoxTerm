@@ -21,6 +21,8 @@
 	let { question, command = false, computer, confirmId, busy, onanswer }: Props = $props();
 
 	const uid = $props.id();
+	/** The name of the bot that asks, from an address such as bot:reviewer/abc. No project can have a name with a colon. */
+	const bot = $derived(/^bot:([^/]+)\//.exec(question.from)?.[1]);
 	const text = $derived(question.text);
 	const lines = $derived(text.split('\n').length);
 
@@ -55,7 +57,9 @@
 		<p id="{uid}-title" class="min-w-0 flex-1 basis-40 wrap-anywhere" role="status">
 			{!command
 				? question.agent
-					? t('The agent in {session} wants to send this message:', { session: question.from })
+					? bot
+						? t('Your bot {name} wants to send this message:', { name: bot })
+						: t('The agent in {session} wants to send this message:', { session: question.from })
 					: t('An agent on {computer} wants to send this:', { computer: question.from })
 				: computer === undefined
 					? t('An agent wants to run this command:')
