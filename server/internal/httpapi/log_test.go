@@ -76,7 +76,7 @@ func TestLog(t *testing.T) {
 		"rani|invitation-approve|three@example.com|member|ok", "rani|member-join|Three|member|ok",
 		"rani|member-role|sari|admin|was member", "budi|device-add|PC||ok", "budi|device-revoke|PC||ok",
 		"sari|group-create|Ops||+budi", "sari|group-rename|Team||was Ops", "sari|group-change|Team||+sari, -budi", "sari|group-delete|Team||ok",
-		"sari|policy-change||viewer|maxRole=viewer maxDays=7 confirmAgents=false noScreens=false", "rani|member-remove|sari|admin|ok", "budi|member-leave|budi|member|ok",
+		"sari|policy-change||viewer|maxRole=viewer maxDays=7 confirmAgents=false noScreens=false noWikiAgents=false", "rani|member-remove|sari|admin|ok", "budi|member-leave|budi|member|ok",
 		"rani|restore-review|||ok", "op|restore-confirm|||ok",
 	}; !slices.Equal(got, list) {
 		t.Errorf("the log has\n%s\ninstead of\n%s", strings.Join(got, "\n"), strings.Join(list, "\n"))
