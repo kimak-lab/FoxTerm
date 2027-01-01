@@ -2009,7 +2009,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-## runed 0.23.4, runed 0.29.2, runed 0.35.1, svelte-toolbelt 0.10.7, svelte-toolbelt 0.9.3
+## runed 0.23.4, runed 0.29.2, runed 0.35.1, runed 0.37.1, svelte-toolbelt 0.10.7, svelte-toolbelt 0.9.3
 
 ````text
 MIT License
@@ -2290,7 +2290,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ````
 
-## shadcn-svelte 1.8.2
+## @shadcn-svelte/primitives 0.0.1, shadcn-svelte 1.8.2
 
 ````text
 MIT License

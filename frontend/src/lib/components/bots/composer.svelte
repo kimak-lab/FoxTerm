@@ -1,9 +1,12 @@
 <script lang="ts">
 	import FolderIcon from '@lucide/svelte/icons/folder';
+	import FolderLockIcon from '@lucide/svelte/icons/folder-lock';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import SendIcon from '@lucide/svelte/icons/arrow-up';
 	import StopIcon from '@lucide/svelte/icons/square';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import * as Item from '#lib/components/ui/item/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { closedText } from '#lib/domain/bots.ts';
@@ -28,7 +31,7 @@
 	const text = $derived(bots.draft);
 	const maySend = $derived(!busy && !bots.untrusted && !!text.trim());
 
-	let box = $state<HTMLTextAreaElement>();
+	let box = $state<HTMLTextAreaElement | null>(null);
 	let sending = $state(false);
 	let stopping = $state(false);
 	let trusting = $state(false);
@@ -69,6 +72,7 @@
 	}
 
 	async function stop() {
+		if (stopping) return;
 		stopping = true;
 		await bots.attempt(() => BotService.Stop(bots.chatId));
 	}
@@ -84,36 +88,48 @@
 </script>
 
 {#if chat?.closed}
-	<div class="bg-muted/50 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm">
-		<p class="min-w-0 flex-1">{closedText(chat.closed)}</p>
-		<Button variant="outline" size="sm" onclick={() => bots.newChat()}>{t('New chat')}</Button>
-	</div>
+	<Item.Root variant="muted" size="sm">
+		<Item.Media variant="icon"><LockIcon /></Item.Media>
+		<Item.Content><p>{closedText(chat.closed)}</p></Item.Content>
+		<Item.Actions><Button variant="outline" size="sm" onclick={() => bots.newChat()}>{t('New chat')}</Button></Item.Actions>
+	</Item.Root>
 {:else}
 	{#if bots.untrusted}
-		<div class="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-xs">
-			<p class="min-w-60 flex-1 wrap-anywhere">{t('Bots will follow the settings and hooks in {folder}, which can run programs. Trust it only if you know who wrote them.', { folder: bots.untrusted.path })}</p>
-			<Button variant="outline" size="sm" disabled={trusting} onclick={trust}>{t('Trust this folder')}</Button>
-		</div>
+		<Item.Root variant="outline" size="sm" class="mb-2 border-amber-500/60 bg-amber-500/10">
+			<Item.Media variant="icon" class="self-start text-amber-600 dark:text-amber-400"><FolderLockIcon /></Item.Media>
+			<Item.Content class="min-w-60">
+				<p class="text-xs leading-relaxed wrap-anywhere">{t('Bots will follow the settings and hooks in {folder}, which can run programs. Trust it only if you know who wrote them.', { folder: bots.untrusted.path })}</p>
+			</Item.Content>
+			<Item.Actions><Button variant="outline" size="sm" disabled={trusting} onclick={trust}>{t('Trust this folder')}</Button></Item.Actions>
+		</Item.Root>
 	{/if}
-	<div class="border-input focus-within:border-ring focus-within:ring-ring/50 dark:bg-input/30 rounded-xl border transition-colors focus-within:ring-3">
-		<textarea
-			bind:this={box}
+	<InputGroup.Root class="rounded-xl">
+		<InputGroup.Textarea
+			bind:ref={box}
 			data-bot-message
 			bind:value={bots.draft}
 			{onkeydown}
 			rows={1}
-			class="placeholder:text-muted-foreground block w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-sm leading-5 outline-hidden"
+			class="min-h-0 w-full px-3 pt-3 pb-1 text-sm leading-5"
 			placeholder={t('Message {name}…', { name: bot.name })}
 			aria-label={t('Message to {name}', { name: bot.name })}
-			aria-describedby="{uid}-hint"></textarea>
-		<div class="flex items-center gap-2 p-1.5">
+			aria-describedby="{uid}-hint"
+		/>
+		<!-- Next to the buttons, a click is for the text. -->
+		<InputGroup.Addon
+			align="block-end"
+			class="p-1.5"
+			onclick={(e) => {
+				if (!(e.target as HTMLElement).closest('button')) box?.focus();
+			}}
+		>
 			{#if chat}
 				<Popover.Root>
 					<Popover.Trigger>
 						{#snippet child({ props })}
-							<Button {...props} variant="ghost" size="sm" class="text-muted-foreground max-w-60 min-w-0 font-normal" aria-label={t('Works in {place}', { place })}>
+							<InputGroup.Button {...props} size="sm" class="text-muted-foreground max-w-60 min-w-0 font-normal" aria-label={t('Works in {place}', { place })}>
 								<LockIcon class="size-3.5" /> <span class="truncate">{place}</span>
-							</Button>
+							</InputGroup.Button>
 						{/snippet}
 					</Popover.Trigger>
 					<Popover.Content align="start" class="grid w-80 gap-3 text-sm">
@@ -124,7 +140,7 @@
 				</Popover.Root>
 			{:else}
 				<Select.Root type="single" items={places} bind:value={() => bots.place || NONE, (v) => (bots.place = v === NONE ? '' : v)}>
-					<Select.Trigger size="sm" class="max-w-60 min-w-0 border-transparent bg-transparent shadow-none dark:bg-transparent" aria-label={t('Works in')} title={bots.project?.path ?? t('The bot works in an empty folder of its own.')}>
+					<Select.Trigger size="sm" class="hover:bg-muted dark:hover:bg-muted/50 max-w-60 min-w-0 border-transparent bg-transparent shadow-none dark:bg-transparent" aria-label={t('Works in')} title={bots.project?.path ?? t('The bot works in an empty folder of its own.')}>
 						<FolderIcon class="size-3.5" /><Select.Value />
 					</Select.Trigger>
 					<Select.Content>
@@ -132,14 +148,15 @@
 					</Select.Content>
 				</Select.Root>
 			{/if}
-			<p id="{uid}-hint" class="text-muted-foreground min-w-0 flex-1 truncate text-right text-xs">
+			<p id="{uid}-hint" class="min-w-0 flex-1 truncate text-right text-xs font-normal">
 				{#if busy && text.trim()}{chat?.status === 'asking' ? t('Answer {name} first, above.', { name: bot.name }) : t('You can send this when {name} is done.', { name: bot.name })}{:else if !busy}<span class="max-lg:sr-only">{t('Enter to send, Shift+Enter for a new line')}</span>{/if}
 			</p>
+			<!-- Not disabled: that would take the focus away, and make the whole box look disabled. -->
 			{#if busy}
-				<Button variant="outline" size="icon-sm" class="rounded-full" disabled={stopping} aria-label={t('Stop {name}', { name: bot.name })} title={t('Stop')} onclick={stop}><StopIcon class="size-3 fill-current" /></Button>
+				<InputGroup.Button variant="outline" size="icon-sm" class="rounded-full aria-disabled:opacity-50" aria-disabled={stopping} aria-label={t('Stop {name}', { name: bot.name })} title={t('Stop')} onclick={stop}><StopIcon class="size-3 fill-current" /></InputGroup.Button>
 			{:else}
-				<Button size="icon-sm" class="rounded-full" disabled={!maySend || sending} aria-label={t('Send')} title={t('Send')} onclick={send}><SendIcon /></Button>
+				<InputGroup.Button variant="default" size="icon-sm" class="rounded-full aria-disabled:opacity-50" aria-disabled={!maySend || sending} aria-label={t('Send')} title={t('Send')} onclick={send}><SendIcon /></InputGroup.Button>
 			{/if}
-		</div>
-	</div>
+		</InputGroup.Addon>
+	</InputGroup.Root>
 {/if}

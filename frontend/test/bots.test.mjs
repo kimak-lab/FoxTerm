@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+	answerOf,
 	chatToOpen,
 	decidedText,
+	didText,
 	doingText,
 	examples,
 	failureText,
@@ -19,7 +21,8 @@ import {
 	sortBots,
 	stateText,
 	tidyName,
-	toolsText
+	toolsText,
+	turnsOf
 } from '../src/lib/domain/bots.ts';
 import { useLocale } from '../src/lib/domain/i18n/index.ts';
 
@@ -80,6 +83,25 @@ test('tools that follow each other are one row', () => {
 	assert.equal(rowsOf([{ ...open, request: { state: 'allowed' } }]).length, 1);
 });
 
+test('a turn is a message with all that the bot did for it', () => {
+	const asked = (id) => ({ id, kind: 'asked', text: 'x' });
+	const said = (id, text) => ({ id, kind: 'said', text });
+	const decided = (id) => ({ id, kind: 'permission', request: { state: 'allowed' } });
+	const turns = turnsOf([asked(1), said(2, 'First.'), used(3), decided(4), used(5), said(6, 'Then.'), asked(7), { id: 8, kind: 'note', why: 'limit' }]);
+	assert.deepEqual(
+		turns.map((turn) => [turn.id, turn.asked?.id, turn.blocks.map((b) => [b.kind, b.id, b.rows?.length])]),
+		[
+			[1, 1, [['item', 2, undefined], ['work', 3, 3], ['item', 6, undefined]]],
+			[7, 7, [['item', 8, undefined]]]
+		]
+	);
+	assert.equal(answerOf(turns[0]), 'First.\n\nThen.');
+	assert.equal(answerOf(turns[1]), '');
+	// A bot that says something first has a turn too.
+	assert.deepEqual(turnsOf([said(1, 'x')]).map((turn) => [turn.id, turn.asked, turn.blocks.length]), [[1, undefined, 1]]);
+	assert.deepEqual(turnsOf([]), []);
+});
+
 test('what the tools did', () => {
 	const tool = (action, more = {}) => ({ action, name: 'x', detail: 'x', state: 'done', ...more });
 	assert.equal(toolsText([tool('read'), tool('read'), tool('command')]), 'Read 2 files, ran 1 command');
@@ -88,6 +110,8 @@ test('what the tools did', () => {
 	assert.equal(toolsText([tool('read'), tool('command', { state: 'stopped' })]), 'Read 1 file, 1 was stopped');
 	assert.equal(toolsText([tool('something new')]), 'Used 1 other tool');
 	assert.equal(doingText(tool('command', { detail: 'npm test\nsecond' })), 'Runs npm test');
+	assert.equal(didText(tool('command')), 'Ran');
+	for (const state of ['running', 'failed', 'denied', 'stopped']) assert.equal(didText(tool('command', { state })), '');
 	assert.equal(doingText(tool('edit', { detail: '', changes: [{ path: 'a.go' }, { path: 'b.go' }] })), 'Changes a.go, b.go');
 });
 

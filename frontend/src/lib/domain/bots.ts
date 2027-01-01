@@ -96,6 +96,41 @@ export function rowsOf(items: readonly BotItem[]): Row[] {
 	return rows;
 }
 
+/** What the bot did is one block, until it says something again. */
+export type Block = { kind: 'item'; id: number; item: BotItem } | { kind: 'work'; id: number; rows: Row[] };
+
+/** A message of the user, and all that the bot did and said for it. */
+export interface Turn {
+	id: number;
+	asked?: BotItem;
+	blocks: Block[];
+}
+
+export function turnsOf(items: readonly BotItem[]): Turn[] {
+	const turns: Turn[] = [];
+	for (const row of rowsOf(items)) {
+		if (row.kind === 'item' && row.item.kind === 'asked') {
+			turns.push({ id: row.id, asked: row.item, blocks: [] });
+			continue;
+		}
+		if (!turns.length) turns.push({ id: row.id, blocks: [] });
+		const { blocks } = turns.at(-1)!;
+		const last = blocks.at(-1);
+		// What the user has decided belongs to the tool it was about.
+		if (row.kind === 'item' && row.item.kind !== 'permission') blocks.push({ kind: 'item', id: row.id, item: row.item });
+		else if (last?.kind === 'work') last.rows.push(row);
+		else blocks.push({ kind: 'work', id: row.id, rows: [row] });
+	}
+	return turns;
+}
+
+/** All that the bot said in a turn, as the Markdown it has written. */
+export const answerOf = (turn: Turn) =>
+	turn.blocks
+		.flatMap((b) => (b.kind === 'item' && b.item.kind === 'said' ? [b.item.text ?? ''] : []))
+		.join('\n\n')
+		.trim();
+
 export const openRequests = (items: readonly BotItem[]) => items.filter((i) => i.kind === 'permission' && i.request?.state === 'open');
 
 const counted: Record<string, [Key, Key]> = {
@@ -130,6 +165,11 @@ export const toolDetail = (tool: BotTool) => tool.detail || (tool.changes ?? [])
 
 /** What a tool does now, such as "Runs npm test". */
 export const doingText = (tool: BotTool) => `${t(doing[tool.action] ?? 'Uses')} ${toolDetail(tool).split('\n')[0]}`;
+
+const did: Record<string, Key> = { read: 'Read|did', search: 'Searched', edit: 'Changed|did', command: 'Ran', web: 'Looked up', other: 'Used' };
+
+/** What a tool has done, in front of what it is about. It is "" for one that may not have done it. */
+export const didText = (tool: BotTool) => (tool.state === 'done' ? t(did[tool.action] ?? 'Used') : '');
 
 const states: Partial<Record<string, Key>> = { running: 'Running', failed: 'Failed|tool', denied: 'Not allowed', stopped: 'Stopped|tool' };
 

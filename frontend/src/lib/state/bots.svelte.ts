@@ -1,5 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { chatToOpen, firstPlace, merged, openRequests, requestSummary, requestTitle, rowsOf, sortBots } from '#lib/domain/bots.ts';
+import { chatToOpen, firstPlace, merged, openRequests, requestSummary, requestTitle, sortBots, turnsOf } from '#lib/domain/bots.ts';
 import { errorText } from '#lib/domain/errors.ts';
 import type { BotUpdate } from '#lib/domain/events.ts';
 import type { BotItem, BotOverview, BotProfile, BotView } from '#lib/domain/types.ts';
@@ -24,7 +24,7 @@ class Bots {
 	chatId = $state('');
 	chat = $derived(this.bot?.chats?.find((c) => c.id === this.chatId));
 	items = $state.raw<BotItem[]>([]);
-	rows = $derived(rowsOf(this.items));
+	turns = $derived(turnsOf(this.items));
 	/** What the bot needs permission for, the first one first. */
 	requests = $derived(openRequests(this.items));
 	loading = $state(false);
