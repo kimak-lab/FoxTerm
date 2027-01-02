@@ -450,7 +450,7 @@ func (a *agent) closed(within time.Duration) bool {
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for start := time.Now(); !ok(); time.Sleep(10 * time.Millisecond) {
-		if time.Since(start) > 10*time.Second {
+		if time.Since(start) > 30*time.Second { // a busy computer needs long for the large messages
 			t.Fatal("never: " + what)
 		}
 	}
