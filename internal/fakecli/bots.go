@@ -185,11 +185,13 @@ type waits struct {
 	open map[string]chan bool
 }
 
-func (w *waits) wait(ctx context.Context, id string) bool {
+// question asks one, and waits for the answer, which can come at once.
+func (w *waits) question(ctx context.Context, id string, question object) bool {
 	ch := make(chan bool, 1)
 	w.Lock()
 	w.open[id] = ch
 	w.Unlock()
+	say(question)
 	select {
 	case ok := <-ch:
 		return ok
@@ -242,10 +244,9 @@ func (t *claudeTalk) edit(id, path, before, after, state string) {
 }
 
 func (t *claudeTalk) request(ctx context.Context, id, name string, input object) bool {
-	say(object{"type": "control_request", "request_id": "r-" + id, "request": object{
+	return t.question(ctx, "r-"+id, object{"type": "control_request", "request_id": "r-" + id, "request": object{
 		"subtype": "can_use_tool", "tool_name": name, "input": input, "tool_use_id": id,
 	}})
-	return t.wait(ctx, "r-"+id)
 }
 
 func (t *claudeTalk) ask(ctx context.Context, id, command string) bool {
@@ -347,8 +348,7 @@ func (t *codexTalk) edit(id, path, before, after, state string) {
 
 func (t *codexTalk) request(ctx context.Context, id, method string, params object) bool {
 	params["threadId"], params["itemId"] = "bot-tid", id
-	say(object{"id": "r-" + id, "method": method, "params": params})
-	return t.wait(ctx, "r-"+id)
+	return t.question(ctx, "r-"+id, object{"id": "r-" + id, "method": method, "params": params})
 }
 
 func (t *codexTalk) ask(ctx context.Context, id, command string) bool {

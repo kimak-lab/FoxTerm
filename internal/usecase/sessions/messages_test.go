@@ -291,6 +291,7 @@ func TestMessagesWait(t *testing.T) {
 	}
 	// Nothing is delivered while FoxTerm is locked, or while another person types there.
 	c.locked.Store(true)
+	time.Sleep(100 * time.Millisecond) // the change above has woken the delivery, which may have looked at the lock before
 	c.turn("b", session.Idle)
 	time.Sleep(50 * time.Millisecond)
 	c.mu.Lock()

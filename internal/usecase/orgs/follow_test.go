@@ -723,7 +723,9 @@ func TestFollowWiki(t *testing.T) {
 	// Nothing may look as if the computer had been removed by somebody.
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if got := strings.Join(b.told[len(b.told)-3:], ", "); got != "hold "+f.account+" true, leave "+f.account+" true, hold "+f.account+" false" {
+	// The news can come at any time. The bots do not listen to it between the two holds.
+	told := slices.DeleteFunc(slices.Clone(b.told), func(s string) bool { return strings.HasPrefix(s, "news ") })
+	if got := strings.Join(told[len(told)-3:], ", "); got != "hold "+f.account+" true, leave "+f.account+" true, hold "+f.account+" false" {
 		t.Error(got)
 	}
 }
