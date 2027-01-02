@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { plainText } from '../src/lib/domain/markdown.ts';
 import { colorize, parseMarkdown } from '../src/lib/infra/markdown.ts';
+import { work } from './work.mjs';
 
 /** Everything in one line, to compare. */
 const inline = (list) =>
@@ -72,14 +73,15 @@ test('HTML stays text', () => {
 });
 
 test('a page that is made to be slow or deep still opens', () => {
-	const start = performance.now();
+	const worked = work();
 	for (const s of ['>'.repeat(20_000), '- '.repeat(5_000) + 'x', '['.repeat(20_000), '*'.repeat(20_000) + 'a', '**a '.repeat(20_000), '`'.repeat(9_999) + 'a'.repeat(100), '| a '.repeat(5_000) + '\n' + '|-'.repeat(5_000), '![['.repeat(9_000), '<'.repeat(50_000)]) parseMarkdown(s);
-	const took = performance.now() - start;
+	const took = worked();
 	assert.ok(took < 10_000, `${took} ms`);
 	const big = '# Title\n\nSome *text* with a [link](https://x.com).\n\n- a\n- b\n\n'.repeat(4_300);
-	const from = performance.now();
+	const again = work();
 	assert.ok(parseMarkdown(big).length > 10_000);
-	assert.ok(performance.now() - from < 2_000);
+	const more = again();
+	assert.ok(more < 2_000, `${more} ms`);
 });
 
 test('code gets colors only for a known language', async () => {

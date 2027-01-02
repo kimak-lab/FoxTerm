@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findPaths, pathLinks, projectPath, readLine } from '../src/lib/domain/paths.ts';
+import { work } from './work.mjs';
 
 /** What is recognised in a text, as "linked text -> path:line:column". */
 const found = (text) =>
@@ -73,9 +74,10 @@ test('a long hostile line is read quickly', () => {
 		'a.ts '.repeat(3000),
 		'[x]('.repeat(3000)
 	];
-	const start = performance.now();
+	const worked = work();
 	for (const line of lines) findPaths(line);
-	assert.ok(performance.now() - start < 1000, `${performance.now() - start} ms`);
+	const took = worked();
+	assert.ok(took < 1000, `${took} ms`);
 });
 
 const linux = { project: '/home/u/shop', cwd: '/home/u/shop', windows: false };

@@ -16,6 +16,7 @@ import {
 	textChanges,
 	textLines
 } from '../src/lib/domain/viewer.ts';
+import { work } from './work.mjs';
 
 const read = (facts) => ({ text: '', size: 0, truncated: false, binary: false, replaced: false, secret: false, linkedTo: '', ...facts });
 const marked = (text) => [...text.matchAll(HIDDEN_CHARS)].map((m) => codePoint(m[0].codePointAt(0)));
@@ -167,10 +168,11 @@ test('the changes make exactly the new text, whatever it is', () => {
 test('a large file is compared fast', () => {
 	const before = numbered(0, 100_000);
 	const after = before.map((line, i) => (i % 1000 ? line : `${line} changed`));
-	const start = performance.now();
+	const worked = work();
 	assert.equal(lineHunks(before, after).length, 100);
 	textChanges(before, after);
-	assert.ok(performance.now() - start < 2000);
+	const took = worked();
+	assert.ok(took < 2000, `${took} ms`);
 });
 
 test('a text that is only the start of the old one may be only partly written', () => {

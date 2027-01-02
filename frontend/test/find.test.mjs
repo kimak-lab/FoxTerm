@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findFiles, prepare } from '../src/lib/domain/find.ts';
+import { work } from './work.mjs';
 
 const paths = [
 	'README.md',
@@ -67,9 +68,10 @@ test('a large project is searched quickly', () => {
 	const many = Array.from({ length: 100_000 }, (_, i) => `src/package-${i % 250}/module${i % 4}/someComponent${i}.svelte`);
 	many.push('src/cart.ts');
 	const large = prepare(many);
-	const start = performance.now();
+	const worked = work();
 	for (const query of ['c', 'comp', 'cartts', 'some 99', 'zzzz']) findFiles(large, query, 50);
-	// Five searches, with much room for a slow or busy computer.
-	assert.ok(performance.now() - start < 5000);
+	const took = worked();
+	// Five searches, with much room for a slow computer.
+	assert.ok(took < 5000, `${took} ms`);
 	assert.equal(findFiles(large, 'cartts', 50).paths[0], 'src/cart.ts');
 });
