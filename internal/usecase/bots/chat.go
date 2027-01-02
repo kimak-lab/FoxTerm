@@ -43,6 +43,15 @@ type chat struct {
 	paused bool
 	// later is set while messages wait for FoxTerm to be unlocked.
 	later *time.Timer
+	// caughtUp means that the turn has begun with what the bot has missed, see bot.Chat.Missed.
+	caughtUp bool
+
+	// changedAt is when something was different for the first time since the server was told, and toldAt when that was.
+	changedAt, toldAt time.Time
+	// sending has the items that are on their way, and that were not changed since.
+	sending map[int]bool
+	// local is why the server does not get the chat.
+	local bot.Local
 }
 
 func (c *chat) find(id int) *bot.Item {
@@ -53,35 +62,57 @@ func (c *chat) find(id int) *bot.Item {
 	return nil
 }
 
-func (c *chat) view(projects map[string]string) bot.ChatView {
+func (s *Service) viewLocked(c *chat, projects []session.Project) bot.ChatView {
 	v := bot.ChatView{
 		ID: c.ID, BotID: c.BotID, Title: c.Title, ProjectID: c.ProjectID, Folder: c.Folder, Preview: c.Preview, Updated: c.Updated,
 		Unread: c.Unread, Failed: c.Failed, Status: c.status, Closed: c.closed(projects), Since: c.since,
+		Project: c.Project, Copy: c.Copy, Request: c.request(),
 	}
-	if c.status == bot.Asking {
-		for _, i := range c.items {
-			if i.Request != nil && i.Request.State == bot.Open {
-				r := *i.Request
-				r.Changes, r.Reason = nil, ""
-				if r.Text = bot.Preview(r.Text); len(i.Request.Changes) > 0 {
-					r.Text = i.Request.Changes[0].Path
-				}
-				v.Request = &r
-				break
-			}
-		}
+	if p, ok := find(projects, c.ProjectID); ok {
+		v.Project = p.Name
+	}
+	if c.Sharing.Elsewhere {
+		v.Computer, v.Busy = c.Sharing.Computer, c.Sharing.Busy
+	} else if s.sync.On {
+		v.Unsent, v.Local = s.unsentLocked(c), c.local
+	}
+	if v.Closed == bot.Elsewhere || v.Closed == bot.NoFolder {
+		v.Suggest = s.suggestLocked(c, projects)
 	}
 	return v
 }
 
-func (c *chat) closed(projects map[string]string) bot.Closed {
-	if c.ProjectID == "" {
+// request returns the first one that waits for the user, in short.
+func (c *chat) request() *bot.Request {
+	if c.status != bot.Asking {
+		return nil
+	}
+	for _, i := range c.items {
+		if i.Request != nil && i.Request.State == bot.Open {
+			r := *i.Request
+			r.Changes, r.Reason = nil, ""
+			if r.Text = bot.Preview(r.Text); len(i.Request.Changes) > 0 {
+				r.Text = i.Request.Changes[0].Path
+			}
+			return &r
+		}
+	}
+	return nil
+}
+
+func (c *chat) closed(projects []session.Project) bot.Closed {
+	switch {
+	case c.Sharing.Elsewhere:
+		return bot.Elsewhere
+	case c.Folder == "":
+		return bot.NoFolder
+	case c.ProjectID == "":
 		return ""
 	}
-	switch path, ok := projects[c.ProjectID]; {
+	switch p, ok := find(projects, c.ProjectID); {
 	case !ok:
 		return bot.ProjectRemoved
-	case !session.SamePath(path, c.Folder):
+	case !session.SamePath(p.Path, c.Folder):
 		return bot.ProjectMoved
 	}
 	return ""
@@ -95,19 +126,33 @@ func (s *Service) loadLocked(c *chat) error {
 	if err != nil {
 		return fmt.Errorf("Cannot read the chat: %w", err)
 	}
-	c.items, c.loaded = bot.Settle(items), true
+	c.items, c.loaded = items, true
+	if !c.Sharing.Elsewhere {
+		s.settleLocked(c)
+	}
 	return nil
+}
+
+// settleLocked closes what is open although no program works for the chat.
+func (s *Service) settleLocked(c *chat) {
+	for n := range c.items {
+		if c.items[n].Unsettled() {
+			bot.Settle(c.items[n : n+1])
+			s.touchLocked(c, c.items[n].ID)
+		}
+	}
 }
 
 // restLocked frees the memory of a chat that nobody needs now.
 func (c *chat) restLocked() {
-	if c.process == nil && c.saving == nil && c.status == bot.Idle {
+	if c.process == nil && c.saving == nil && c.sending == nil && c.status == bot.Idle {
 		c.items, c.loaded = nil, false
 	}
 }
 
 // touchLocked notes that an item is new or different.
 func (s *Service) touchLocked(c *chat, item int) {
+	s.unsendLocked(c, item)
 	if s.shown == c {
 		s.changed[item] = true
 		s.cfg.OnChat()
@@ -138,6 +183,9 @@ func (s *Service) saveLocked(c *chat) {
 
 func (s *Service) addLocked(c *chat, i bot.Item) int {
 	i.ID, i.At = 1, time.Now()
+	if i.Kind == bot.Asked || i.Kind == bot.Heard {
+		i.Computer = s.cfg.Computer
+	}
 	if n := len(c.items); n > 0 {
 		i.ID = c.items[n-1].ID + 1
 	}
@@ -157,6 +205,7 @@ func (s *Service) Send(m bot.Message) (string, error) {
 	}
 	m.Text = text
 	projects := s.cfg.Projects()
+	here := s.here(m.ChatID)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.chats[m.ChatID]
@@ -180,7 +229,7 @@ func (s *Service) Send(m bot.Message) (string, error) {
 	}
 	given := append(c.waiting(), s.addLocked(c, bot.Item{Kind: bot.Asked, Text: text}))
 	c.Preview = bot.Preview(text)
-	s.giveLocked(c, given)
+	s.giveLocked(c, given, here)
 	return c.ID, nil
 }
 
@@ -203,12 +252,18 @@ func (s *Service) newLocked(m bot.Message, projects []session.Project) (*chat, e
 	if !ok {
 		return nil, errNoProject
 	}
-	c.Folder = p.Path
+	c.Folder, c.Project = p.Path, p.Name
 	return c, nil
 }
 
 // readyLocked reports whether a bot can work in the folder of a chat now.
 func (s *Service) readyLocked(c *chat, projects []session.Project) error {
+	switch {
+	case c.Sharing.Elsewhere:
+		return errElsewhere(c)
+	case c.Folder == "":
+		return errNoFolder
+	}
 	if c.ProjectID != "" {
 		p, ok := find(projects, c.ProjectID)
 		switch {
@@ -232,6 +287,7 @@ func (s *Service) Retry(id string) error {
 		return err
 	}
 	projects := s.cfg.Projects()
+	here := s.here(id)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.chats[id]
@@ -255,7 +311,7 @@ func (s *Service) Retry(id string) error {
 		}
 	}
 	if len(given) > 0 {
-		s.giveLocked(c, given)
+		s.giveLocked(c, given, here)
 	}
 	return nil
 }
@@ -505,6 +561,9 @@ func (s *Service) told(c *chat, run int, e bot.Event) {
 		if c.status == bot.Idle {
 			return
 		}
+		if e.Why == nil {
+			s.answeredLocked(c)
+		}
 		s.finishLocked(c, e.Why)
 		if c.Failed {
 			// It may not have got as far as to take messages. A new one continues with the same conversation.
@@ -530,6 +589,7 @@ func (s *Service) told(c *chat, run int, e bot.Event) {
 		}
 		return
 	}
+	s.answeredLocked(c)
 	if c.status == bot.Idle {
 		switch e := e.(type) {
 		case bot.Wrote, bot.Wants:
@@ -630,6 +690,8 @@ func (s *Service) finishLocked(c *chat, why *bot.Failure) {
 	}
 	c.status, c.message, c.since, c.Updated, c.allowed = bot.Idle, "", time.Time{}, turn.Ended, nil
 	c.Unread = s.shown != c && (why == nil || c.Failed)
+	c.caughtUp = false
 	s.saveLocked(c)
 	s.keepOrLogLocked()
+	s.lookLocked(c)
 }

@@ -67,18 +67,14 @@ func (s *Service) Hear(chatID, from, text string) error {
 	if err != nil {
 		return err
 	}
-	projects := map[string]string{}
-	for _, p := range s.cfg.Projects() {
-		projects[p.ID] = p.Path
-	}
-	if err := s.hear(chatID, from, text, projects); err != nil {
+	if err := s.hear(chatID, from, text, s.cfg.Projects()); err != nil {
 		return err
 	}
 	s.goOn(chatID)
 	return nil
 }
 
-func (s *Service) hear(chatID, from, text string, projects map[string]string) error {
+func (s *Service) hear(chatID, from, text string, projects []session.Project) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.chats[chatID]
@@ -87,6 +83,8 @@ func (s *Service) hear(chatID, from, text string, projects map[string]string) er
 		return errNoChat
 	case s.closed:
 		return errors.New("FoxTerm is closing.")
+	case c.Sharing.Elsewhere:
+		return fmt.Errorf("The user has gone on with this chat on another computer, %s, which you cannot reach. The bot does not get your message.", c.Sharing.Computer)
 	case c.closed(projects) != "":
 		return errors.New("The bot cannot work in this chat anymore, because its project has changed.")
 	}
@@ -144,14 +142,15 @@ func (s *Service) goOn(chatID string) {
 		}
 		return
 	}
-	// Otherwise, they wait for the next message of the user, who then hears what is wrong.
-	if s.readyLocked(c, projects) == nil && len(c.waiting()) > 0 {
-		s.giveLocked(c, c.waiting())
+	// Otherwise, they wait for the next message of the user, who then hears what is wrong. That is also how a bot goes on that
+	// was on another computer: what comes from there must not begin anything.
+	if c.Missed == 0 && s.readyLocked(c, projects) == nil && len(c.waiting()) > 0 {
+		s.giveLocked(c, c.waiting(), bot.Work{})
 	}
 }
 
-// giveLocked begins a turn with these items.
-func (s *Service) giveLocked(c *chat, ids []int) {
+// giveLocked begins a turn with these items. here is the state of the code if the bot has missed something.
+func (s *Service) giveLocked(c *chat, ids []int, here bot.Work) {
 	slices.Sort(ids)
 	var items []bot.Item
 	for _, id := range ids {
@@ -163,7 +162,11 @@ func (s *Service) giveLocked(c *chat, ids []int) {
 		items = append(items, *i)
 	}
 	c.Given, c.paused = ids, false
-	s.askLocked(c, bot.Prompt(items))
+	before := ""
+	if c.caughtUp = c.Missed != 0; c.caughtUp {
+		before = s.movedLocked(c, ids, here)
+	}
+	s.askLocked(c, bot.Prompt(before, items))
 }
 
 // takeBackLocked lets the messages of agents wait again that the last turn has begun with.

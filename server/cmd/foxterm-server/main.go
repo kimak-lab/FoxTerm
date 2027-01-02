@@ -199,8 +199,10 @@ func runAPI(ctx context.Context, log *slog.Logger) error {
 	provider := login.NewProvider(c.Login, c.URL)
 	service := orgs.New(s, signer.NewClient(c.Signer), c.URL, provider.Name(), orgs.Relay{URL: c.Relay.URL, Secret: relay.Secret(c.Relay.Secret), Monthly: c.Relay.Monthly, NoScreens: c.Relay.NoScreens})
 	service.SetWikiSize(c.WikiSize)
+	service.SetBotSize(c.BotSize)
 	go service.Run(ctx)
 	go service.EmptyWikiTrash(ctx, func(err error) { log.Error("cannot empty the trash of a wiki", "error", err) })
+	go service.ForgetBots(ctx, func(err error) { log.Error("cannot remove the bots of people who have left", "error", err) })
 	go service.Forget(ctx, c.LogDays, func(err error) { log.Error("cannot remove old entries of the log", "error", err) })
 	pages, err := login.NewPages(provider, login.About{Server: c.URL, Release: version, Source: c.Source}, log)
 	if err != nil {

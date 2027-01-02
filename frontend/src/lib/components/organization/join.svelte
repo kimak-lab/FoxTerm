@@ -93,6 +93,7 @@
 					<p class="font-medium wrap-anywhere">{found.invited.info.organization}</p>
 					<p class="text-muted-foreground wrap-anywhere">{t('You join as {role} on {server}.', { role: labelOf(found.invited.info.role), server: hostOf(found.address) })}</p>
 					<p class="text-muted-foreground">{t('Its wiki can be read and changed by everybody in it, and read by whoever runs the server.')}</p>
+					<p class="text-muted-foreground">{t('Your chats with bots only get to the server if you want that. FoxTerm asks you first.')}</p>
 				</div>
 			{:else if found}
 				<p class="rounded-lg border px-4 py-3 text-sm wrap-anywhere">

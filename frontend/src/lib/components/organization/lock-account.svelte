@@ -62,7 +62,7 @@
 			<h2 class="truncate font-medium">{host}</h2>
 			<p class="text-muted-foreground wrap-anywhere">{account.person.email || account.person.name}</p>
 		</div>
-		<Button variant="outline" size="sm" aria-label={t('Sign out of {server}', { server: host })} disabled={busy} onclick={() => attempt(() => OrganizationsService.SignOut(account.id))}>{t('Sign out')}</Button>
+		<Button variant="outline" size="sm" aria-label={t('Sign out of {server}', { server: host })} disabled={busy} onclick={() => attempt(() => OrganizationsService.SignOut(account.id, false))}>{t('Sign out')}</Button>
 	</div>
 	{#if error}<p class="text-destructive wrap-anywhere" role="alert">{error}</p>{/if}
 	{#if joined}

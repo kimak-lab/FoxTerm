@@ -406,6 +406,9 @@ type Versions struct {
 	// Organizations, because nothing else has to be asked for again then. The answer only has it if the request does, even if
 	// that is empty: an older app does not hear of a wiki.
 	Wiki map[string]string `json:"wiki,omitzero"`
+	// Bots is different after every change of the bots of the person and their chats. As with Wiki, the answer only has it if the
+	// request does. It is nil from a server that does not keep bots.
+	Bots *string `json:"bots,omitempty"`
 }
 
 // Addresses for the directory of a company, such as Okta or Microsoft Entra ID, which says who may be a member. All are for
@@ -452,6 +455,9 @@ type Apart struct {
 type Error struct {
 	Code    Code   `json:"code"`
 	Message string `json:"message"`
+	// Revoked is for CodeSignedOut: the person has signed out this device, or has removed it from another one. Otherwise it may
+	// only have been away for too long.
+	Revoked bool `json:"revoked,omitempty"`
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -468,6 +474,10 @@ const (
 	CodeLastOwner Code = "last_owner" // 409: an organization needs an Owner
 	CodeConflict  Code = "conflict"   // 409: such as a member who is invited again
 	CodeStale     Code = "stale"      // 409: somebody else has changed the page of a wiki since
+	CodeMoved     Code = "moved"      // 409: another computer holds the chat with a bot
+	CodeBusy      Code = "busy"       // 409: the bot works there
+	CodeSilent    Code = "silent"     // 409: the bot has worked there, but that computer does not say anything anymore
+	CodeFull      Code = "full"       // 409: there is no more room for bots
 	CodeLimit     Code = "limit"      // 429: too many requests, see Retry-After
 	CodeReview    Code = "review"     // 409: an Owner or an operator has to look at the members after a restore
 	CodeInternal  Code = "internal"   // 500

@@ -5,14 +5,17 @@ import {
 	chatToOpen,
 	decidedText,
 	didText,
+	differences,
 	doingText,
 	examples,
 	failureText,
 	finishName,
 	firstPlace,
 	freeName,
+	localText,
 	merged,
 	modes,
+	movesOf,
 	openRequests,
 	patchRows,
 	requestSummary,
@@ -20,6 +23,7 @@ import {
 	rowsOf,
 	sortBots,
 	stateText,
+	syncText,
 	tidyName,
 	toolsText,
 	turnsOf,
@@ -187,4 +191,33 @@ test('messages to and from terminals are shown as such', () => {
 	assert.deepEqual(turns[0].blocks.map((b) => b.item.kind), ['heard', 'said', 'heard']);
 	assert.equal(answerOf(turns[0]), 'Good');
 	assert.deepEqual(waitingMessages(items).map((i) => i.id), [4]);
+});
+
+test('the chat says where the user has gone on with it', () => {
+	const asked = (id, computer) => ({ id, kind: 'asked', text: 'x', ...(computer && { computer }) });
+	const moves = (...items) => [...movesOf(turnsOf(items))];
+	assert.deepEqual(moves(asked(1, 'office'), asked(2, 'office')), []);
+	// One from before FoxTerm noted it is not another computer.
+	assert.deepEqual(moves(asked(1), asked(2, 'office'), asked(3, 'laptop'), asked(4, 'laptop'), asked(5), asked(6, 'office')), [
+		[3, 'laptop'],
+		[6, 'office']
+	]);
+});
+
+test('what is different about the code is told before the user goes on', () => {
+	const compare = (before, here) => differences({ before: { computer: 'office', work: before }, here: { computer: 'laptop', work: here } }, 'office');
+	assert.deepEqual(compare({ commit: 'abc' }, { commit: 'abc' }), []);
+	assert.deepEqual(compare({}, { commit: 'abc' }), []);
+	assert.deepEqual(compare({ commit: 'abc', changed: true }, { commit: 'def' }).length, 2);
+	assert.match(compare({ commit: '0123456789abcdef' }, { commit: 'def' })[0], /01234567 on office, and def here/);
+});
+
+test('a chat says why the other computers do not have it', () => {
+	const sync = (more) => ({ on: true, account: 'a', problem: '', text: '', unsent: 0, ...more });
+	assert.equal(localText(chat('a', { unsent: true, local: '', computer: '' }), sync(), 's'), '', 'it is on its way');
+	assert.match(localText(chat('a', { unsent: true, local: '', computer: '' }), sync({ problem: 'silent' }), 's'), /^Not on .* s does not answer/);
+	assert.match(localText(chat('a', { unsent: true, local: 'server', computer: '' }), sync(), 's'), /another server/);
+	assert.equal(localText(chat('a', { unsent: true, local: 'server', computer: '' }), sync({ on: false }), 's'), '');
+	for (const problem of ['silent', 'signed-out', 'old', 'full', 'refused']) assert.ok(syncText(sync({ problem }), 's'));
+	assert.equal(stateText('idle', chat('a', { busy: true })), 'Working…');
 });

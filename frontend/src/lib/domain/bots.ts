@@ -1,5 +1,5 @@
-import type { BotChange, BotChat, BotItem, BotRequest, BotTool, BotView, Project } from './types.ts';
-import { formatDate, formatTime, t, tn, type Key } from './i18n/index.ts';
+import type { BotChange, BotChat, BotComparison, BotItem, BotRequest, BotSync, BotTool, BotView, Project } from './types.ts';
+import { formatDate, formatTime, t, tm, tn, type Key } from './i18n/index.ts';
 
 /** How many characters the name of a bot can have. */
 export const NAME_LENGTH = 32;
@@ -48,6 +48,7 @@ export function whenText(at: string, now = new Date()) {
 
 /** What a list says about a bot or a chat: what it does, or when that was. */
 export function stateText(status: string, chat?: BotChat) {
+	if (status === 'idle' && chat?.busy) return t('Working…');
 	if (status === 'asking') return t('Needs you');
 	if (status === 'working') return t('Working…');
 	if (status === 'queued') return t('Waiting…');
@@ -134,6 +135,60 @@ export const answerOf = (turn: Turn) =>
 
 /** The messages of agents in terminals that the bot has not been given yet. */
 export const waitingMessages = (items: readonly BotItem[]) => items.filter((i) => i.kind === 'heard' && i.waiting);
+
+/** The turns that the user has begun on another computer than the one before, with the name of that computer. */
+export function movesOf(turns: readonly Turn[]) {
+	const moves = new Map<number, string>();
+	let before = '';
+	for (const { id, asked } of turns) {
+		const now = asked?.computer;
+		if (!now) continue;
+		if (before && now !== before) moves.set(id, now);
+		before = now;
+	}
+	return moves;
+}
+
+/** What is different about the code of a chat that was on another computer. */
+export function differences({ before, here }: BotComparison, computer: string): string[] {
+	const out: string[] = [];
+	if (before.work.changed) out.push(t('On {computer}, there are changes that are not committed. They are not here.', { computer }));
+	if (before.work.commit && here.work.commit && before.work.commit !== here.work.commit)
+		out.push(t('The code is at another commit: {there} on {computer}, and {here} here.', { there: before.work.commit.slice(0, 8), computer, here: here.work.commit.slice(0, 8) }));
+	return out;
+}
+
+/** Why the server does not have the bots of this computer, or "". */
+export function syncText(sync: BotSync, server: string): string {
+	switch (sync.problem as string) {
+		case '':
+			return '';
+		case 'silent':
+			return t('{server} does not answer. FoxTerm tries again.', { server });
+		case 'signed-out':
+			return t('Sign in to {server} again, under Organizations in the settings.', { server });
+		case 'old':
+			return t('{server} is of an older version, which cannot keep bots. Ask whoever runs it to update it.', { server });
+		case 'full':
+			return t('There is no more room for your bots on {server}. Delete chats that you do not need.', { server });
+		default:
+			return t('{server} does not take your bots: {text}', { server, text: tm(sync.text) });
+	}
+}
+
+/** Why a chat is not on the server, or "" if it is, or soon will be. */
+export function localText(chat: BotChat, sync: BotSync, server: string): string {
+	if (!sync.on || chat.computer) return '';
+	switch (chat.local as string) {
+		case 'server':
+			return t('Only on this computer, because its project belongs to an organization on another server.');
+		case 'full':
+			return t('Only on this computer, because there is no more room on {server}.', { server });
+		case 'refused':
+			return t('Only on this computer, because {server} does not take it.', { server });
+	}
+	return chat.unsent && sync.problem ? `${t('Not on your other computers yet.')} ${syncText(sync, server)}` : '';
+}
 
 export const openRequests = (items: readonly BotItem[]) => items.filter((i) => i.kind === 'permission' && i.request?.state === 'open');
 

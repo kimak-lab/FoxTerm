@@ -170,7 +170,10 @@ func (s *Service) Watch(ctx context.Context, w Who, seen api.Versions) (api.Vers
 		if seen.Wiki == nil {
 			now.Wiki = nil
 		}
-		if err != nil || !maps.Equal(now.Organizations, seen.Organizations) || !maps.Equal(now.Wiki, seen.Wiki) {
+		if seen.Bots == nil {
+			now.Bots = nil
+		}
+		if err != nil || !maps.Equal(now.Organizations, seen.Organizations) || !maps.Equal(now.Wiki, seen.Wiki) || now.Bots != nil && *now.Bots != *seen.Bots {
 			leave()
 			if ctx.Err() != nil {
 				return seen, nil
@@ -202,6 +205,11 @@ func (s *Service) versions(ctx context.Context, w Who) (api.Versions, error) {
 			out.Organizations[id], out.Wiki[id] = v, wiki
 			return nil
 		})
+		if err != nil {
+			return err
+		}
+		bots, err := botVersion(ctx, tx, w.Person)
+		out.Bots = &bots
 		return err
 	})
 	return out, err

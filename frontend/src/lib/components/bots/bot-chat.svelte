@@ -13,7 +13,7 @@
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { modes, stateText } from '#lib/domain/bots.ts';
-	import type { BotView } from '#lib/domain/types.ts';
+	import type { BotChat as Chat, BotView } from '#lib/domain/types.ts';
 	import { Kind } from '#lib/infra/backend.ts';
 	import { bots } from '#lib/state/bots.svelte.ts';
 	import { agents } from '#lib/state/labels.ts';
@@ -28,7 +28,7 @@
 	const cli = $derived(agents[bot.kind as Kind]?.label ?? '');
 	const mode = $derived(modes(bot.kind).find((m) => m.value === bot.mode)?.short ?? '');
 	const request = $derived(bots.requests[0]);
-	const placeOf = (id: string) => (id ? (projects.local.find((p) => p.id === id)?.name ?? t('A project that is gone')) : t('No project'));
+	const placeOf = (c: Chat) => projects.local.find((p) => p.id === c.projectId)?.name ?? (c.project || (c.projectId ? t('A project that is gone') : t('No project')));
 
 	let chatsOpen = $state(false);
 </script>
@@ -63,8 +63,8 @@
 									void bots.select(bot, c.id);
 								}}
 							>
-								<span class={cn('block truncate text-sm', (c.id === bots.chatId || c.unread) && 'font-medium')}>{c.title}</span>
-								<span class={cn('block truncate text-xs', c.status === 'asking' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>{placeOf(c.projectId)} · {stateText(c.status, c)}</span>
+								<span class={cn('block truncate text-sm', (c.id === bots.chatId || c.unread) && 'font-medium')}>{c.title}{#if c.copy}<span class="text-muted-foreground font-normal">{` (${t('copy')})`}</span>{/if}</span>
+								<span class={cn('block truncate text-xs', c.status === 'asking' ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>{[placeOf(c), c.computer, stateText(c.status, c)].filter(Boolean).join(' · ')}</span>
 							</button>
 							<Button
 								variant="ghost"

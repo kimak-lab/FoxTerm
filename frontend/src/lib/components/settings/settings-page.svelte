@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BellIcon from '@lucide/svelte/icons/bell';
 	import BotIcon from '@lucide/svelte/icons/bot';
+	import HelperIcon from '@lucide/svelte/icons/bot-message-square';
 	import GlobeIcon from '@lucide/svelte/icons/globe';
 	import MonitorIcon from '@lucide/svelte/icons/monitor';
 	import MoonIcon from '@lucide/svelte/icons/moon';
@@ -25,6 +26,7 @@
 	import { settings } from '#lib/state/settings.svelte.ts';
 	import { fontFamily } from '#lib/infra/themes.ts';
 	import { updates } from '#lib/state/update.svelte.ts';
+	import BotSettings from '#lib/components/settings/bot-settings.svelte';
 	import BrowserSettings from '#lib/components/browser/browser-settings.svelte';
 	import EditorSettings from '#lib/components/editors/editor-settings.svelte';
 	import KindIcon from '#lib/components/common/kind-icon.svelte';
@@ -42,6 +44,7 @@
 		{ value: 'terminal', label: 'Terminal', icon: TerminalIcon },
 		{ value: 'notifications', label: 'Notifications', icon: BellIcon },
 		{ value: 'clis', label: 'AI CLIs', icon: BotIcon },
+		{ value: 'bots', label: 'Bots', icon: HelperIcon },
 		{ value: 'mcp', label: 'MCP', icon: PlugIcon },
 		{ value: 'browser', label: 'Browser', icon: GlobeIcon },
 		{ value: 'remote', label: 'Remote access', icon: LaptopIcon },
@@ -328,6 +331,8 @@
 					</Field.Set>
 				{/each}
 			</Tabs.Content>
+
+			<Tabs.Content value="bots" class="grid gap-10"><BotSettings /></Tabs.Content>
 
 			<Tabs.Content value="mcp" class="grid gap-10"><McpSettings /></Tabs.Content>
 

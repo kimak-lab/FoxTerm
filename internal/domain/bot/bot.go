@@ -137,6 +137,19 @@ type Chat struct {
 	Failed bool `json:"failed"`
 	// Given are the IDs of the items that the last turn has begun with.
 	Given []int `json:"given,omitempty"`
+
+	// Project is the name of the project, which is how the other computers of the user know it.
+	Project string `json:"project,omitempty"`
+	// Work is what the bot has left behind at the end of its last turn.
+	Work Work `json:"work,omitzero"`
+	// Copy means that it has what was said on this computer while the chat went on at another one.
+	Copy bool `json:"copy,omitempty"`
+	// Missed is the ID of the first item that Conversation does not have, because it is from another computer, or 0. Before is
+	// where the chat was until the user went on with it here.
+	Missed int   `json:"missed,omitempty"`
+	Before Place `json:"before,omitzero"`
+	// Sharing is what this computer knows of the chat on the server.
+	Sharing Sharing `json:"sharing,omitzero"`
 }
 
 // Title makes the title of a chat from its first message.

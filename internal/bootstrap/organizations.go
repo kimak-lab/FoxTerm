@@ -28,6 +28,7 @@ import (
 	"foxterm/internal/infra/orgserver"
 	"foxterm/internal/infra/procenv"
 	"foxterm/internal/infra/wikifiles"
+	"foxterm/internal/usecase/bots"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/orgs"
 	"foxterm/internal/usecase/sessions"
@@ -68,9 +69,18 @@ type team struct {
 	setting sync.Mutex // see setRelays
 }
 
+// computerName is how the user finds this computer among the others.
+func computerName() string {
+	name, err := os.Hostname()
+	if err != nil || name == "" {
+		return "computer"
+	}
+	return name
+}
+
 // newTeam reads what there is. inSession says whether an AI session has started this app, which could then use a login of
 // the user, or a server that the user does not know about.
-func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, isAgent func(pid int) bool, version string, inSession bool) *team {
+func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, helpers *bots.Service, isAgent func(pid int) bool, version string, inSession bool) *team {
 	t := &team{manager: manager, window: window, changed: make(chan struct{}, 1)}
 	refused := refuseOrganizations(inSession)
 	if refused == nil {
@@ -81,10 +91,7 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, is
 			t.guests, refused = nil, unreadable(vault, err)
 		}
 	}
-	name, err := os.Hostname()
-	if err != nil || name == "" {
-		name = "computer"
-	}
+	name := computerName()
 	t.wiki = wiki.New(wiki.Config{
 		Store: wikifiles.Store(filepath.Join(filepath.Dir(string(vault)), "wiki")), Folders: wikifiles.Folders{}, NewID: rand.Text, OnChange: window.WikiChanged,
 		Call: func(ctx context.Context, account, method, path string, in, out any) error {
@@ -106,6 +113,7 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, is
 	})
 	cfg := orgs.Config{
 		Wiki:  t.wiki,
+		Bots:  helpers,
 		Saved: vault.File("accounts.json"), Keys: vault, Server: orgserver.New(nil),
 		Receive: func() (org.Receiver, error) {
 			return orgserver.Receive(func(c net.Conn) bool {

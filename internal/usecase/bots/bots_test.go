@@ -32,6 +32,12 @@ type world struct {
 	programs []*program
 	refuse   error
 	s        *Service
+
+	// These are for the tests with a server.
+	cloud *cloud
+	name  string
+	homes map[string]string
+	work  bot.Work
 }
 
 type program struct {
@@ -132,7 +138,7 @@ func newWorld(t *testing.T) *world {
 
 // open starts FoxTerm again, with what was saved.
 func (w *world) open() {
-	w.s = New(Config{
+	cfg := Config{
 		File: w, Chats: w, Runner: w, Folders: w, Locked: func() error { return w.locked },
 		Projects: func() []session.Project {
 			// As in the manager, whose lock somebody may hold who calls ProjectRemoved.
@@ -148,7 +154,12 @@ func (w *world) open() {
 		Options:  func() session.Options { return session.Options{Claude: "claude", Codex: "codex"} },
 		OnChange: func() {}, OnChat: func() {},
 		Stop: 50 * time.Millisecond, Idle: 50 * time.Millisecond, Save: time.Millisecond,
-	})
+	}
+	if w.cloud != nil {
+		cfg.Call, cfg.Computer, cfg.Home, cfg.Work = w.cloud.call, w.name, func(p string) string { return w.homes[p] }, func(string) bot.Work { return w.work }
+		cfg.Push, cfg.Beat, cfg.Wait = 10*time.Millisecond, 50*time.Millisecond, 5*time.Millisecond
+	}
+	w.s = New(cfg)
 	w.t.Cleanup(w.s.Close)
 }
 

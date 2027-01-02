@@ -142,12 +142,15 @@ func (s *OrganizationsService) Look(ctx context.Context, account string) (orgs.V
 	return s.orgs.Look(ctx, account)
 }
 
-func (s *OrganizationsService) SignOut(ctx context.Context, account string) error {
-	return s.orgs.SignOut(ctx, account)
+// SignOut also deletes the chats with bots on this computer that the server has, with removeBots.
+func (s *OrganizationsService) SignOut(ctx context.Context, account string, removeBots bool) error {
+	return s.orgs.SignOut(ctx, account, removeBots)
 }
 
 // Forget removes an account only from this computer, for a server that does not answer.
-func (s *OrganizationsService) Forget(account string) error { return s.orgs.Forget(account) }
+func (s *OrganizationsService) Forget(account string, removeBots bool) error {
+	return s.orgs.Forget(account, removeBots)
+}
 
 func (s *OrganizationsService) RevokeDevice(ctx context.Context, account, device string) error {
 	return s.orgs.RevokeDevice(ctx, account, device)

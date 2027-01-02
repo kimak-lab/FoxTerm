@@ -204,7 +204,7 @@ func TestSignIn(t *testing.T) {
 	if _, err := again.Look(t.Context(), id); err != nil {
 		t.Error(err)
 	}
-	if err := again.SignOut(t.Context(), id); err != nil {
+	if err := again.SignOut(t.Context(), id, false); err != nil {
 		t.Error(err)
 	}
 	if list, err := again.Accounts(); err != nil || len(list) != 0 || l.keys(t) != 0 || len(s.tokens) != 0 {

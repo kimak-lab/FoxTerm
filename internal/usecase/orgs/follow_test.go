@@ -48,6 +48,7 @@ type acme struct {
 	events     []api.HostEvent
 	// wiki is nil on an older server, and asked is what the app has sent last.
 	wiki  map[string]string
+	bots  *string
 	asked map[string]string
 }
 
@@ -105,7 +106,7 @@ func (a *acme) answer(r *http.Request, key string, body []byte) (any, *api.Error
 		var in api.Versions
 		_ = json.Unmarshal(body, &in)
 		a.asked = in.Wiki
-		if maps.Equal(in.Organizations, a.versions()) && (a.wiki == nil || maps.Equal(in.Wiki, a.wiki)) {
+		if maps.Equal(in.Organizations, a.versions()) && (a.wiki == nil || maps.Equal(in.Wiki, a.wiki)) && (a.bots == nil || in.Bots != nil && *in.Bots == *a.bots) {
 			changed := a.changed
 			a.mu.Unlock()
 			select {
@@ -115,7 +116,7 @@ func (a *acme) answer(r *http.Request, key string, body []byte) (any, *api.Error
 			}
 			a.mu.Lock()
 		}
-		return api.Versions{Organizations: a.versions(), Wiki: a.wiki}, nil
+		return api.Versions{Organizations: a.versions(), Wiki: a.wiki, Bots: a.bots}, nil
 	case "/v1/organizations/acme/revocations":
 		return signed(), nil
 	case "/v1/organizations/acme/certificates":
@@ -302,7 +303,7 @@ func TestSignOutEndsSharing(t *testing.T) {
 	newAcme(t, s)
 	f := follow(t, s)
 	f.shares(t, "budi")
-	if err := f.SignOut(t.Context(), f.account); err != nil {
+	if err := f.SignOut(t.Context(), f.account, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(f.store.Grants()); n != 0 {
@@ -482,7 +483,7 @@ func TestKilledWhileSigningOut(t *testing.T) {
 	f.stop()
 	cfg := f.cfg
 	cfg.Sharing = killed{f.store}
-	if err := New(cfg).Forget(f.account); err != nil {
+	if err := New(cfg).Forget(f.account, false); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.store.Grants()) != 1 {
@@ -509,7 +510,7 @@ func TestSignOutCanBeTriedAgain(t *testing.T) {
 	cfg := f.cfg
 	cfg.Sharing = stuck{f.store}
 	service := New(cfg)
-	if service.Forget(f.account) == nil {
+	if service.Forget(f.account, false) == nil {
 		t.Error("no error")
 	}
 	if list, err := service.Accounts(); err != nil || len(list) != 1 {
@@ -670,8 +671,8 @@ func TestFollowWiki(t *testing.T) {
 	a := newAcme(t, s)
 	f := &following{lab: newLab(t, s)}
 	f.store = must(guests.Open(guests.Config{Grants: f.vault.File("grants.json"), Known: f.vault.File("known.json"), Met: f.vault.File("met.json")}))
-	w := &wikis{block: errors.New("the disk is full")}
-	f.cfg.Sharing, f.cfg.Memberships, f.cfg.Wiki = f.store, f.vault.File("memberships.json"), w
+	w, b := &wikis{block: errors.New("the disk is full")}, &helpers{}
+	f.cfg.Sharing, f.cfg.Memberships, f.cfg.Wiki, f.cfg.Bots = f.store, f.vault.File("memberships.json"), w, b
 	f.cfg.Report = func(string, string) api.HostReport { return api.HostReport{} }
 	f.Service = New(f.cfg)
 	f.start(t)
@@ -701,4 +702,63 @@ func TestFollowWiki(t *testing.T) {
 		defer w.mu.Unlock()
 		return len(w.kept) > 0 && w.kept[len(w.kept)-1] == "0" && len(f.store.Grants()) == 0
 	})
+	version := "tag.1"
+	a.change(func() { a.bots = &version })
+	eventually(t, "the bots", func() bool { return b.has("news tag.1") })
+	if !b.has("news old") || !b.has("news silent") {
+		t.Error(b.told)
+	}
+	w.mu.Lock()
+	w.block = nil
+	w.mu.Unlock()
+	first := f.account
+	f.markSignedOut(first)
+	f.account = must(f.SignIn(t.Context(), s.URL))
+	if !b.has("rename " + first + " " + f.account) {
+		t.Error(b.told)
+	}
+	if err := f.SignOut(t.Context(), f.account, true); err != nil {
+		t.Fatal(err)
+	}
+	// Nothing may look as if the computer had been removed by somebody.
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if got := strings.Join(b.told[len(b.told)-3:], ", "); got != "hold "+f.account+" true, leave "+f.account+" true, hold "+f.account+" false" {
+		t.Error(got)
+	}
 }
+
+// helpers writes down what the bots are told.
+type helpers struct {
+	mu   sync.Mutex
+	told []string
+}
+
+func (h *helpers) add(what ...any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.told = append(h.told, strings.TrimSpace(fmt.Sprintln(what...)))
+}
+
+func (h *helpers) has(what string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Contains(h.told, what)
+}
+
+func (h *helpers) News(_ string, version *string, err error) {
+	switch {
+	case err != nil:
+		h.add("news silent")
+	case version == nil:
+		h.add("news old")
+	default:
+		h.add("news " + *version)
+	}
+}
+func (h *helpers) Hold(account string, on bool) { h.add("hold", account, on) }
+func (h *helpers) Leave(account string, remove bool) error {
+	h.add("leave", account, remove)
+	return nil
+}
+func (h *helpers) Rename(from, to string) error { h.add("rename", from, to); return nil }

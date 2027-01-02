@@ -9,7 +9,8 @@
 	import * as Item from '#lib/components/ui/item/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { closedText } from '#lib/domain/bots.ts';
+	import ContinueChat from '#lib/components/bots/continue-chat.svelte';
+	import { closedText, localText, modes } from '#lib/domain/bots.ts';
 	import type { BotView } from '#lib/domain/types.ts';
 	import { BotService } from '#lib/infra/backend.ts';
 	import { bots } from '#lib/state/bots.svelte.ts';
@@ -29,6 +30,9 @@
 	const places = $derived([{ value: NONE, label: t('No project') }, ...projects.local.map((p) => ({ value: p.id, label: p.name }))]);
 	const place = $derived(bots.place ? (bots.project?.name ?? t('A project that is gone')) : t('No project'));
 	const text = $derived(bots.draft);
+	const elsewhere = $derived(!!chat && ['elsewhere', 'folder'].includes(chat.closed as string));
+	const local = $derived(chat && bots.sync ? localText(chat, bots.sync, bots.server) : '');
+	const mode = $derived(modes(bot.kind).find((m) => m.value === bot.mode)?.label ?? '');
 	const maySend = $derived(!busy && !bots.untrusted && !!text.trim());
 
 	let box = $state<HTMLTextAreaElement | null>(null);
@@ -87,7 +91,9 @@
 	}
 </script>
 
-{#if chat?.closed}
+{#if chat && elsewhere}
+	{#key chat.id}<ContinueChat {bot} {chat} />{/key}
+{:else if chat?.closed}
 	<Item.Root variant="muted" size="sm">
 		<Item.Media variant="icon"><LockIcon /></Item.Media>
 		<Item.Content><p>{closedText(chat.closed)}</p></Item.Content>
@@ -99,6 +105,7 @@
 			<Item.Media variant="icon" class="self-start text-amber-600 dark:text-amber-400"><FolderLockIcon /></Item.Media>
 			<Item.Content class="min-w-60">
 				<p class="text-xs leading-relaxed wrap-anywhere">{t('Bots will follow the settings and hooks in {folder}, which can run programs. Trust it only if you know who wrote them.', { folder: bots.untrusted.path })}</p>
+				<p class="text-xs">{t('Permission')}: {mode}</p>
 			</Item.Content>
 			<Item.Actions><Button variant="outline" size="sm" disabled={trusting} onclick={trust}>{t('Trust this folder')}</Button></Item.Actions>
 		</Item.Root>
@@ -159,4 +166,5 @@
 			{/if}
 		</InputGroup.Addon>
 	</InputGroup.Root>
+	{#if local}<p class="text-muted-foreground mt-1.5 px-1 text-xs wrap-anywhere">{local}</p>{/if}
 {/if}

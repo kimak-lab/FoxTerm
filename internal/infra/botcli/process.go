@@ -110,6 +110,15 @@ func (s System) Start(l bot.Launch, tell func(bot.Event)) (bot.Process, error) {
 	return p, nil
 }
 
+// Installed returns why a program cannot be started, or nil.
+func (s System) Installed(program string) error {
+	path, _, err := agentcli.Unwrap(program, nil)
+	if err == nil {
+		_, err = exec.LookPath(path)
+	}
+	return err
+}
+
 func failedStart(err error) *bot.Failure {
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 		return &bot.Failure{Reason: bot.ReasonMissing, Text: err.Error()}

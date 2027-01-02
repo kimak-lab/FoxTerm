@@ -55,7 +55,11 @@ func setup(t *testing.T) (*Store, *pgx.Conn, string) {
 		INSERT INTO wiki_pages (org, id, place, title, body, change, revision) SELECT o, 'w-' || o, 1, 'Of ' || o, 'Text', 1, 2 FROM unnest(ARRAY['a', 'b']) o;
 		INSERT INTO wiki_pages (org, id, parent, place, title, body, change, deleted, deleted_with) VALUES ('a', 'w-old', 'w-a', 1, 'Old', '', 2, now() - '29 days'::interval, 'w-old');
 		INSERT INTO wiki_revisions (org, page, number, person, editor, title, body, size) SELECT o, 'w-' || o, n, 'sari', 'Name sari', 'Of ' || o, 'Text', 200 FROM unnest(ARRAY['a', 'b']) o, generate_series(1, 2) n;
-		UPDATE organizations SET wiki = 2, wiki_size = 400`); err != nil {
+		UPDATE organizations SET wiki = 2, wiki_size = 400;
+		INSERT INTO bot_owners (person, change, size) SELECT p, 3, 100 FROM unnest(ARRAY['rani', 'budi']) p;
+		INSERT INTO bots (person, id, body, change) SELECT p, 'bot-' || p, '{}', 1 FROM unnest(ARRAY['rani', 'budi']) p;
+		INSERT INTO bot_chats (person, id, bot, body, device, busy, change) SELECT p, 'chat-' || p, 'bot-' || p, '{}', 'pc-' || p, true, 2 FROM unnest(ARRAY['rani', 'budi']) p;
+		INSERT INTO bot_items (person, chat, id, body, device, change) SELECT p, 'chat-' || p, 1, '{"text":"\\u0000"}', 'pc-' || p, 3 FROM unnest(ARRAY['rani', 'budi']) p`); err != nil {
 		t.Fatal(err)
 	}
 	s, err := Open(ctx, api+"&pool_max_conns=2")
@@ -84,7 +88,8 @@ func TestSees(t *testing.T) {
 	s, _, _ := setup(t)
 	all := map[string]string{"persons": "id", "devices": "id", "operators": "person", "organizations": "id", "members": "id", "invitations": "id", "revoked": "id", "hosts": "device", "shares": "project",
 		"groups": "id", "group_members": "member", "group_shares": "project", "policies": "org", "log": "event",
-		"directories": "org", "directory_users": "id", "directory_groups": "id", "directory_group_members": "user_id", "wiki_pages": "id", "wiki_revisions": "page"}
+		"directories": "org", "directory_users": "id", "directory_groups": "id", "directory_group_members": "user_id", "wiki_pages": "id", "wiki_revisions": "page",
+		"bot_owners": "person", "bots": "id", "bot_chats": "id", "bot_items": "chat"}
 	for _, c := range []struct {
 		name  string
 		scope Scope
@@ -92,10 +97,10 @@ func TestSees(t *testing.T) {
 	}{
 		{"nobody", Scope{}, nil},
 		{"only an organization", Scope{Org: "a"}, nil},
-		{"rani", Scope{Person: "rani"}, map[string]string{"persons": "rani", "devices": "pc-rani", "organizations": "a", "members": "a-rani", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "directory_groups": "d-a"}},
+		{"rani", Scope{Person: "rani"}, map[string]string{"bot_owners": "rani", "bots": "bot-rani", "bot_chats": "chat-rani", "bot_items": "chat-rani", "persons": "rani", "devices": "pc-rani", "organizations": "a", "members": "a-rani", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "directory_groups": "d-a"}},
 		{"ali in a", Scope{Person: "ali", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali", "directory_groups": "d-a"}},
-		{"rani in a", Scope{Person: "rani", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali by-rani", "directory_groups": "d-a", "directories": "a", "directory_users": "u-ali u-new"}},
-		{"rani tries b", Scope{Person: "rani", Org: "b"}, map[string]string{"persons": "rani", "devices": "pc-rani", "organizations": "a", "members": "a-rani", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "directory_groups": "d-a"}},
+		{"rani in a", Scope{Person: "rani", Org: "a"}, map[string]string{"bot_owners": "rani", "bots": "bot-rani", "bot_chats": "chat-rani", "bot_items": "chat-rani", "wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali by-rani", "directory_groups": "d-a", "directories": "a", "directory_users": "u-ali u-new"}},
+		{"rani tries b", Scope{Person: "rani", Org: "b"}, map[string]string{"bot_owners": "rani", "bots": "bot-rani", "bot_chats": "chat-rani", "bot_items": "chat-rani", "persons": "rani", "devices": "pc-rani", "organizations": "a", "members": "a-rani", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "directory_groups": "d-a"}},
 		{"sari in a", Scope{Person: "sari", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a b", "members": "a-ali a-rani a-sari b-sari", "invitations": "inv-a", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "directory_groups": "d-a d-b"}},
 		{"sari in b", Scope{Person: "sari", Org: "b"}, map[string]string{"wiki_pages": "w-b", "wiki_revisions": "w-b w-b", "persons": "budi sari", "devices": "pc-budi pc-sari", "organizations": "a b", "members": "a-sari b-budi b-sari", "invitations": "inv-b inv-old", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "log": "by-budi by-sari", "directory_groups": "d-a d-b", "directory_users": "u-budi"}},
 		{"directory", Scope{Org: "a", Directory: "dir-a"}, map[string]string{"persons": "ali rani sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "groups": "d-a", "group_members": "a-ali",
@@ -226,6 +231,12 @@ func TestCannotChange(t *testing.T) {
 		"a wiki without a limit":           {rani, `UPDATE organizations SET wiki_size = 0`},
 		"directory reads or writes a wiki": {directory, `UPDATE wiki_pages SET body = 'x'`},
 		"operator writes a wiki":           {op, `UPDATE wiki_pages SET body = 'x'`},
+		"bot of another":                   {Scope{Person: "ali", Org: "a"}, `UPDATE bots SET body = 'x'`},
+		"chat of another":                  {Scope{Person: "ali", Org: "a"}, `UPDATE bot_chats SET device = 'pc-ali'`},
+		"message in a chat of another":     {Scope{Person: "ali", Org: "a"}, `INSERT INTO bot_items (person, chat, id, body, device, change) VALUES ('rani', 'chat-rani', 2, '{}', 'pc-ali', 9)`},
+		"delete what another has said":     {op, `DELETE FROM bot_items`},
+		"bot for another":                  {rani, `UPDATE bots SET person = 'budi'`},
+		"bots without an owner":            {rani, `INSERT INTO bot_owners (person) VALUES ('ali')`},
 		"turn the rules off":               {rani, `ALTER TABLE members DISABLE ROW LEVEL SECURITY`},
 		"other rules":                      {rani, `CREATE POLICY x ON members USING (true)`},
 		"own function":                     {rani, `CREATE OR REPLACE FUNCTION my_orgs() RETURNS SETOF text LANGUAGE sql AS 'SELECT ''b'''`},

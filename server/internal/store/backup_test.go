@@ -40,7 +40,8 @@ func TestBackup(t *testing.T) {
 		return out
 	}
 	for table, order := range map[string]string{"persons": "id", "devices": "id", "operators": "person", "claim": "one", "revoked": "id",
-		"(SELECT id, org, person, role, joined FROM members)": "id", "groups": "org, id", "group_members": "org, member", "policies": "org", "log": "org, id", "wiki_pages": "org, id", "wiki_revisions": "org, page, number"} {
+		"(SELECT id, org, person, role, joined FROM members)": "id", "groups": "org, id", "group_members": "org, member", "policies": "org", "log": "org, id", "wiki_pages": "org, id", "wiki_revisions": "org, page, number",
+		"bots": "person, id", "bot_items": "person, chat, id", "(SELECT person, id, bot, body, change FROM bot_chats)": "person, id"} {
 		if a, b := dump(old, table, order), dump(next, table, order); a != b || a == "[]" {
 			t.Errorf("%s:\n%s\n%s", table, a, b)
 		}
@@ -65,6 +66,10 @@ func TestBackup(t *testing.T) {
 	// Computers must not go on from what they know of the wiki.
 	if a, b := dump(old, "(SELECT id, wiki_tag FROM organizations)", "id"), dump(next, "(SELECT id, wiki_tag FROM organizations)", "id"); a == b {
 		t.Error("the wiki has the same tag")
+	}
+	// Nor of the bots, and no computer holds a chat until it says so.
+	if err := next.QueryRow(ctx, "SELECT (SELECT bool_and(device = '' AND NOT busy) AND count(*) = 2 FROM bot_chats)").Scan(&good); err != nil || !good || dump(old, "bot_owners", "person") == dump(next, "bot_owners", "person") {
+		t.Error("bots:", dump(next, "bot_owners", "person"), dump(next, "bot_chats", "id"), err)
 	}
 	// It works, with the rules.
 	s, err := Open(ctx, api)

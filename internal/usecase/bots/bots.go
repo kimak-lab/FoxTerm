@@ -5,6 +5,7 @@
 package bots
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"foxterm/internal/domain/bot"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/store"
+	"foxterm/protocol/api"
 )
 
 const (
@@ -47,8 +49,17 @@ type Config struct {
 	Locked func() error
 	// OnChange is called when Overview may return something else, and OnChat when Update does. They must return at once.
 	OnChange, OnChat func()
-	// Idle, Stop, Save, and Poll are the times above. Only tests change them.
-	Idle, Stop, Save, Poll time.Duration
+	// Call sends a request to the server of an account, and Home returns the account of the organization that a project belongs
+	// to, or "". Without Call, the bots are only on this computer.
+	Call func(ctx context.Context, account, method, path string, in, out any) error
+	Home func(projectID string) string
+	// Computer is the name of this one.
+	Computer string
+	// Work returns the state of the code in a folder, and Installed why an AI CLI cannot be started, or nil.
+	Work      func(folder string) bot.Work
+	Installed func(program string) error
+	// Idle, Stop, Save, and Poll are the times above, and Push, Beat, and Wait the ones in sync.go. Only tests change them.
+	Idle, Stop, Save, Poll, Push, Beat, Wait time.Duration
 }
 
 // Service has the bots of this computer. A nil one has none, and does nothing when it is told about something.
@@ -72,12 +83,19 @@ type Service struct {
 	seq     int
 	closed  bool
 	running sync.WaitGroup
+
+	// sync is what this computer knows about the server, and link how it talks to it now. See sync.go.
+	sync syncing
+	link link
+	// exchanging is held while something is sent or received, also by Continue. It comes before mu.
+	exchanging sync.Mutex
 }
 
 type saved struct {
 	Bots    []bot.Bot         `json:"bots"`
 	Chats   []bot.Chat        `json:"chats"`
 	Trusted map[string]string `json:"trusted"`
+	Sync    syncing           `json:"sync,omitzero"`
 }
 
 func New(cfg Config) *Service {
@@ -90,7 +108,20 @@ func New(cfg Config) *Service {
 	set(&cfg.Stop, stopTime)
 	set(&cfg.Save, saveTime)
 	set(&cfg.Poll, pollTime)
-	s := &Service{cfg: cfg, chats: map[string]*chat{}, trusted: map[string]string{}, changed: map[int]bool{}}
+	set(&cfg.Push, pushTime)
+	set(&cfg.Beat, api.BotBeat)
+	set(&cfg.Wait, waitTime)
+	cfg.Computer = bot.ComputerName(cfg.Computer)
+	if cfg.Home == nil {
+		cfg.Home = func(string) string { return "" }
+	}
+	if cfg.Work == nil {
+		cfg.Work = func(string) bot.Work { return bot.Work{} }
+	}
+	if cfg.Installed == nil {
+		cfg.Installed = func(string) error { return nil }
+	}
+	s := &Service{cfg: cfg, link: newLink(), chats: map[string]*chat{}, trusted: map[string]string{}, changed: map[int]bool{}}
 	body, err := cfg.File.Read()
 	if errors.Is(err, fs.ErrNotExist) {
 		return s
@@ -121,14 +152,24 @@ func New(cfg Config) *Service {
 	for id, folder := range file.Trusted {
 		s.trusted[id] = folder
 	}
+	s.sync = file.Sync
+	if s.sync.Skipped {
+		s.sync.Last, s.sync.Skipped = 0, false // this version may know more
+	}
 	return s
 }
 
 // keepLocked writes the list. What is in memory counts also if that fails, so that a full disk does not stop a bot.
 func (s *Service) keepLocked() error {
+	s.poke()
+	return s.writeLocked()
+}
+
+// writeLocked is keepLocked for what is no news for the server.
+func (s *Service) writeLocked() error {
 	err := s.broken
 	if err == nil {
-		file := saved{Bots: s.bots, Chats: []bot.Chat{}, Trusted: s.trusted}
+		file := saved{Bots: s.bots, Chats: []bot.Chat{}, Trusted: s.trusted, Sync: s.sync}
 		for _, c := range s.chats {
 			file.Chats = append(file.Chats, c.Chat)
 		}
@@ -240,8 +281,8 @@ func (s *Service) Delete(id string) error {
 	if s.botLocked(id) == nil {
 		return errNoBot
 	}
-	s.bots = slices.DeleteFunc(slices.Clone(s.bots), func(b bot.Bot) bool { return b.ID == id })
-	return s.forgetLocked(func(c *chat) bool { return c.BotID == id })
+	s.goneLocked(id)
+	return s.dropBotLocked(id)
 }
 
 // DeleteChat deletes what was said in a chat.
@@ -251,10 +292,20 @@ func (s *Service) DeleteChat(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.chats[id] == nil {
+	c := s.chats[id]
+	if c == nil {
 		return errNoChat
 	}
+	if c.Sharing.Once {
+		s.sync.GoneChats = append(s.sync.GoneChats, id)
+	}
 	return s.forgetLocked(func(c *chat) bool { return c.ID == id })
+}
+
+// dropBotLocked deletes a bot with its chats on this computer.
+func (s *Service) dropBotLocked(id string) error {
+	s.bots = slices.DeleteFunc(slices.Clone(s.bots), func(b bot.Bot) bool { return b.ID == id })
+	return s.forgetLocked(func(c *chat) bool { return c.BotID == id })
 }
 
 // forgetLocked deletes chats, and ends their programs.
@@ -334,14 +385,12 @@ func (s *Service) Overview() bot.Overview {
 	if s == nil {
 		return out
 	}
-	projects := map[string]string{}
-	for _, p := range s.cfg.Projects() {
-		projects[p.ID] = p.Path
-	}
+	projects := s.cfg.Projects()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	out.Sync = s.syncLocked()
 	for id, folder := range s.trusted {
-		if path, ok := projects[id]; ok && session.SamePath(path, folder) {
+		if p, ok := find(projects, id); ok && session.SamePath(p.Path, folder) {
 			out.Trusted = append(out.Trusted, id)
 		}
 	}
@@ -350,7 +399,7 @@ func (s *Service) Overview() bot.Overview {
 		v := bot.View{Bot: b, Status: bot.Idle, Chats: []bot.ChatView{}}
 		for _, c := range s.chats {
 			if c.BotID == b.ID {
-				v.Chats = append(v.Chats, c.view(projects))
+				v.Chats = append(v.Chats, s.viewLocked(c, projects))
 			}
 		}
 		slices.SortFunc(v.Chats, func(a, b bot.ChatView) int {
@@ -400,7 +449,9 @@ func (s *Service) Open(id string) (bot.Page, error) {
 	s.shown = c
 	if c.Unread {
 		c.Unread = false
-		s.keepOrLogLocked()
+		if err := s.writeLocked(); err != nil {
+			log.Print(err)
+		}
 		s.cfg.OnChange()
 	}
 	for _, i := range c.items {
@@ -432,6 +483,7 @@ func (s *Service) Update() (bot.Update, bool) {
 
 // forWindow returns a copy of an item without the output of a tool, which can be long, and which hardly anybody reads.
 func forWindow(i bot.Item) bot.Item {
+	i.Unsent = false
 	if i.Tool != nil {
 		t := *i.Tool
 		t.Output = ""
@@ -481,7 +533,7 @@ func (s *Service) Sessions() []session.Info {
 			i.Status = session.Working
 		case bot.Asking:
 			i.Status = session.Permission
-			if r := c.view(nil).Request; r != nil {
+			if r := c.request(); r != nil {
 				i.Waiting = []string{r.Name + ": " + r.Text}
 			}
 		}
@@ -544,9 +596,10 @@ func (s *Service) Close() {
 	s.keepOrLogLocked()
 	s.mu.Unlock()
 	done := make(chan struct{})
-	go func() { s.running.Wait(); close(done) }()
+	go func() { s.running.Wait(); s.hangUp(); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(closeTime):
 	}
+	s.link.stop()
 }

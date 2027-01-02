@@ -49,8 +49,9 @@ type Config struct {
 	Shown store.File
 	// Report says where this computer is, and what it shares with the members of an organization.
 	Report func(account, org string) api.HostReport
-	// Wiki may be nil.
+	// Wiki and Bots may be nil.
 	Wiki Wiki
+	Bots Bots
 	Now  func() time.Time
 }
 
@@ -248,7 +249,9 @@ func (s *Service) signIn(ctx context.Context, next *org.Account, key ed25519.Pri
 	if old != "" {
 		// The same person goes on with what they have written. What does not belong to them there is removed once the server has
 		// said which organizations they are in.
-		if a, ok, _ := s.find(func(a org.Account) bool { return a.ID == old }); ok && a.Person.ID == next.Person.ID && s.cfg.Wiki != nil {
+		a, ok, _ := s.find(func(a org.Account) bool { return a.ID == old })
+		same := ok && a.Person.ID == next.Person.ID
+		if same && s.cfg.Wiki != nil {
 			if err := s.cfg.Wiki.Rename(old, next.ID); err != nil {
 				return err
 			}
@@ -256,11 +259,23 @@ func (s *Service) signIn(ctx context.Context, next *org.Account, key ed25519.Pri
 		if err := s.drop(old); err != nil {
 			return err
 		}
+		if err := s.replace(*next); err != nil || s.cfg.Bots == nil {
+			return err
+		}
+		if same {
+			return s.cfg.Bots.Rename(old, next.ID)
+		}
+		return s.cfg.Bots.Leave(old, false)
 	}
+	return s.replace(*next)
+}
+
+// replace puts an account in the place of the one with the same address.
+func (s *Service) replace(next org.Account) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	others := slices.DeleteFunc(slices.Clone(s.accounts), func(a org.Account) bool { return a.Address == next.Address })
-	return s.changeLocked(append(others, *next))
+	return s.changeLocked(append(others, next))
 }
 
 // call sends a request to the server of one account, and to no other.
@@ -293,7 +308,7 @@ func (s *Service) markSignedOut(id string) {
 	}
 }
 
-// Call is for package wiki.
+// Call is for the packages wiki and bots.
 func (s *Service) Call(ctx context.Context, account, method, path string, in, out any) error {
 	return s.call(ctx, account, method, path, in, out)
 }
@@ -318,16 +333,21 @@ func (s *Service) Look(ctx context.Context, id string) (View, error) {
 }
 
 // SignOut revokes this computer on the server, and forgets the account. If the server does not answer, the account stays:
-// Forget removes it only here.
-func (s *Service) SignOut(ctx context.Context, id string) error {
+// Forget removes it only here. removeBots also deletes the chats with bots on this computer that the server has.
+func (s *Service) SignOut(ctx context.Context, id string, removeBots bool) error {
+	if s.cfg.Bots != nil {
+		// Otherwise it looks as if somebody had removed this computer.
+		s.cfg.Bots.Hold(id, true)
+		defer s.cfg.Bots.Hold(id, false)
+	}
 	if err := s.call(ctx, id, "DELETE", api.PathMe, nil, nil); err != nil && code(err) != api.CodeSignedOut {
 		return err
 	}
-	return s.Forget(id)
+	return s.Forget(id, removeBots)
 }
 
 // Forget removes an account from this computer. What is shared through it ends first.
-func (s *Service) Forget(id string) error {
+func (s *Service) Forget(id string, removeBots bool) error {
 	_, ok, err := s.find(func(a org.Account) bool { return a.ID == id })
 	if err != nil || !ok {
 		return err
@@ -345,7 +365,10 @@ func (s *Service) Forget(id string) error {
 	if err != nil {
 		return err
 	}
-	return s.drop(id) // a request that was under way can have brought something back
+	if s.cfg.Bots != nil {
+		err = s.cfg.Bots.Leave(id, removeBots)
+	}
+	return errors.Join(err, s.drop(id)) // a request that was under way can have brought something back
 }
 
 // Tidy ends what is shared through accounts that are gone. Call it before anybody is let in.

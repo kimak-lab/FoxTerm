@@ -14,9 +14,10 @@
 	import { keyOf } from '#lib/domain/focus.ts';
 	import { lockWarning } from '#lib/domain/lock.ts';
 	import { hostOf, labelOf } from '#lib/domain/organizations.ts';
+	import { bots } from '#lib/state/bots.svelte.ts';
 	import { organizations } from '#lib/state/organizations.svelte.ts';
 	import { cn } from '#lib/utils.js';
-	import { t } from '#lib/domain/i18n/index.ts';
+	import { t, tn } from '#lib/domain/i18n/index.ts';
 
 	let question = $state.raw<Question>();
 	let joining = $state(false);
@@ -69,14 +70,23 @@
 	const current = $derived(all.find((o) => o.key === selected) ?? all.find((o) => o.key === keyOf(organizations.focus)) ?? all[0]);
 	const attention = (account: string, org: string) => organizations.memberships.some((m) => m.account === account && m.org === org && (m.newKey || m.problem));
 
+	/** What happens to the chats with bots that the server has. */
+	function botsOf(a: Account): Partial<Question> {
+		const { sync } = bots;
+		if (!sync?.on || sync.account !== a.id) return {};
+		const unsent = sync.unsent ? ` ${tn(sync.unsent, '{count} chat is only on this computer, and stays.', '{count} chats are only on this computer, and stay.')}` : '';
+		return { option: `${t('Also delete the chats with bots on this computer that the server has.')}${unsent}` };
+	}
+
 	function askSignOut(a: Account) {
 		question = {
 			title: t('Sign out of {server}?', { server: hostOf(a.address) }),
 			description: `${t('You stay a member of your organizations there. You can sign in again.')}${lockWarning(organizations.accounts, organizations.memberships, { account: a.id })}`,
 			action: t('Sign out'),
-			run: async () => {
+			...botsOf(a),
+			run: async (remove) => {
 				try {
-					await OrganizationsService.SignOut(a.id);
+					await OrganizationsService.SignOut(a.id, remove);
 				} catch (e) {
 					askForget(a, errorText(e));
 				}
@@ -90,7 +100,8 @@
 			description: t('The server is not told. It lists this computer until you remove it there from another device.'),
 			action: t('Remove'),
 			problem,
-			run: () => OrganizationsService.Forget(a.id)
+			...botsOf(a),
+			run: (remove) => OrganizationsService.Forget(a.id, remove)
 		};
 		// After the question that is closing now.
 		setTimeout(() => (question = next));

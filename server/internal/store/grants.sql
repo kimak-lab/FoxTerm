@@ -34,3 +34,10 @@ GRANT SELECT, INSERT (org, id, parent, place, title, body, change) ON wiki_pages
 -- Not revision, editor, or gone: those are for write_wiki and wipe_wiki.
 GRANT UPDATE (parent, place, title, body, change, deleted, deleted_by, deleted_with) ON wiki_pages TO api_role;
 GRANT SELECT ON wiki_revisions TO api_role;
+GRANT SELECT, INSERT (person) ON bot_owners TO api_role;
+GRANT UPDATE (change, size) ON bot_owners TO api_role;
+GRANT SELECT, INSERT ON bots, bot_chats TO api_role;
+GRANT UPDATE (body, change, gone) ON bots TO api_role;
+GRANT UPDATE (body, device, busy, heard, change, gone) ON bot_chats TO api_role;
+GRANT SELECT, INSERT, DELETE ON bot_items TO api_role;
+GRANT UPDATE (body, device, change) ON bot_items TO api_role;

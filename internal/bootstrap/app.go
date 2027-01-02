@@ -19,6 +19,7 @@ import (
 	"foxterm/internal/adapter/remote/host"
 	"foxterm/internal/adapter/ui"
 	"foxterm/internal/domain/access"
+	"foxterm/internal/domain/bot"
 	"foxterm/internal/domain/screen"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/infra/agentcli"
@@ -130,10 +131,24 @@ func runApp(build Build) error {
 		Projects: manager.Projects, Locked: manager.Locked, OnChange: window.ChecksChanged,
 	})
 	botFolder := filepath.Join(data, "bots")
+	clis := botcli.System{Env: env}
 	helpers = bots.New(bots.Config{
-		File: storage.At(filepath.Join(botFolder, "bots.json")), Chats: botfiles.Store(botFolder), Runner: botcli.System{Env: env},
+		File: storage.At(filepath.Join(botFolder, "bots.json")), Chats: botfiles.Store(botFolder), Runner: clis, Installed: clis.Installed,
 		Folders: local.Folders{}, Projects: manager.Projects, Options: window.SessionOptions, Locked: manager.Locked,
 		OnChange: window.BotsChanged, OnChat: window.BotSays,
+		Computer: computerName(),
+		Work:     func(folder string) bot.Work { return trees.State(context.Background(), folder) },
+		// Neither is asked before the servers have said something, or the user wants it.
+		Call: func(ctx context.Context, account, method, path string, in, out any) error {
+			return sharing.orgs.Call(ctx, account, method, path, in, out)
+		},
+		Home: func(projectID string) string {
+			home, err := sharing.wikiOf(projectID)
+			if err != nil {
+				return ""
+			}
+			return home.Account
+		},
 	})
 	// Agents cannot do everything that the user can, also if they are bots.
 	isAgent := func(pid int) bool {
@@ -152,7 +167,7 @@ func runApp(build Build) error {
 	// What was copied between two computers. It is large, so it is not with the other data, which may be saved.
 	copied := clipfiles.New(filepath.Join(cacheFolder(data), "clipboard"))
 	go copied.Clean()
-	sharing = newTeam(vault, window, manager, isAgent, build.Version, inSession)
+	sharing = newTeam(vault, window, manager, helpers, isAgent, build.Version, inSession)
 	remote = host.NewSwitch(host.SwitchConfig{
 		Vault: vault, Listen: sharing.listen, Manager: manager, App: build.Version, Files: files.System{}, Addrs: local.Addrs,
 		Defaults: window.RemoteDefaults, OnChange: sharing.remoteChanged, OnPresence: window.PeopleChanged,

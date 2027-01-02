@@ -4,6 +4,7 @@
 	import DeclinedIcon from '@lucide/svelte/icons/shield-ban';
 	import DownIcon from '@lucide/svelte/icons/arrow-down';
 	import FailedIcon from '@lucide/svelte/icons/circle-alert';
+	import LaptopIcon from '@lucide/svelte/icons/laptop';
 	import LoaderIcon from '@lucide/svelte/icons/loader-circle';
 	import MessageIcon from '@lucide/svelte/icons/message-square-text';
 	import QueuedIcon from '@lucide/svelte/icons/clock';
@@ -182,6 +183,11 @@
 						{#if working}{t('{name} is working', { name: bot.name })} <span class="tabular-nums" aria-hidden="true">{elapsed}</span>{:else}{t('{name} waits until another bot is done', { name: bot.name })}{/if}
 					</Marker.Content>
 				</Marker.Root>
+			{:else if isLast && chat?.busy}
+				<Marker.Root class="text-xs">
+					<Marker.Icon><LoaderIcon class="animate-spin motion-reduce:animate-none" /></Marker.Icon>
+					<Marker.Content>{bots.asksElsewhere ? t('{name} needs your answer on {computer}', { name: bot.name, computer: chat.computer }) : t('{name} works on {computer}', { name: bot.name, computer: chat.computer })}</Marker.Content>
+				</Marker.Root>
 			{:else if done && text}
 				<Message.Footer class={cn('-ml-1.5 gap-1 px-0', !isLast && 'opacity-0 transition-opacity group-focus-within/message:opacity-100 group-hover/message:opacity-100')}>
 					<Button variant="ghost" size="icon-xs" aria-label={t('Copy the answer')} title={t('Copy the answer')} onclick={() => shell.copy(text)}><CopyIcon /></Button>
@@ -197,20 +203,26 @@
 		<MessageScroller.Viewport bind:ref={view} onscroll={() => atEnd() && (reading = false)} aria-label={t('Chats with {name}', { name: bot.name })} class="focus-visible:ring-ring/50 outline-hidden focus-visible:ring-3 focus-visible:ring-inset">
 			<!-- The page itself says what is new, once it is complete. -->
 			<MessageScroller.Content aria-live="off" class="mx-auto w-full max-w-3xl px-4 py-5">
+				{#if chat?.copy}
+					<Marker.Root variant="separator" class="text-xs"><Marker.Content>{t('This is a copy: you went on with the chat on another computer before this one had sent all of it.')}</Marker.Content></Marker.Root>
+				{/if}
 				{#each bots.turns as turn (turn.id)}
+					{#if bots.moves.has(turn.id)}
+						<Marker.Root variant="separator" class="text-xs"><Marker.Icon><LaptopIcon /></Marker.Icon><Marker.Content>{t('Continued on {computer}', { computer: bots.moves.get(turn.id)! })}</Marker.Content></Marker.Root>
+					{/if}
 					{#if turn.asked}
 						<!-- A new message moves to the top, and the answer grows below it. -->
 						<MessageScroller.Item messageId={`${turn.id}`} scrollAnchor>
 							<Message.Root align="end">
 								<Message.Content>
 									<Bubble.Root align="end" variant="muted">
-										<Bubble.Content class="whitespace-pre-wrap select-text [unicode-bidi:isolate]" title={formatDateTime(turn.asked.at)}>{turn.asked.text}</Bubble.Content>
+										<Bubble.Content class="whitespace-pre-wrap select-text [unicode-bidi:isolate]" title={turn.asked.computer ? t('{time} on {computer}', { time: formatDateTime(turn.asked.at), computer: turn.asked.computer }) : formatDateTime(turn.asked.at)}>{turn.asked.text}</Bubble.Content>
 									</Bubble.Root>
 								</Message.Content>
 							</Message.Root>
 						</MessageScroller.Item>
 					{/if}
-					{#if turn.blocks.length || (turn.id === last && chat && chat.status !== 'idle')}
+					{#if turn.blocks.length || (turn.id === last && chat && (chat.status !== 'idle' || chat.busy))}
 						<MessageScroller.Item messageId={`${turn.id}-answer`}>{@render answer(turn)}</MessageScroller.Item>
 					{/if}
 				{/each}

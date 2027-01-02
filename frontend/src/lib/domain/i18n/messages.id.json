@@ -662,5 +662,12 @@
 	"The project has another folder now. Start a new chat.": "Folder project ini sudah berganti. Mulai chat baru.",
 	"You have not trusted this folder for bots yet.": "Anda belum mempercayai folder ini untuk bot.",
 	"The bot does not wait for this anymore.": "Bot sudah tidak menunggu jawaban ini.",
-	"FoxTerm does not know what this is about, so it can only be denied.": "FoxTerm tidak tahu ini tentang apa, jadi hanya dapat ditolak."
+	"FoxTerm does not know what this is about, so it can only be denied.": "FoxTerm tidak tahu ini tentang apa, jadi hanya dapat ditolak.",
+	"FoxTerm does not know this kind of item.": "FoxTerm tidak mengenal jenis item ini.",
+	"Choose the project on this computer first.": "Pilih dulu project di komputer ini.",
+	"This chat is on another computer now: %s. Continue it here first.": "Chat ini sekarang ada di komputer lain: %s. Lanjutkan di sini dulu.",
+	"This project belongs to an organization on another server. What was said in the chat must not get there, so choose another project.": "Project ini milik organization di server lain. Isi chat tidak boleh sampai ke sana, jadi pilih project lain.",
+	"The server has to agree, so that the chat does not go on at two computers: %w": "Server harus menyetujuinya, supaya chat tidak berjalan di dua komputer: %w",
+	"The user has gone on with this chat on another computer, %s, which you cannot reach. The bot does not get your message.": "User melanjutkan chat ini di komputer lain, %s, yang tidak dapat Anda hubungi. Bot tidak menerima pesan Anda.",
+	"The server has sent something about the bots that makes no sense.": "Server mengirim data bot yang tidak masuk akal."
 }

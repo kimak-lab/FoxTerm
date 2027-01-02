@@ -55,6 +55,8 @@ type Service struct {
 	relay   Relay
 	// wikiSize is what a wiki can have, or 0.
 	wikiSize int64
+	// botSize is what the bots of a person can have, or 0.
+	botSize int64
 }
 
 // Relay is what the API knows about it. Without a URL, there is none.
@@ -178,8 +180,10 @@ func (s *Service) Authenticate(ctx context.Context, token, device string) (Who, 
 	err := s.store.In(ctx, store.Scope{Token: proof.Hash(token)}, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, "SELECT person, seen FROM devices WHERE token = $1 AND id = $2 AND revoked IS NULL AND seen > $3", proof.Hash(token), device, time.Now().Add(-tokenIdle)).Scan(&w.Person, &seen)
 	})
-	if err != nil {
-		return Who{}, missing(err, errSignedOut)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Who{}, s.signedOut(ctx, device)
+	} else if err != nil {
+		return Who{}, err
 	}
 	if time.Since(seen) > seenEvery {
 		err = s.store.In(ctx, store.Scope{Person: w.Person}, func(tx pgx.Tx) error {
@@ -188,6 +192,17 @@ func (s *Service) Authenticate(ctx context.Context, token, device string) (Who, 
 		})
 	}
 	return w, err
+}
+
+// signedOut says why a device has to sign in again. It has proven its key.
+func (s *Service) signedOut(ctx context.Context, device string) error {
+	var revoked bool
+	if err := s.store.In(ctx, store.Scope{}, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT was_revoked($1)", device).Scan(&revoked)
+	}); err != nil {
+		return err
+	}
+	return &api.Error{Code: api.CodeSignedOut, Message: "Sign in again.", Revoked: revoked}
 }
 
 func devices(ctx context.Context, tx pgx.Tx, person, this string) ([]api.Device, error) {

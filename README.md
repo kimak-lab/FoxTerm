@@ -146,6 +146,19 @@ A bot is a helper with a name and a role that it keeps, such as a reviewer. You 
 - Up to 4 bots work at the same time, and the others wait for their turn. Bots stop when FoxTerm quits. A card that is still open then counts as denied, and the chat can continue later.
 - Deleting a bot deletes its chats. The files that it has changed stay.
 
+#### Bots on all your computers
+
+If you are signed in to a [FoxTerm Server](docs/organizations.md), FoxTerm asks once on each computer whether to keep your bots there. You then see the same bots and chats on all your computers, and can go on with a chat on another one. You can change the answer in **Settings > Bots**.
+
+- **Whoever runs the server can read your chats.** It gets the roles, your messages, the answers, the changes to files, and what commands return, which can have code and passwords in it. Nobody in your organizations sees them, not even an Owner.
+- A chat is used on one computer at a time, and the others show it. Choose **Continue here** to go on with it, and the project in which it works there. If the bot still works on the other computer, wait for it or stop it there first.
+- The bot is told that you write from another computer now, and gets what was said before, because the AI CLI on this computer does not know it. In a long chat, that is the newest part: the messages first, then what commands returned.
+- **Your files do not move with the chat.** Use git for that. FoxTerm tells you, and the bot, if the other computer has changes that are not committed, or is at another commit.
+- A bot has the same permission on all your computers. Whether you trust a folder is asked on each of them.
+- Without the server, you can use the chats of this computer as before, and they are sent later. If you have gone on with a chat elsewhere before this computer had sent all of it, what was missing stays as a chat of its own, marked as a copy.
+- A chat in a project of an organization on another server stays on this computer.
+- Deleting a bot or a chat deletes it on the server and on all your computers. A backup of the server can still have it.
+
 ### Checks
 
 An agent that says it is done may be wrong. A check is a command of yours that tells, such as the one that runs the tests. Choose **Check…** in the right-click menu of a project on this computer, and enter the command. Each Claude Code and Codex session of the project then has a button for it next to its status. It runs the command in the folder of the session, or in its worktree, and shows the output.
@@ -428,7 +441,7 @@ The project list is `projects.json`, and the settings are `settings.json`. If yo
 
 `checks.json` has the [checks](#checks) of your projects.
 
-The folder `bots` has your [bots](#bots), what was said in each chat, and the folders of bots for chats without a project.
+The folder `bots` has your [bots](#bots), what was said in each chat, and the folders of bots for chats without a project. [If you want](#bots-on-all-your-computers), a server has the bots and chats too.
 
 `worktrees.json` lists the [worktrees](#worktrees) that FoxTerm made. They are in the folder `worktrees`: in `~/.config/foxterm/` on Linux, and in `%LOCALAPPDATA%\foxterm\` on Windows.
 

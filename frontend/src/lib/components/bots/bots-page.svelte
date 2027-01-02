@@ -5,6 +5,7 @@
 	import BotChat from '#lib/components/bots/bot-chat.svelte';
 	import BotForm from '#lib/components/bots/bot-form.svelte';
 	import BotList from '#lib/components/bots/bot-list.svelte';
+	import SyncQuestion from '#lib/components/bots/sync-question.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import * as Resizable from '#lib/components/ui/resizable/index.js';
@@ -30,7 +31,9 @@
 
 <p class="sr-only" aria-live="polite">{bots.announcement}</p>
 
-<div class="h-full min-h-0" bind:clientWidth={width}>
+<div class="flex h-full min-h-0 flex-col" bind:clientWidth={width}>
+	{#if bots.loaded && bots.mayAsk}<SyncQuestion />{/if}
+	<div class="min-h-0 flex-1">
 	{#if !bots.loaded}<!-- It takes a moment, in which an empty list would be wrong. -->
 	{:else if !bots.list.length}
 		<Empty.Root class="h-full overflow-y-auto">
@@ -67,6 +70,7 @@
 			</Resizable.Pane>
 		</Resizable.PaneGroup>
 	{/if}
+	</div>
 </div>
 
 {#if bots.form}<BotForm {...bots.form} onclose={() => (bots.form = undefined)} />{/if}

@@ -106,7 +106,7 @@ func TestLockFollowsServer(t *testing.T) {
 	a.change(func() { a.member = "" })
 	eventually(t, "the lock", func() bool { l := f.Lock(); return l.Locked && l.Reason == NoMember })
 	t.Log("locked after", time.Since(start))
-	if err := f.SignOut(t.Context(), f.account); err != nil {
+	if err := f.SignOut(t.Context(), f.account, false); err != nil {
 		t.Fatal(err)
 	}
 	if l := f.Lock(); l.Reason != NoAccount {

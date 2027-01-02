@@ -34,6 +34,19 @@ func (s *BotService) Open(chat string) (bot.Page, error) { return s.bots.Open(ch
 func (s *BotService) Send(m bot.Message) (string, error) { return s.bots.Send(m) }
 func (s *BotService) Retry(chat string) error            { return s.bots.Retry(chat) }
 
+// Sync says which server has the bots for the other computers of the user, or with "" that none has.
+func (s *BotService) Sync(account string) error { return s.bots.Choose(account) }
+
+// Compare says what the user should know before they go on with a chat of another computer here, in this project or in none.
+func (s *BotService) Compare(chat, project string) (bots.Comparison, error) {
+	return s.bots.Compare(chat, project)
+}
+
+// Continue lets a chat go on at this computer. anyway is for the user who was told that the other one does not answer.
+func (s *BotService) Continue(chat, project string, anyway bool) (bots.Continued, error) {
+	return s.bots.Continue(chat, project, anyway)
+}
+
 // Stop ends what the bot does now.
 func (s *BotService) Stop(chat string) error { return s.bots.Stop(chat) }
 

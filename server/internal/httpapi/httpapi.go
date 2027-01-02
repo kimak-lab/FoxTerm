@@ -26,8 +26,8 @@ import (
 
 const maxBody = 64 << 10
 
-// large are the requests with pages of a wiki. They can have more, but only from somebody who is signed in.
-var large = map[string]bool{"POST " + api.PathWikiPages: true, "PUT " + api.PathWikiPage: true}
+// large are the requests with pages of a wiki, or with chats. They can have more, but only from somebody who is signed in.
+var large = map[string]bool{"POST " + api.PathWikiPages: true, "PUT " + api.PathWikiPage: true, "PUT " + api.PathBot: true, "POST " + api.PathBotChat: true}
 
 // bodyTime is how long a request may take to arrive.
 var bodyTime = 10 * time.Second
@@ -453,6 +453,47 @@ func (s *server) signedIn() map[string]handler {
 			}
 			return done(o.ToldWiki(r.Context(), w, r.PathValue("org"), in))
 		},
+		"GET " + api.PathBots: func(r *http.Request, w orgs.Who) (any, error) {
+			after, err := number(r, api.ParamAfter)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.Bots(r.Context(), w, after))
+		},
+		"PUT " + api.PathBot: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.SaveBot](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.SaveBot(r.Context(), w, r.PathValue("id"), in))
+		},
+		"DELETE " + api.PathBot: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.DeleteBot(r.Context(), w, r.PathValue("id")))
+		},
+		"POST " + api.PathBotChat: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.PushBotChat](r)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.PushBotChat(r.Context(), w, r.PathValue("id"), in))
+		},
+		"DELETE " + api.PathBotChat: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.DeleteBotChat(r.Context(), w, r.PathValue("id")))
+		},
+		"POST " + api.PathBotTake: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.TakeBotChat](r)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.TakeBotChat(r.Context(), w, r.PathValue("id"), in))
+		},
+		"GET " + api.PathBotItems: func(r *http.Request, w orgs.Who) (any, error) {
+			after, err := number(r, api.ParamAfter)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.BotItems(r.Context(), w, r.PathValue("id"), after, r.URL.Query().Get(api.ParamAll) != ""))
+		},
 		"GET " + api.PathRevocations: func(r *http.Request, w orgs.Who) (any, error) {
 			return value(o.Revocations(r.Context(), w, r.PathValue("org")))
 		},
@@ -541,7 +582,8 @@ func answer(w http.ResponseWriter, v any) {
 var status = map[api.Code]int{
 	api.CodeInvalid: http.StatusBadRequest, api.CodeSignedOut: http.StatusUnauthorized, api.CodeClock: http.StatusUnauthorized,
 	api.CodeForbidden: http.StatusForbidden, api.CodeNotFound: http.StatusNotFound, api.CodeLastOwner: http.StatusConflict,
-	api.CodeConflict: http.StatusConflict, api.CodeReview: http.StatusConflict, api.CodeStale: http.StatusConflict, api.CodeLimit: http.StatusTooManyRequests, api.CodeInternal: http.StatusInternalServerError,
+	api.CodeConflict: http.StatusConflict, api.CodeReview: http.StatusConflict, api.CodeStale: http.StatusConflict,
+	api.CodeMoved: http.StatusConflict, api.CodeBusy: http.StatusConflict, api.CodeSilent: http.StatusConflict, api.CodeFull: http.StatusConflict, api.CodeLimit: http.StatusTooManyRequests, api.CodeInternal: http.StatusInternalServerError,
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {

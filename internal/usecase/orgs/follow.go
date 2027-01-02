@@ -61,6 +61,18 @@ type Wiki interface {
 	Rename(from, to string) error
 }
 
+// Bots has the bots of the user, which one of the servers can have too. It is package bots.
+type Bots interface {
+	// News passes on api.Versions.Bots, which is nil from a server without bots, or why the server has not answered. It returns
+	// at once.
+	News(account string, version *string, err error)
+	// Hold stops all that goes to the server of an account, while the user signs out of it, or lets it go on.
+	Hold(account string, on bool)
+	// Leave forgets an account. With remove, it also deletes what the server has.
+	Leave(account string, remove bool) error
+	Rename(from, to string) error
+}
+
 // membership is one organization of an account. It is kept, so that members reach each other while the server is down.
 type membership struct {
 	Account string           `json:"account"`
@@ -281,9 +293,10 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) follow(ctx context.Context, account string) {
 	seen := map[string]string{}
 	wiki := map[string]string{} // not nil, so that the server tells about it
+	bots := new(string)         // the same
 	tidied := "\x00"            // for which organizations the wikis were tidied up
 	for attempt := 0; ctx.Err() == nil; {
-		now, err := get[api.Versions](ctx, s, account, "POST", api.PathWatch, api.Versions{Organizations: seen, Wiki: wiki})
+		now, err := get[api.Versions](ctx, s, account, "POST", api.PathWatch, api.Versions{Organizations: seen, Wiki: wiki, Bots: bots})
 		if ctx.Err() != nil {
 			return
 		}
@@ -303,8 +316,14 @@ func (s *Service) follow(ctx context.Context, account string) {
 		if s.cfg.Wiki != nil && ctx.Err() == nil {
 			s.cfg.Wiki.News(account, now.Wiki, silent) // after took, which forgets the organizations that the user has left
 		}
+		if s.cfg.Bots != nil && ctx.Err() == nil {
+			s.cfg.Bots.News(account, now.Bots, silent)
+		}
 		if err == nil {
 			attempt = 0
+			if bots = now.Bots; bots == nil {
+				bots = new(string)
+			}
 			if wiki = now.Wiki; wiki == nil {
 				wiki = map[string]string{}
 			}

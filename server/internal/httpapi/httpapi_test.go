@@ -430,8 +430,11 @@ func TestOtherOrganization(t *testing.T) {
 	do[any](t, rani, "DELETE", path(api.PathWikiPage, a, pages[1]), nil)
 	tag := do[api.WikiChanges](t, rani, "GET", path(api.PathWiki, a), nil).Tag
 	do[api.WikiSaved](t, rani, "PUT", path(api.PathWikiPage, a, pages[0]), api.SaveWikiPage{Tag: tag, Base: 1, Title: "Secret", Body: "new"})
+	bot, chat := rand.Text(), rand.Text()
+	do[any](t, rani, "PUT", path(api.PathBot, bot), api.SaveBot{Body: text("Secret")})
+	do[any](t, rani, "POST", path(api.PathBotChat, chat), api.PushBotChat{Bot: bot, Body: text("Secret"), Items: []api.BotItem{{ID: 1, Body: text("Secret")}}})
 	state := func() string {
-		out, _ := json.Marshal([]any{details(t, rani, a), do[api.WikiChanges](t, rani, "GET", path(api.PathWiki, a), nil),
+		out, _ := json.Marshal([]any{details(t, rani, a), do[api.BotChanges](t, rani, "GET", api.PathBots, nil), do[api.BotItems](t, rani, "GET", path(api.PathBotItems, chat)+"?all=1", nil), do[api.WikiChanges](t, rani, "GET", path(api.PathWiki, a), nil),
 			do[[]api.WikiTrashed](t, rani, "GET", path(api.PathWikiTrash, a), nil), do[api.WikiRevision](t, rani, "GET", path(api.PathWikiRevision, a, pages[0], "1"), nil)})
 		return string(out)
 	}
@@ -487,6 +490,13 @@ func TestOtherOrganization(t *testing.T) {
 		"DELETE " + api.PathWikiRevision:  {id: pages[0]},
 		"POST " + api.PathWikiLog:         {body: api.WikiEvent{Event: api.WikiExport}},
 		"GET " + api.PathHosts:            {},
+		"GET " + api.PathBots:             {own: true},
+		"PUT " + api.PathBot:              {own: true}, // the same ID is another bot for each person, see TestBots
+		"POST " + api.PathBotChat:         {own: true},
+		"DELETE " + api.PathBot:           {id: bot},
+		"DELETE " + api.PathBotChat:       {id: chat},
+		"POST " + api.PathBotTake:         {id: chat, body: api.TakeBotChat{Anyway: true}},
+		"GET " + api.PathBotItems:         {id: chat},
 		"POST " + api.PathTicket:          {body: api.TicketRequest{Host: ali.Device()}},
 	}
 	patterns := httpapi.Patterns()
@@ -516,12 +526,12 @@ func TestOtherOrganization(t *testing.T) {
 			text, _ := io.ReadAll(res.Body)
 			return res.StatusCode, string(text)
 		}
-		status, text := try(a, c.id)
+		status, said := try(a, c.id)
 		if status != 403 && status != 404 {
-			t.Errorf("%s in A: %d %s", p, status, text)
+			t.Errorf("%s in A: %d %s", p, status, said)
 		}
-		if s2, t2 := try("NOSUCHORG", "NOSUCHID"); s2 != status || t2 != text {
-			t.Errorf("%s tells what exists: %s | %s", p, text, t2)
+		if s2, t2 := try("NOSUCHORG", "NOSUCHID"); s2 != status || t2 != said {
+			t.Errorf("%s tells what exists: %s | %s", p, said, t2)
 		}
 		if c.id != "" { // the ID of A in one's own organization
 			if status, text := try(b, c.id); status != 404 {

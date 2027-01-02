@@ -38,6 +38,10 @@ type Item struct {
 	// From is the full name of the session for Heard. Waiting means that the bot has not been given it yet.
 	From    string `json:"from,omitempty"`
 	Waiting bool   `json:"waiting,omitempty"`
+	// Computer is where the user has written it, or where the session of Heard is.
+	Computer string `json:"computer,omitempty"`
+	// Unsent means that the server does not have it like this yet. The window does not need it.
+	Unsent bool `json:"unsent,omitempty"`
 	// Tool is set for Used, Request for Permission, and Why for a Note about a failure.
 	Tool    *Tool    `json:"tool,omitempty"`
 	Request *Request `json:"request,omitempty"`
@@ -177,14 +181,17 @@ func (r Request) Shown() Request {
 	return r
 }
 
-// Prompt is what a bot is given for messages of the user and of agents.
-func Prompt(items []Item) string {
+// Prompt is what a bot is given for messages of the user and of agents. before is what it has to know first, or "", see Moved.
+func Prompt(before string, items []Item) string {
 	var parts []string
+	if before != "" {
+		parts = append(parts, before)
+	}
 	for _, i := range items {
 		switch {
 		case i.Kind == Heard:
 			parts = append(parts, session.BotText(i.From, i.Text))
-		case len(items) > 1:
+		case len(items) > 1 || before != "":
 			parts = append(parts, session.UserText(i.Text))
 		default:
 			parts = append(parts, i.Text)
@@ -201,6 +208,11 @@ func ShownChanges(list []Change) []Change {
 		out[i] = c
 	}
 	return out
+}
+
+// Unsettled reports whether Settle would change an item.
+func (i Item) Unsettled() bool {
+	return i.Request != nil && i.Request.State == Open || i.Tool != nil && i.Tool.State == Running
 }
 
 // Settle returns the items of a chat whose bot does not run anymore: what was open is not open now.
