@@ -221,7 +221,18 @@ type Capture struct {
 	done   chan struct{}
 	inputs []string
 	down   map[string]bool
+	// How often Refresh was called, and the last Hold.
+	refreshes int
+	held      bool
 }
+
+func (c *Capture) Refresh()     { c.mu.Lock(); c.refreshes++; c.mu.Unlock() }
+func (c *Capture) Hold(on bool) { c.mu.Lock(); c.held = on; c.mu.Unlock() }
+
+// Refreshes returns how often a Key picture was asked for, and Held whether nobody can take pictures. Send
+// works also then.
+func (c *Capture) Refreshes() int { c.mu.Lock(); defer c.mu.Unlock(); return c.refreshes }
+func (c *Capture) Held() bool     { c.mu.Lock(); defer c.mu.Unlock(); return c.held }
 
 // Send passes on a picture. It returns false if the capture has ended, or if nobody takes the pictures.
 func (c *Capture) Send(p screen.Picture) bool {

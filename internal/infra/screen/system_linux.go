@@ -76,8 +76,7 @@ var needed = []struct{ element, pack string }{
 	{"vp8enc", "gstreamer1.0-plugins-good"},
 	{"rtpvp8pay", "gstreamer1.0-plugins-good"},
 	{"rtpstreampay", "gstreamer1.0-plugins-good"},
-	{"splitmuxsink", "gstreamer1.0-plugins-good"},
-	{"matroskamux", "gstreamer1.0-plugins-good"},
+	{"rtpsession", "gstreamer1.0-plugins-good"},
 }
 
 // missing says what GStreamer lacks, or returns "".

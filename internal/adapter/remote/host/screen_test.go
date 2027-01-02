@@ -355,6 +355,55 @@ func TestScreenWithSlowDevice(t *testing.T) {
 	}
 }
 
+// A screen that no device can take is not encoded, and a device that is behind asks for a picture to go on with.
+func TestScreenWaitsForDevices(t *testing.T) {
+	a, system := newScreenApp(t)
+	slow, _ := a.watcher("Slow")
+	slow.openScreen()
+	c := system.Last()
+	if c.Refreshes() != 0 {
+		t.Error("the first picture was asked for")
+	}
+	slow.screen.noAck.Store(true)
+	c.Send(screentest.Test(1000, true))
+	eventually(t, "the picture", func() bool { return len(slow.screen.all()) == 1 })
+	time.Sleep(2 * screenLate)
+	c.Send(screentest.Test(1000, false))
+	eventually(t, "nobody can take pictures", c.Held)
+
+	fast, _ := a.watcher("Fast")
+	fast.openScreen()
+	if c.Held() || c.Refreshes() != 1 {
+		t.Errorf("held %v and asked %d times for a new device", c.Held(), c.Refreshes())
+	}
+	c.Send(screentest.Test(1000, true))
+	eventually(t, "a picture for the other device", func() bool { return len(fast.screen.all()) == 1 })
+	if c.Held() {
+		t.Error("one slow device holds up the others")
+	}
+	a.server.screens.mu.Lock()
+	for _, v := range a.server.screens.share.viewers {
+		v.dropQueue()
+		v.asked = time.Time{}
+	}
+	a.server.screens.mu.Unlock()
+	for range 3 {
+		c.Send(screentest.Test(1000, false))
+	}
+	eventually(t, "the fast device asks", func() bool { return c.Refreshes() == 2 })
+	time.Sleep(50 * time.Millisecond)
+	if n := c.Refreshes(); n != 2 {
+		t.Error("asked", n, "times")
+	}
+	_ = fast.w.JSON(api.Request{ID: 90, Op: api.ScreenClose})
+	eventually(t, "only the slow one is left", c.Held)
+	_ = slow.w.JSON(api.Request{Op: api.ScreenAck, Args: marshal(api.AckArgs{Bytes: 1000})})
+	eventually(t, "it goes on", func() bool {
+		_ = slow.w.JSON(api.Request{Op: api.ScreenAck, Args: marshal(api.AckArgs{Bytes: 1})})
+		return !c.Held()
+	})
+}
+
 // What a client says about what has arrived cannot be more than what was sent.
 func TestScreenAckTooMuch(t *testing.T) {
 	a, _ := newScreenApp(t)

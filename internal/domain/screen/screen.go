@@ -100,6 +100,12 @@ type Capture interface {
 	// that is not taken in time is dropped, and so are the ones after it until the next Key.
 	Pictures() <-chan Picture
 	Err() error
+	// Refresh asks for a Key picture, which then comes soon. There are none at regular times, because they
+	// are many times as large as the others.
+	Refresh()
+	// Hold stops making pictures while nobody can take them, and goes on with what the screen shows then.
+	// So nothing has to be dropped that a later picture needs. A few can still come after it.
+	Hold(on bool)
 	// CanControl reports whether the user has allowed input in the dialog.
 	CanControl() bool
 	// Clipboard is the one of the desktop, or nil if the user has not allowed it, or if this is a window.

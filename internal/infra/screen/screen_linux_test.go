@@ -342,6 +342,69 @@ func TestPicturesStop(t *testing.T) {
 	}
 }
 
+func TestRefresh(t *testing.T) {
+	c := open(t, newDesktop(t).system(), screen.Monitor, true)
+	if !next(t, c).Key {
+		t.Fatal("the first picture needs another one")
+	}
+	for range 20 {
+		if next(t, c).Key {
+			t.Fatal("nobody has asked for this one")
+		}
+	}
+	c.Refresh()
+	for range 50 {
+		if next(t, c).Key {
+			return
+		}
+	}
+	t.Fatal("no picture that is complete in itself")
+}
+
+// While nobody takes pictures, GStreamer makes none, and that is not a reason to end.
+func TestHold(t *testing.T) {
+	defer func(d time.Duration) { quietTimeout = d }(quietTimeout)
+	quietTimeout = 300 * time.Millisecond
+	c := open(t, newDesktop(t).system(), screen.Monitor, true)
+	number := func(p screen.Picture) int { return int(p.Data[1]) | int(p.Data[2])<<8 }
+	next(t, c)
+	c.Hold(true)
+	c.Hold(true)
+	last := number(next(t, c))
+	for end := time.After(time.Second); end != nil; {
+		select {
+		case p, ok := <-c.Pictures():
+			if !ok {
+				t.Fatal(c.Err())
+			}
+			last = number(p)
+		case <-end:
+			end = nil
+		}
+	}
+	c.Hold(false)
+	for range 50 {
+		n := number(next(t, c))
+		if n != last+1 {
+			t.Fatalf("%d after %d", n, last)
+		}
+		last = n
+	}
+	// 200 would have been made meanwhile.
+	if last > 120 {
+		t.Fatalf("number %d: they were made while nobody took them", last)
+	}
+	c.Hold(true)
+	time.Sleep(50 * time.Millisecond)
+	closed := make(chan struct{})
+	go func() { c.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("it does not end while it is held")
+	}
+}
+
 // Whoever is late gets a picture that can be shown, and not the ones that need another before them.
 func TestLatePicturesAreDropped(t *testing.T) {
 	v := &video{pictures: make(chan screen.Picture, 3)}

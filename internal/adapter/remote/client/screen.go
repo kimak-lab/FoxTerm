@@ -47,8 +47,8 @@ const (
 	viewPicture = 1
 
 	// maxUndrawn is how many pictures the page may have before it has drawn them. Then the host is not
-	// told about more, so it stops sending after a while.
-	maxUndrawn = 8
+	// told about more, so it stops making them. Each one that waits is a delay.
+	maxUndrawn = 3
 	// maxQueued limits what waits for the page. A host that follows the protocol does not send that much.
 	maxQueued = 2 * wire.MaxPicture
 	// maxRequests is how many requests of the page can wait for a network that takes nothing.

@@ -41,6 +41,11 @@ func NewWindow() Window { return Window{size: minConnWindow} }
 // way, however small the window is.
 func (w *Window) HasRoom(n int) bool { return w.inFlight == 0 || w.inFlight+n <= w.size }
 
+// Late reports whether something was sent more than slack before it should have arrived.
+func (w *Window) Late(slack time.Duration, now time.Time) bool {
+	return len(w.marks) > 0 && now.Sub(w.marks[0].at) > w.base+slack
+}
+
 // Sent notes that n more bytes were sent. Few bytes that follow each other closely share a mark, so that
 // a program that writes byte by byte does not make many of them. Larger writes keep their own time, which
 // is more exact.

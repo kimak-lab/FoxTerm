@@ -259,6 +259,8 @@ func (c *capture) Close() {
 
 func (c *capture) Kind() screen.Kind               { return c.kind }
 func (c *capture) Pictures() <-chan screen.Picture { return c.pictures }
+func (c *capture) Refresh()                        { c.video.refresh() }
+func (c *capture) Hold(on bool)                    { c.video.gate.hold(on) }
 func (c *capture) CanControl() bool                { return c.input != nil && c.input.works() }
 func (c *capture) Clipboard() screen.Clipboard {
 	if c.portal.clip == nil {

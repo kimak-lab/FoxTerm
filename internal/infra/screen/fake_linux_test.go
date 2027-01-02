@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,7 +52,7 @@ func fakeGStreamer() {
 		fmt.Fprintln(os.Stderr, "no connection to PipeWire")
 		os.Exit(1)
 	}
-	if strings.Contains(line, "fd=4") {
+	if strings.Contains(line, fmt.Sprintf("fd=%d sync", shapeFile)) {
 		pixels := make([]byte, shapeSize*shapeSize*4)
 		for y := range shapeSize / 2 {
 			for x := range shapeSize / 4 {
@@ -65,9 +66,25 @@ func fakeGStreamer() {
 			}
 		}()
 	}
+	var asked atomic.Bool
+	asked.Store(true) // the first one is complete too
+	go func() {
+		m := make([]byte, 100)
+		for {
+			n, err := os.NewFile(askFile, "asked").Read(m)
+			if err != nil {
+				return
+			}
+			if string(m[:n]) != "\x81\xce\x00\x02\x00\x00\x00\x02\x00\x00\x00\x01" {
+				fmt.Fprintf(os.Stderr, "asked %x", m[:n])
+				os.Exit(1)
+			}
+			asked.Store(true)
+		}
+	}()
 	for i := 0; ; i++ {
-		p := []byte{1, 2, 3}
-		if i%10 == 0 {
+		p := []byte{1, byte(i), byte(i >> 8)}
+		if asked.Swap(false) {
 			p = keyPicture(1920, 1080, 5)
 		}
 		if _, err := os.Stdout.Write(packet(p, true)); err != nil {

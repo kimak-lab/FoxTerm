@@ -17,11 +17,13 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"foxterm/internal/domain/screen"
 )
 
 var (
-	// GStreamer repeats the last picture twice a second, so without one for quietTimeout there will be no
+	// GStreamer repeats the last picture four times a second, so without one for quietTimeout there will be no
 	// more. GNOME does not tell when it replaces what is captured, such as after a change of the scale.
 	quietTimeout = 2 * time.Second
 	// firstTimeout is for the first picture, for which GStreamer has to load its plugins.
@@ -41,33 +43,42 @@ const (
 	maxStderr = 2 << 10
 
 	rtpHeader = 12
+	// videoSource is the SSRC of the video, which a request for a picture has to name.
+	videoSource = 1
 )
 
 // The files that GStreamer gets, after the standard ones.
 const (
 	videoFile = 3 // from PipeWire
-	shapeFile = 4 // to FoxTerm
+	askFile   = 4 // from FoxTerm, see video.refresh
+	shapeFile = 5 // to FoxTerm
 )
 
 // pipeline returns the arguments of gst-launch-1.0. They are not from outside, and there is no shell.
 //
-// GNOME sends nothing while the picture stays the same, so the last one is repeated twice a second.
-// max-framerate is a little above 30, because GNOME would only send 24 with exactly that.
+// GNOME sends nothing while the picture stays the same, so the last one is repeated four times a second.
+// It offers up to as many pictures a second as the monitor has, such as 59.8, and refuses to agree on more. Of
+// a range, it takes the lowest. So max-framerate only limits monitors that are faster than 75.
 //
-// Whoever starts to watch needs a picture that is complete in itself. vp8enc only counts pictures, and
-// cannot make one after some time. So there is a second branch that ends in nothing: splitmuxsink asks
-// the encoder for such a picture whenever it would start a new file.
+// Converting and encoding have a thread each. Before each of them, only the newest picture waits, so a
+// computer that is too slow for all of them makes fewer, and not late ones. The same happens while FoxTerm does
+// not read. Nothing may wait after the encoder for that.
+//
+// Whoever starts to watch needs a picture that is complete in itself. rtpsession asks the encoder for one
+// when it gets a request for it from askFile. The small buffer of the encoder keeps such a picture from
+// taking as long as many others.
 func pipeline(node uint32, kind screen.Kind) []string {
 	const queue = "queue max-size-buffers=1 max-size-bytes=0 max-size-time=0 leaky=downstream"
-	line := fmt.Sprintf("-q pipewiresrc fd=%d path=%d do-timestamp=true keepalive-time=500 ! video/x-raw,max-framerate=31/1", videoFile, node)
+	line := fmt.Sprintf("-q rtpsession name=rtp pipewiresrc fd=%d path=%d do-timestamp=true keepalive-time=250 ! capsfilter caps=video/x-raw,max-framerate=[75/1,80/1];video/x-raw", videoFile, node)
 	if kind == screen.Window {
 		line += " ! tee name=source source."
 	}
-	line += " ! " + queue + " ! videoconvert n-threads=2 dither=none ! video/x-raw,format=I420" +
-		" ! vp8enc deadline=1 cpu-used=12 threads=4 lag-in-frames=0 keyframe-max-dist=300 target-bitrate=8000000 end-usage=cbr static-threshold=100" +
-		" ! tee name=video" +
-		" video. ! queue ! rtpvp8pay mtu=60000 picture-id-mode=none ! rtpstreampay ! fdsink fd=1 sync=false" +
-		" video. ! queue ! splitmuxsink muxer=matroskamux sink=fakesink max-size-time=1500000000 send-keyframe-requests=true"
+	line += " ! " + queue + " ! videoconvert n-threads=2 dither=none ! video/x-raw,format=I420 ! " + queue +
+		" ! vp8enc deadline=1 cpu-used=12 threads=4 lag-in-frames=0 keyframe-max-dist=1000000 target-bitrate=8000000 end-usage=cbr static-threshold=100" +
+		" buffer-size=600 buffer-initial-size=300 buffer-optimal-size=400" +
+		fmt.Sprintf(" ! rtpvp8pay mtu=60000 picture-id-mode=none ssrc=%d ! application/x-rtp,rtcp-fb-nack-pli=true ! rtp.send_rtp_sink", videoSource) +
+		" rtp.send_rtp_src ! rtpstreampay ! fdsink fd=1 sync=false" +
+		fmt.Sprintf(" fdsrc fd=%d ! application/x-rtcp ! rtp.recv_rtcp_sink", askFile)
 	if kind == screen.Window {
 		line += " source. ! " + queue + " ! videoscale method=nearest-neighbour add-borders=false" +
 			" ! " + fmt.Sprintf("video/x-raw,width=%d,height=%d,pixel-aspect-ratio=1/1", shapeSize, shapeSize) +
@@ -86,6 +97,74 @@ type video struct {
 	process *os.Process
 	ended   chan struct{} // closed when the process has
 	shape   shape
+	gate    gate
+	ask     *os.File // where GStreamer takes requests, each in a message of its own
+}
+
+// gate is what the video is read through. While it is held, GStreamer cannot write, so it encodes nothing.
+type gate struct {
+	from io.Reader
+	// waits is called before and after a Read has waited because of hold.
+	waits func(bool)
+
+	mu     sync.Mutex
+	opened chan struct{} // closed once it is not held anymore, or nil
+	ended  bool          // it cannot be held anymore
+}
+
+func (g *gate) hold(on bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if on && g.opened == nil && !g.ended {
+		g.opened = make(chan struct{})
+	} else if !on && g.opened != nil {
+		close(g.opened)
+		g.opened = nil
+	}
+}
+
+func (g *gate) end() {
+	g.mu.Lock()
+	g.ended = true
+	g.mu.Unlock()
+	g.hold(false)
+}
+
+func (g *gate) Read(b []byte) (int, error) {
+	g.mu.Lock()
+	opened := g.opened
+	g.mu.Unlock()
+	if opened != nil {
+		g.waits(true)
+		<-opened
+		g.waits(false)
+	}
+	return g.from.Read(b)
+}
+
+// refresh asks for a picture that is complete in itself, with a picture loss indication (RFC 4585).
+func (v *video) refresh() {
+	m := []byte{0x81, 206, 0, 2}
+	m = binary.BigEndian.AppendUint32(m, videoSource+1) // who asks
+	m = binary.BigEndian.AppendUint32(m, videoSource)
+	// It never waits. If there is no room, requests wait there already.
+	if c, err := v.ask.SyscallConn(); err == nil {
+		_ = c.Write(func(fd uintptr) bool {
+			_ = unix.Sendto(int(fd), m, unix.MSG_DONTWAIT|unix.MSG_NOSIGNAL, nil)
+			return true
+		})
+	}
+}
+
+// socketPair returns an end for FoxTerm and one for GStreamer.
+func socketPair(kind int) (ours, theirs *os.File, err error) {
+	fds, err := unix.Socketpair(unix.AF_UNIX, kind|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Only this end, so that closing it ends what waits for it.
+	_ = unix.SetNonblock(fds[0], true)
+	return os.NewFile(uintptr(fds[0]), "ours"), os.NewFile(uintptr(fds[1]), "theirs"), nil
 }
 
 // start runs GStreamer so that it ends with this app, whatever happens to the app. Without that, it
@@ -111,19 +190,34 @@ func (v *video) start(cmd *exec.Cmd) error {
 func startVideo(pipeWire *os.File, node uint32, kind screen.Kind) (*video, error) {
 	defer pipeWire.Close()
 	cmd := exec.Command("gst-launch-1.0", pipeline(node, kind)...)
-	cmd.ExtraFiles = []*os.File{pipeWire}
 	stderr := &tail{}
 	cmd.Stderr = stderr
-	out, err := cmd.StdoutPipe()
+	// Not a pipe, which has room for many small pictures. They would be late after gate.hold.
+	out, encoded, err := socketPair(unix.SOCK_STREAM)
 	if err != nil {
 		return nil, err
 	}
-	v := &video{pictures: make(chan screen.Picture, waiting), done: make(chan struct{})}
+	defer encoded.Close()
+	_ = unix.SetsockoptInt(int(encoded.Fd()), unix.SOL_SOCKET, unix.SO_SNDBUF, 1) // the system makes it as small as it can be
+	cmd.Stdout = encoded
+	ask, asked, err := socketPair(unix.SOCK_SEQPACKET)
+	if err != nil {
+		out.Close()
+		return nil, err
+	}
+	defer asked.Close()
+	cmd.ExtraFiles = []*os.File{pipeWire, asked}
+	v := &video{pictures: make(chan screen.Picture, waiting), done: make(chan struct{}), ask: ask}
+	fail := func(err error) (*video, error) {
+		out.Close()
+		ask.Close()
+		return nil, err
+	}
 	var small *os.File
 	if kind == screen.Window {
 		read, write, err := os.Pipe()
 		if err != nil {
-			return nil, err
+			return fail(err)
 		}
 		defer write.Close()
 		small = read
@@ -135,7 +229,7 @@ func startVideo(pipeWire *os.File, node uint32, kind screen.Kind) (*video, error
 		if small != nil {
 			small.Close()
 		}
-		return nil, err
+		return fail(err)
 	}
 	v.process = cmd.Process
 	go func() {
@@ -148,13 +242,25 @@ func startVideo(pipeWire *os.File, node uint32, kind screen.Kind) (*video, error
 			})
 		}
 		// Killing it ends the reading.
-		quiet := time.AfterFunc(firstTimeout, func() { _ = cmd.Process.Kill() })
+		timeout := firstTimeout
+		quiet := time.AfterFunc(timeout, func() { _ = cmd.Process.Kill() })
 		pass := v.pass()
-		err := readVideo(out, func(p screen.Picture) {
-			quiet.Reset(quietTimeout)
+		v.gate.from = out
+		v.gate.waits = func(on bool) {
+			if on {
+				quiet.Stop()
+			} else {
+				quiet.Reset(timeout)
+			}
+		}
+		err := readVideo(&v.gate, func(p screen.Picture) {
+			timeout = quietTimeout
+			quiet.Reset(timeout)
 			pass(p)
 		})
 		quiet.Stop()
+		out.Close()
+		ask.Close()
 		_ = cmd.Process.Kill() // it has nobody to write to anymore
 		shapes.Wait()
 		_ = cmd.Wait()
@@ -170,6 +276,7 @@ func startVideo(pipeWire *os.File, node uint32, kind screen.Kind) (*video, error
 
 func (v *video) stop() {
 	_ = v.process.Kill()
+	v.gate.end()
 	<-v.done
 }
 

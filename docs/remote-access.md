@@ -298,7 +298,7 @@ If your desktop keeps these shortcuts, because you refused or because it has no 
 
 If the client loses its connection or its window loses the focus, the host releases all keys that were held. A device that has control and is silent for four seconds loses it.
 
-A slow network gets fewer pictures, not older ones. On 20 Mbit/s and more, the picture was smooth in a test with a simulated network. On 8 Mbit/s, there were about 7 pictures in a second.
+The host sends up to as many pictures in a second as its monitor shows, and at most 75. It sends fewer if its processor, the network, or the client is too slow for that, and not older ones. Programs that keep the processor of the host busy, such as a build, make the picture slow too. On 20 Mbit/s and more, the picture was smooth in a test with a simulated network. On 8 Mbit/s, there were about 7 pictures in a second.
 
 ### Copy and paste
 

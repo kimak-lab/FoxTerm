@@ -29,6 +29,12 @@ const (
 	// screenBehind is how long a picture may wait for a slow device. Then everything that waits is dropped,
 	// and the device goes on with the next picture that needs no other one.
 	screenBehind = 250 * time.Millisecond
+	// screenLate is how late the pictures on their way to a device may be before it gets no new ones. This
+	// limits the delay of a device that draws them too slowly, or whose network takes too few.
+	screenLate = 50 * time.Millisecond
+	// screenRefresh is how often a device that is behind may ask for a picture that needs no other one,
+	// because everybody gets that.
+	screenRefresh = time.Second
 	// maxScreenRestarts is how often the screen is opened again when its video has stopped soon after it was
 	// opened, which is before restartedLately. That is longer than a capture waits for its first picture.
 	maxScreenRestarts = 5
@@ -93,6 +99,17 @@ type share struct {
 	relock bool
 	// restarts counts how often this was opened again lately, see screens.restart.
 	restarts int
+	// began means that there was a picture, and held that no device can take one now.
+	began, held bool
+}
+
+// paceLocked lets the capture wait while no device can take a picture. If nobody watches, it goes on.
+func (s *share) paceLocked(now time.Time) {
+	held := len(s.viewers) > 0 && !slices.ContainsFunc(s.viewers, func(v *screenViewer) bool { return v.ready(now) })
+	if held != s.held {
+		s.held = held
+		s.capture.Hold(held)
+	}
 }
 
 // fromDevice reports whether a device has unlocked the screen, if it is unlocked now. If nobody has control
@@ -114,8 +131,9 @@ type screenViewer struct {
 	ended *api.Error // sharing has ended, which it has to be told
 
 	queue  []queuedPicture
-	queued int  // bytes in queue
-	wait   bool // for the next picture that needs no other one
+	queued int       // bytes in queue
+	wait   bool      // for the next picture that needs no other one
+	asked  time.Time // when the capture was last asked for that
 
 	pointer      *api.ScreenPointerArgs
 	tellState    bool
@@ -309,9 +327,13 @@ func (x *screens) pass(s *share) {
 		now := time.Now()
 		x.mu.Lock()
 		if x.share == s {
+			s.began = true
 			for _, v := range s.viewers {
-				v.offer(p, now)
+				if v.offer(p, now) {
+					s.capture.Refresh()
+				}
 			}
+			s.paceLocked(now)
 		}
 		x.mu.Unlock()
 	}
@@ -360,18 +382,29 @@ func (x *screens) restart(s *share) bool {
 	return true
 }
 
-// offer queues a picture for a device, or drops it while the device is behind.
-func (v *screenViewer) offer(p screen.Picture, now time.Time) {
+// ready reports whether a new picture would arrive without much delay.
+func (v *screenViewer) ready(now time.Time) bool {
+	return len(v.queue) <= 1 && !v.conn.window().Late(screenLate, now)
+}
+
+// offer queues a picture for a device, or drops it while the device is behind. It reports whether the device
+// needs one now that needs no other one.
+func (v *screenViewer) offer(p screen.Picture, now time.Time) (refresh bool) {
 	if len(v.queue) > 0 && (now.Sub(v.queue[0].at) > screenBehind || v.queued+len(p.Data) > wire.MaxPicture) {
 		v.dropQueue()
 	}
 	if v.wait && !p.Key {
-		return
+		if !v.ready(now) || now.Sub(v.asked) < screenRefresh {
+			return false
+		}
+		v.asked = now
+		return true
 	}
 	v.wait = false
 	v.queue = append(v.queue, queuedPicture{p, now})
 	v.queued += len(p.Data)
 	v.wake.Signal()
+	return false
 }
 
 func (v *screenViewer) dropQueue() { v.queue, v.queued, v.wait = nil, 0, true }
@@ -532,6 +565,11 @@ func (x *screens) join(c screenUser) (api.ScreenState, error) {
 		return api.ScreenState{}, errScreenFull
 	}
 	s.viewers = append(s.viewers, v)
+	if s.began { // otherwise the first picture is one that needs no other one
+		v.asked = v.since
+		s.capture.Refresh()
+	}
+	s.paceLocked(v.since)
 	x.stateChangedLocked()
 	v.tellState = false // it is in the answer
 	state := x.stateLocked(s, v)
@@ -585,6 +623,7 @@ func (x *screens) remove(v *screenViewer) {
 		return
 	}
 	s.viewers = slices.Delete(slices.Clone(s.viewers), i, i+1)
+	s.paceLocked(time.Now())
 	held := s.holder == v
 	if held {
 		s.holder = nil
@@ -710,10 +749,12 @@ func (x *screens) sendPicture(v *screenViewer, p screen.Picture) bool {
 func (x *screens) arrived(c screenUser, n int) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	if !c.window().Arrived(n, time.Now()) {
+	now := time.Now()
+	if !c.window().Arrived(n, now) {
 		return false
 	}
 	if x.share != nil {
+		x.share.paceLocked(now)
 		for _, v := range x.share.viewers {
 			if v.conn == c {
 				v.wake.Signal()
