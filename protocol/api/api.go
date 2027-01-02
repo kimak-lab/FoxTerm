@@ -103,6 +103,8 @@ type Server struct {
 	Relay bool `json:"relay,omitempty"`
 	// Wiki says whether organizations have a wiki here. Older servers do not.
 	Wiki bool `json:"wiki,omitempty"`
+	// Boards says the same about boards.
+	Boards bool `json:"boards,omitempty"`
 }
 
 // The parameters of PathSignIn. The server sends the browser back to Redirect with ParamCode and ParamState.
@@ -214,6 +216,8 @@ type MemberInfo struct {
 	Role    Role      `json:"role"`
 	Joined  time.Time `json:"joined"`
 	Devices int       `json:"devices"`
+	// Person is the ID of the person, which stays the same, as in Issue.Assignee. A server without boards does not send it.
+	Person string `json:"person,omitempty"`
 	// NewestDevice lets Admins notice a device that was added.
 	NewestDevice time.Time `json:"newestDevice,omitzero"`
 }
@@ -406,6 +410,8 @@ type Versions struct {
 	// Organizations, because nothing else has to be asked for again then. The answer only has it if the request does, even if
 	// that is empty: an older app does not hear of a wiki.
 	Wiki map[string]string `json:"wiki,omitzero"`
+	// Boards is the same for the boards of each organization.
+	Boards map[string]string `json:"boards,omitzero"`
 	// Bots is different after every change of the bots of the person and their chats. As with Wiki, the answer only has it if the
 	// request does. It is nil from a server that does not keep bots.
 	Bots *string `json:"bots,omitempty"`
@@ -473,7 +479,7 @@ const (
 	CodeNotFound  Code = "not_found"  // 404: also for what the one who asks may not know about
 	CodeLastOwner Code = "last_owner" // 409: an organization needs an Owner
 	CodeConflict  Code = "conflict"   // 409: such as a member who is invited again
-	CodeStale     Code = "stale"      // 409: somebody else has changed the page of a wiki since
+	CodeStale     Code = "stale"      // 409: somebody else has changed the page of a wiki, or that part of an issue, since
 	CodeMoved     Code = "moved"      // 409: another computer holds the chat with a bot
 	CodeBusy      Code = "busy"       // 409: the bot works there
 	CodeSilent    Code = "silent"     // 409: the bot has worked there, but that computer does not say anything anymore

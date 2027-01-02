@@ -21,7 +21,7 @@ const same = new Set([
 	'Google Chrome', 'Chrome', 'Chromium', 'Brave', 'Microsoft Edge', 'Edge', 'VS Code', 'Cursor', 'Zed', 'Antigravity',
 	'Windsurf', 'Node.js',
 	// Names of keys, and examples of what to type, which are the same in every language.
-	'Print Screen', 'Alt+↑', 'Alt+↓', 'Ctrl+S', 'Acme', 'Backend', 'foxterm/', 'example.com', 'foxterm.example.com', 'localhost:5173', 'npm test',
+	'Print Screen', 'Alt+↑', 'Alt+↓', 'Ctrl+S', 'Ctrl+Enter', 'Acme', 'Backend', 'foxterm/', 'example.com', 'foxterm.example.com', 'localhost:5173', 'npm test',
 	'http://localhost:5173', 'https://foxterm.example.com/invite#…',
 	// The preview of the terminal font.
 	'~/project $ git status\n0O 1lI {} [] => != "quoted"', 'Linux', 'macOS', 'Windows', 'Ubuntu', 'Wayland', 'GNOME', 'KDE', 'LSP', 'HTTP', 'HTTPS', 'UDP', 'TCP'

@@ -26,8 +26,11 @@ import (
 
 const maxBody = 64 << 10
 
-// large are the requests with pages of a wiki, or with chats. They can have more, but only from somebody who is signed in.
-var large = map[string]bool{"POST " + api.PathWikiPages: true, "PUT " + api.PathWikiPage: true, "PUT " + api.PathBot: true, "POST " + api.PathBotChat: true}
+// large are the requests that can have more, and how much, but only from somebody who is signed in: those with pages of a wiki,
+// with chats, and with what people write in boards.
+var large = map[string]int64{"POST " + api.PathWikiPages: api.MaxWikiRequest, "PUT " + api.PathWikiPage: api.MaxWikiRequest, "PUT " + api.PathBot: api.MaxWikiRequest, "POST " + api.PathBotChat: api.MaxWikiRequest,
+	"POST " + api.PathBoardIssues: api.MaxIssueRequest, "PATCH " + api.PathIssue: api.MaxIssueRequest, "POST " + api.PathComments: api.MaxIssueRequest, "PUT " + api.PathComment: api.MaxIssueRequest,
+	"POST " + api.PathBoardImages: api.MaxImageRequest}
 
 // bodyTime is how long a request may take to arrive.
 var bodyTime = 10 * time.Second
@@ -121,13 +124,13 @@ func (s *server) routes() http.Handler {
 			return
 		}
 		most := int64(maxBody)
-		if large[pattern] {
+		if large[pattern] > 0 {
 			// Anybody can make a proof, so the token counts. All of it is checked again below.
 			if _, _, err := s.signedInAs(r); err != nil {
 				s.fail(w, r, err)
 				return
 			}
-			most = api.MaxWikiRequest
+			most = large[pattern]
 			_ = c.SetReadDeadline(time.Now().Add(largeTime))
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, most)
@@ -452,6 +455,121 @@ func (s *server) signedIn() map[string]handler {
 				return nil, err
 			}
 			return done(o.ToldWiki(r.Context(), w, r.PathValue("org"), in))
+		},
+		"GET " + api.PathBoards: func(r *http.Request, w orgs.Who) (any, error) {
+			n, err := number(r, api.ParamAfter)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.Boards(r.Context(), w, r.PathValue("org"), n))
+		},
+		"POST " + api.PathBoards: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.NewBoard](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.AddBoard(r.Context(), w, r.PathValue("org"), in))
+		},
+		"PUT " + api.PathBoard: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.SaveBoard](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.SaveBoard(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"DELETE " + api.PathBoard: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.WipeBoard(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
+		},
+		"POST " + api.PathBoardLabels: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.BoardLabel](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.AddBoardLabel(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"POST " + api.PathBoardIssues: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.NewIssue](r)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.AddIssue(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"POST " + api.PathBoardMove: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.MoveIssues](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.MoveIssues(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"POST " + api.PathBoardImages: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.NewImage](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.AddImage(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"GET " + api.PathBoardTrash: func(r *http.Request, w orgs.Who) (any, error) {
+			return value(o.BoardTrash(r.Context(), w, r.PathValue("org")))
+		},
+		"POST " + api.PathBoardLog: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.BoardEvent](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.ToldBoard(r.Context(), w, r.PathValue("org"), in))
+		},
+		"PATCH " + api.PathIssue: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.ChangeIssue](r)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.ChangeIssue(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"DELETE " + api.PathIssue: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.DeleteIssue(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
+		},
+		"POST " + api.PathIssueRestore: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.RestoreIssue(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
+		},
+		"DELETE " + api.PathIssueForever: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.WipeIssue(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
+		},
+		"GET " + api.PathIssueEvents: func(r *http.Request, w orgs.Who) (any, error) {
+			n, err := number(r, api.ParamBefore)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.IssueEvents(r.Context(), w, r.PathValue("org"), r.PathValue("id"), n))
+		},
+		"GET " + api.PathIssueEvent: func(r *http.Request, w orgs.Who) (any, error) {
+			n, err := revision(r)
+			if err != nil {
+				return nil, err
+			}
+			return value(o.IssueEvent(r.Context(), w, r.PathValue("org"), r.PathValue("id"), n))
+		},
+		"POST " + api.PathComments: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.NewComment](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.AddComment(r.Context(), w, r.PathValue("org"), r.PathValue("id"), in))
+		},
+		"PUT " + api.PathComment: func(r *http.Request, w orgs.Who) (any, error) {
+			in, err := body[api.SaveComment](r)
+			if err != nil {
+				return nil, err
+			}
+			return done(o.SaveComment(r.Context(), w, r.PathValue("org"), r.PathValue("id"), r.PathValue("comment"), in))
+		},
+		"DELETE " + api.PathComment: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.DeleteComment(r.Context(), w, r.PathValue("org"), r.PathValue("id"), r.PathValue("comment")))
+		},
+		"GET " + api.PathImage: func(r *http.Request, w orgs.Who) (any, error) {
+			return value(o.Image(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
+		},
+		"DELETE " + api.PathImage: func(r *http.Request, w orgs.Who) (any, error) {
+			return done(o.WipeImage(r.Context(), w, r.PathValue("org"), r.PathValue("id")))
 		},
 		"GET " + api.PathBots: func(r *http.Request, w orgs.Who) (any, error) {
 			after, err := number(r, api.ParamAfter)

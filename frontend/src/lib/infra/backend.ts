@@ -1,6 +1,7 @@
 // The services of the app and the values of its types. Only this file and domain/types.ts know the generated
 // bindings, so a Go package that moves changes nothing else here.
 export {
+	BoardService,
 	BotService,
 	BrowserService,
 	CheckService,

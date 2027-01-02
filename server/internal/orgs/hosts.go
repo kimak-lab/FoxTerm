@@ -159,7 +159,7 @@ func (s *Service) Hosts(ctx context.Context, w Who, org string) (out []api.Host,
 func (s *Service) Watch(ctx context.Context, w Who, seen api.Versions) (api.Versions, error) {
 	ctx, cancel := context.WithTimeout(ctx, watchTime)
 	defer cancel()
-	if len(seen.Organizations) > maxSeen || len(seen.Wiki) > maxSeen || !s.waiters.enter(w.Device) {
+	if len(seen.Organizations) > maxSeen || len(seen.Wiki) > maxSeen || len(seen.Boards) > maxSeen || !s.waiters.enter(w.Device) {
 		return api.Versions{}, fail(api.CodeLimit, "Too many requests. Wait a moment.")
 	}
 	defer s.waiters.exit(w.Device)
@@ -170,10 +170,13 @@ func (s *Service) Watch(ctx context.Context, w Who, seen api.Versions) (api.Vers
 		if seen.Wiki == nil {
 			now.Wiki = nil
 		}
+		if seen.Boards == nil {
+			now.Boards = nil
+		}
 		if seen.Bots == nil {
 			now.Bots = nil
 		}
-		if err != nil || !maps.Equal(now.Organizations, seen.Organizations) || !maps.Equal(now.Wiki, seen.Wiki) || now.Bots != nil && *now.Bots != *seen.Bots {
+		if err != nil || !maps.Equal(now.Organizations, seen.Organizations) || !maps.Equal(now.Wiki, seen.Wiki) || !maps.Equal(now.Boards, seen.Boards) || now.Bots != nil && *now.Bots != *seen.Bots {
 			leave()
 			if ctx.Err() != nil {
 				return seen, nil
@@ -191,18 +194,18 @@ func (s *Service) Watch(ctx context.Context, w Who, seen api.Versions) (api.Vers
 }
 
 func (s *Service) versions(ctx context.Context, w Who) (api.Versions, error) {
-	out := api.Versions{Organizations: map[string]string{}, Wiki: map[string]string{}}
+	out := api.Versions{Organizations: map[string]string{}, Wiki: map[string]string{}, Boards: map[string]string{}}
 	err := s.store.In(ctx, store.Scope{Person: w.Person}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT o.id, o.epoch || '.' || o.number || '.' || o.changes || '.' || o.review || o.confirm || '.' || left(md5(o.root), 8) || '.' || left(md5(coalesce((SELECT string_agg(concat_ws(' ', h.device, h.member, h.addresses, h.port, h.relay, x.project), '|' ORDER BY h.device, x.project)
 			FROM hosts h CROSS JOIN LATERAL shared_with(h.org, h.device, m.id) x (project) WHERE h.org = o.id), '')), 16)
-				|| '.' || left(md5(coalesce((SELECT string_agg(h.device, '|' ORDER BY h.device) FROM hosts h WHERE h.org = o.id AND h.own AND h.member = m.id), '')), 16), o.wiki_tag || '.' || o.wiki
+				|| '.' || left(md5(coalesce((SELECT string_agg(h.device, '|' ORDER BY h.device) FROM hosts h WHERE h.org = o.id AND h.own AND h.member = m.id), '')), 16), o.wiki_tag || '.' || o.wiki, o.board_tag || '.' || o.board
 			FROM organizations o JOIN members m ON m.org = o.id AND m.person = $1`, w.Person)
 		if err != nil {
 			return err
 		}
-		var id, v, wiki string
-		_, err = pgx.ForEachRow(rows, []any{&id, &v, &wiki}, func() error {
-			out.Organizations[id], out.Wiki[id] = v, wiki
+		var id, v, wiki, boards string
+		_, err = pgx.ForEachRow(rows, []any{&id, &v, &wiki, &boards}, func() error {
+			out.Organizations[id], out.Wiki[id], out.Boards[id] = v, wiki, boards
 			return nil
 		})
 		if err != nil {

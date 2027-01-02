@@ -49,10 +49,11 @@ type Config struct {
 	Shown store.File
 	// Report says where this computer is, and what it shares with the members of an organization.
 	Report func(account, org string) api.HostReport
-	// Wiki and Bots may be nil.
-	Wiki Wiki
-	Bots Bots
-	Now  func() time.Time
+	// Wiki, Boards, and Bots may be nil.
+	Wiki   Wiki
+	Boards Wiki
+	Bots   Bots
+	Now    func() time.Time
 }
 
 // Service has the accounts. Nothing talks to a server before the user has signed in to it.
@@ -251,9 +252,11 @@ func (s *Service) signIn(ctx context.Context, next *org.Account, key ed25519.Pri
 		// said which organizations they are in.
 		a, ok, _ := s.find(func(a org.Account) bool { return a.ID == old })
 		same := ok && a.Person.ID == next.Person.ID
-		if same && s.cfg.Wiki != nil {
-			if err := s.cfg.Wiki.Rename(old, next.ID); err != nil {
-				return err
+		if same {
+			for _, w := range s.copies() {
+				if err := w.Rename(old, next.ID); err != nil {
+					return err
+				}
 			}
 		}
 		if err := s.drop(old); err != nil {
@@ -387,27 +390,46 @@ func (s *Service) Tidy() error {
 	return s.cfg.Sharing.Only(ids...)
 }
 
-// TidyWiki removes the wikis of accounts that are gone. It is not a part of Tidy: if it fails, others can still be let in.
+// copies returns what this computer has copies of.
+func (s *Service) copies() (out []Wiki) {
+	for _, w := range []Wiki{s.cfg.Wiki, s.cfg.Boards} {
+		if w != nil {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// keep removes the copies of an account but those of these organizations.
+func (s *Service) keep(account string, orgs ...string) (err error) {
+	for _, w := range s.copies() {
+		err = errors.Join(err, w.Keep(account, orgs...))
+	}
+	return err
+}
+
+// TidyWiki removes the wikis and boards of accounts that are gone. It is not a part of Tidy: if it fails, others can still be let
+// in.
 func (s *Service) TidyWiki() error {
 	accounts, err := s.Accounts()
-	if err != nil || s.cfg.Wiki == nil {
+	if err != nil {
 		return err
 	}
 	ids := make([]string, len(accounts))
 	for i, a := range accounts {
 		ids[i] = a.ID
 	}
-	return s.cfg.Wiki.Only(ids...)
+	for _, w := range s.copies() {
+		err = errors.Join(err, w.Only(ids...))
+	}
+	return err
 }
 
 // drop forgets the organizations of an account, and ends all that was shared there. A later sign-in to the same address is
 // another account: the server could be another one by then.
 func (s *Service) drop(id string) error {
 	err := s.unshare(id)
-	if s.cfg.Wiki != nil {
-		err = errors.Join(err, s.cfg.Wiki.Keep(id)) // whatever happens to the files, nothing is shared anymore
-	}
-	return err
+	return errors.Join(err, s.keep(id)) // whatever happens to the files, nothing is shared anymore
 }
 
 func (s *Service) unshare(id string) error {

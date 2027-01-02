@@ -56,4 +56,6 @@ var indonesian = map[string]string{
 	"Export the log":                         "Ekspor log",
 	"Export the wiki into a new folder in":   "Ekspor wiki ke folder baru di",
 	"Choose a folder with Markdown files":    "Pilih folder berisi file Markdown",
+	"Export the board into a new folder in":  "Ekspor board ke folder baru di",
+	"Choose an image":                        "Pilih gambar",
 }

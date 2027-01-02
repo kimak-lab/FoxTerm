@@ -219,6 +219,9 @@ func TestOnlyTheWindowRunsChecks(t *testing.T) { onlyTheWindowUses(t, "usecase/c
 // A bot works with the same rights. Others ask domain/bot which bot a process is.
 func TestOnlyTheWindowUsesBots(t *testing.T) { onlyTheWindowUses(t, "usecase/bots") }
 
+// Agents and other computers get nothing of a board.
+func TestOnlyTheWindowUsesBoards(t *testing.T) { onlyTheWindowUses(t, "usecase/board") }
+
 func onlyTheWindowUses(t *testing.T, used string) {
 	t.Helper()
 	out, err := exec.Command("go", "list", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...").Output()

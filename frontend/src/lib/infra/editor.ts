@@ -641,9 +641,16 @@ const wikiLook = EditorView.theme({
 	'.cm-line': { padding: '0 16px' }
 });
 
+const compactLook = EditorView.theme({
+	'.cm-content': { padding: '8px 0', minHeight: '10rem' },
+	'.cm-line': { padding: '0 10px' }
+});
+
 export interface WikiEditorOptions {
 	text: string;
 	label: string;
+	/** Without the empty space below the text, for an editor that grows with it. */
+	compact?: boolean;
 	changed(text: string): void;
 	save(): void;
 }
@@ -659,7 +666,7 @@ export interface WikiEditor {
 }
 
 /** An editor for a page of a wiki. Tab leaves it, as everywhere else in the window. */
-export function createWikiEditor(parent: HTMLElement, { text, label, changed, save }: WikiEditorOptions): WikiEditor {
+export function createWikiEditor(parent: HTMLElement, { text, label, compact, changed, save }: WikiEditorOptions): WikiEditor {
 	const language = new Compartment();
 	const view = new EditorView({
 		parent,
@@ -680,7 +687,7 @@ export function createWikiEditor(parent: HTMLElement, { text, label, changed, sa
 					if (u.docChanged) changed(u.state.doc.toString());
 				}),
 				look,
-				wikiLook
+				compact ? compactLook : wikiLook
 			]
 		})
 	});

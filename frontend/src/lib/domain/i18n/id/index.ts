@@ -4,6 +4,7 @@
  * Style: the user is "Anda". These stay English: terminal, project, organization, relay, worktree, prompt, server,
  * browser, shell, session, branch, and commit. A button or menu that a sentence names is written as it is translated.
  */
+import { board } from './board.ts';
 import { bots } from './bots.ts';
 import { browser } from './browser.ts';
 import { checks } from './checks.ts';
@@ -21,6 +22,6 @@ import { terminal } from './terminal.ts';
 import { wiki } from './wiki.ts';
 import { worktrees } from './worktrees.ts';
 
-export const catalogs = { bots, browser, checks, common, domain, editors, files, organization, projects, remote, screen, settings, shell, terminal, wiki, worktrees };
+export const catalogs = { board, bots, browser, checks, common, domain, editors, files, organization, projects, remote, screen, settings, shell, terminal, wiki, worktrees };
 
-export const id = { ...common, ...domain, ...bots, ...browser, ...checks, ...editors, ...files, ...organization, ...projects, ...remote, ...screen, ...settings, ...shell, ...terminal, ...wiki, ...worktrees };
+export const id = { ...common, ...domain, ...board, ...bots, ...browser, ...checks, ...editors, ...files, ...organization, ...projects, ...remote, ...screen, ...settings, ...shell, ...terminal, ...wiki, ...worktrees };

@@ -50,6 +50,8 @@ type acme struct {
 	wiki  map[string]string
 	bots  *string
 	asked map[string]string
+	// boards and askedBoards are the same for them.
+	boards, askedBoards map[string]string
 }
 
 func must[T any](v T, err error) T {
@@ -105,8 +107,8 @@ func (a *acme) answer(r *http.Request, key string, body []byte) (any, *api.Error
 	case api.PathWatch:
 		var in api.Versions
 		_ = json.Unmarshal(body, &in)
-		a.asked = in.Wiki
-		if maps.Equal(in.Organizations, a.versions()) && (a.wiki == nil || maps.Equal(in.Wiki, a.wiki)) && (a.bots == nil || in.Bots != nil && *in.Bots == *a.bots) {
+		a.asked, a.askedBoards = in.Wiki, in.Boards
+		if maps.Equal(in.Organizations, a.versions()) && (a.wiki == nil || maps.Equal(in.Wiki, a.wiki)) && (a.boards == nil || maps.Equal(in.Boards, a.boards)) && (a.bots == nil || in.Bots != nil && *in.Bots == *a.bots) {
 			changed := a.changed
 			a.mu.Unlock()
 			select {
@@ -116,7 +118,7 @@ func (a *acme) answer(r *http.Request, key string, body []byte) (any, *api.Error
 			}
 			a.mu.Lock()
 		}
-		return api.Versions{Organizations: a.versions(), Wiki: a.wiki, Bots: a.bots}, nil
+		return api.Versions{Organizations: a.versions(), Wiki: a.wiki, Boards: a.boards, Bots: a.bots}, nil
 	case "/v1/organizations/acme/revocations":
 		return signed(), nil
 	case "/v1/organizations/acme/certificates":
@@ -671,8 +673,8 @@ func TestFollowWiki(t *testing.T) {
 	a := newAcme(t, s)
 	f := &following{lab: newLab(t, s)}
 	f.store = must(guests.Open(guests.Config{Grants: f.vault.File("grants.json"), Known: f.vault.File("known.json"), Met: f.vault.File("met.json")}))
-	w, b := &wikis{block: errors.New("the disk is full")}, &helpers{}
-	f.cfg.Sharing, f.cfg.Memberships, f.cfg.Wiki, f.cfg.Bots = f.store, f.vault.File("memberships.json"), w, b
+	w, b, boards := &wikis{block: errors.New("the disk is full")}, &helpers{}, &wikis{}
+	f.cfg.Sharing, f.cfg.Memberships, f.cfg.Wiki, f.cfg.Bots, f.cfg.Boards = f.store, f.vault.File("memberships.json"), w, b, boards
 	f.cfg.Report = func(string, string) api.HostReport { return api.HostReport{} }
 	f.Service = New(f.cfg)
 	f.start(t)
@@ -683,12 +685,17 @@ func TestFollowWiki(t *testing.T) {
 	if a.asked == nil {
 		t.Error("the app does not say that it knows wikis")
 	}
+	if a.askedBoards == nil || boards.last() != nil {
+		t.Error("boards", a.askedBoards, boards.last())
+	}
 	a.mu.Unlock()
 
 	a.change(func() { a.wiki = map[string]string{"acme": "tag.1"} })
 	eventually(t, "a version", func() bool { return w.last()["acme"] == "tag.1" })
 	a.change(func() { a.wiki = map[string]string{"acme": "tag.2"} })
 	eventually(t, "the next version", func() bool { return w.last()["acme"] == "tag.2" })
+	a.change(func() { a.boards = map[string]string{"acme": "tag.7"} })
+	eventually(t, "a version of the boards", func() bool { return boards.last()["acme"] == "tag.7" && w.last()["acme"] == "tag.2" })
 
 	f.shares(t, "budi")
 	a.change(func() { a.list.Number++; a.list.Members["budi"] = revocation.All })
@@ -702,6 +709,11 @@ func TestFollowWiki(t *testing.T) {
 		defer w.mu.Unlock()
 		return len(w.kept) > 0 && w.kept[len(w.kept)-1] == "0" && len(f.store.Grants()) == 0
 	})
+	boards.mu.Lock()
+	if len(boards.kept) == 0 || boards.kept[len(boards.kept)-1] != "0" {
+		t.Error("the boards stay, because a wiki does:", boards.kept)
+	}
+	boards.mu.Unlock()
 	version := "tag.1"
 	a.change(func() { a.bots = &version })
 	eventually(t, "the bots", func() bool { return b.has("news tag.1") })

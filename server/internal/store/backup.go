@@ -19,7 +19,7 @@ import (
 // they share are not among them: each computer reports that again by itself.
 var tables = []string{"persons", "devices", "operators", "claim", "organizations", "members", "invitations", "revoked", "groups", "group_members", "policies", "log",
 	"directories", "directory_users", "directory_groups", "directory_group_members", "wiki_pages", "wiki_revisions",
-	"bot_owners", "bots", "bot_chats", "bot_items"}
+	"bot_owners", "bots", "bot_chats", "bot_items", "boards", "board_columns", "board_labels", "issues", "issue_comments", "issue_images", "issue_events"}
 
 // manifest comes first in a backup, and says how to read the rest. Columns has only the tables that there were: a database
 // of an older version has fewer.
@@ -28,6 +28,33 @@ type manifest struct {
 	Schema  int                 `json:"schema"`
 	Created time.Time           `json:"created"`
 	Columns map[string][]string `json:"columns"`
+	// Parts is how many parts a table has that is not in one, see parts.
+	Parts map[string]int `json:"parts,omitempty"`
+}
+
+// partSize is how many bytes of images one part has, with one more image at most. A part is in memory, and is twice as large as
+// text there.
+var partSize = 12 << 20
+
+// parts says how many images each part of the backup has. All of them at once may not fit into memory.
+func parts(ctx context.Context, tx pgx.Tx) (out []int, err error) {
+	rows, err := tx.Query(ctx, "SELECT octet_length(data) FROM issue_images ORDER BY org, id")
+	if err != nil {
+		return nil, err
+	}
+	n, sum, size := 0, 0, 0
+	_, err = pgx.ForEachRow(rows, []any{&size}, func() error {
+		n++
+		if sum += size; sum >= partSize {
+			out = append(out, n)
+			n, sum = 0, 0
+		}
+		return nil
+	})
+	if n > 0 || len(out) == 0 {
+		out = append(out, n)
+	}
+	return out, err
 }
 
 const backupFormat = 1
@@ -75,6 +102,14 @@ func Backup(ctx context.Context, owner string, w io.Writer) error {
 				m.Columns[table] = names
 			}
 		}
+		var images []int
+		if m.Columns["issue_images"] != nil {
+			var err error
+			if images, err = parts(ctx, tx); err != nil {
+				return err
+			}
+			m.Parts = map[string]int{"issue_images": len(images)}
+		}
 		body, err := json.MarshalIndent(m, "", "  ")
 		if err != nil {
 			return err
@@ -86,12 +121,24 @@ func Backup(ctx context.Context, owner string, w io.Writer) error {
 			if m.Columns[table] == nil {
 				continue
 			}
-			var b bytes.Buffer
-			if _, err := c.PgConn().CopyTo(ctx, &b, "COPY "+table+" ("+columns(m.Columns[table])+") TO STDOUT"); err != nil {
-				return err
+			from := []string{table + " (" + columns(m.Columns[table]) + ")"}
+			if table == "issue_images" {
+				from = nil
+				skip := 0
+				for _, n := range images {
+					from = append(from, fmt.Sprintf("(SELECT %s FROM issue_images ORDER BY org, id OFFSET %d LIMIT %d)", columns(m.Columns[table]), skip, n))
+					skip += n
+				}
 			}
-			if err := put(table, b.Bytes(), m.Created); err != nil {
-				return err
+			var b bytes.Buffer
+			for _, from := range from {
+				b.Reset()
+				if _, err := c.PgConn().CopyTo(ctx, &b, "COPY "+from+" TO STDOUT"); err != nil {
+					return err
+				}
+				if err := put(table, b.Bytes(), m.Created); err != nil {
+					return err
+				}
 			}
 		}
 		return nil
@@ -160,11 +207,13 @@ func Restore(ctx context.Context, owner, api string, r io.Reader) (time.Time, er
 			if m.Columns[table] == nil {
 				continue
 			}
-			if err := next(table); err != nil {
-				return err
-			}
-			if _, err := c.PgConn().CopyFrom(ctx, t, "COPY "+table+" ("+columns(m.Columns[table])+") FROM STDIN"); err != nil {
-				return fmt.Errorf("%s: %w", table, err)
+			for range max(m.Parts[table], 1) {
+				if err := next(table); err != nil {
+					return err
+				}
+				if _, err := c.PgConn().CopyFrom(ctx, t, "COPY "+table+" ("+columns(m.Columns[table])+") FROM STDIN"); err != nil {
+					return fmt.Errorf("%s: %w", table, err)
+				}
 			}
 		}
 		if _, err := io.Copy(io.Discard, t); err != nil {
@@ -193,8 +242,8 @@ func Restore(ctx context.Context, owner, api string, r io.Reader) (time.Time, er
 		if _, err := tx.Exec(ctx, "UPDATE members SET generation = greatest(generation + 1, extract(epoch FROM clock_timestamp())::bigint)"); err != nil {
 			return err
 		}
-		// Computers can have newer pages of the wiki than the backup, so that they must not go on from there.
-		if _, err := tx.Exec(ctx, "UPDATE organizations SET wiki_tag = replace(gen_random_uuid()::text, '-', '')"); err != nil {
+		// Computers can have newer pages of the wiki, and newer issues, than the backup, so that they must not go on from there.
+		if _, err := tx.Exec(ctx, "UPDATE organizations SET wiki_tag = replace(gen_random_uuid()::text, '-', ''), board_tag = replace(gen_random_uuid()::text, '-', '')"); err != nil {
 			return err
 		}
 		// The same for bots. A chat may have moved since, so it belongs to the first computer that says that it holds it.

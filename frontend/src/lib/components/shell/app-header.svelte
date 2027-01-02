@@ -24,6 +24,7 @@
 	import { projects } from '#lib/state/projects.svelte.ts';
 	import { screenSharing } from '#lib/state/screen-sharing.svelte.ts';
 	import { shell } from '#lib/state/shell.svelte.ts';
+	import { boards } from '#lib/state/board.svelte.ts';
 	import { wiki } from '#lib/state/wiki.svelte.ts';
 	import { t, type Key } from '#lib/domain/i18n/index.ts';
 
@@ -80,6 +81,10 @@
 		<h2 class="min-w-0 flex-1 truncate text-sm font-medium">{t('Wiki')}{#if wiki.name}<span class="text-muted-foreground font-normal">{` · ${wiki.name}`}</span>{/if}</h2>
 		{@render followedBy()}
 		<Button variant="ghost" size="icon-sm" aria-label={t('Close the wiki')} title={t('Close the wiki')} onclick={() => (shell.wikiOpen = false)}><XIcon /></Button>
+	{:else if shell.boardOpen}
+		<h2 class="min-w-0 flex-1 truncate text-sm font-medium">{t('Board')}{#if boards.name}<span class="text-muted-foreground font-normal">{` · ${boards.name}`}</span>{/if}</h2>
+		{@render followedBy()}
+		<Button variant="ghost" size="icon-sm" aria-label={t('Close the board')} title={t('Close the board')} onclick={() => (shell.boardOpen = false)}><XIcon /></Button>
 	{:else if shell.botsOpen}
 		<h2 class="min-w-0 flex-1 truncate text-sm font-medium">{t('Bots')}</h2>
 		{@render followedBy()}

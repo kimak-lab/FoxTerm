@@ -41,3 +41,11 @@ GRANT UPDATE (body, change, gone) ON bots TO api_role;
 GRANT UPDATE (body, device, busy, heard, change, gone) ON bot_chats TO api_role;
 GRANT SELECT, INSERT, DELETE ON bot_items TO api_role;
 GRANT UPDATE (body, device, change) ON bot_items TO api_role;
+GRANT UPDATE (board) ON organizations TO api_role;
+GRANT SELECT, INSERT (org, id, key, name, change) ON boards TO api_role;
+GRANT UPDATE (name, next, change) ON boards TO api_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON board_columns, board_labels TO api_role;
+GRANT SELECT, INSERT (org, id, board, number, kind, title, body, col, assignee, assignee_name, priority, points, epic, labels, due, place, change, done) ON issues TO api_role;
+-- Not number, revision, creator, editor, or gone: those are for the functions, as with the wiki.
+GRANT UPDATE (kind, title, body, col, assignee, assignee_name, priority, points, epic, labels, due, place, change, done, deleted, deleted_by) ON issues TO api_role;
+GRANT SELECT ON issue_comments, issue_images, issue_events TO api_role;

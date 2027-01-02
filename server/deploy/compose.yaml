@@ -66,6 +66,7 @@ services:
       FOXTERM_RELAY_SOCKET: /run/foxterm-relay/api.sock
       FOXTERM_LOG_DAYS:
       FOXTERM_WIKI_MB:
+      FOXTERM_BOARD_MB:
       FOXTERM_BOTS_MB:
     ports: ["${FOXTERM_PORT:-443}:443/tcp", "${FOXTERM_PORT:-443}:443/udp"]
     volumes: ["tls:/var/lib/foxterm/tls", "run:/run/foxterm", "relay:/run/foxterm-relay"]

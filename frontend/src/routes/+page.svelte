@@ -1,6 +1,7 @@
 <script lang="ts">
 	import FolderPlusIcon from '@lucide/svelte/icons/folder-plus';
 	import { SvelteSet } from 'svelte/reactivity';
+	import BoardPage from '#lib/components/board/board-page.svelte';
 	import BotsPage from '#lib/components/bots/bots-page.svelte';
 	import BrowserPanel from '#lib/components/browser/browser-panel.svelte';
 	import FilesPanel from '#lib/components/files/files-panel.svelte';
@@ -19,6 +20,7 @@
 	import { reporter, visibleTerminals } from '#lib/domain/visible.ts';
 	import { RemoteComputersService, SessionService } from '#lib/infra/backend.ts';
 	import { on } from '#lib/infra/events.ts';
+	import { boards } from '#lib/state/board.svelte.ts';
 	import { bots } from '#lib/state/bots.svelte.ts';
 	import { browserPanel } from '#lib/state/browser-panel.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
@@ -52,6 +54,7 @@
 	$effect(() => settings.connect());
 	$effect(() => browserUses.connect());
 	$effect(() => checks.connect());
+	$effect(() => void boards.find());
 	$effect(() => bots.connect());
 	$effect(() => presence.connect());
 	$effect(() => controls.connect());
@@ -119,6 +122,8 @@
 				<SettingsPage onupdate={() => shell.update()} />
 			{:else if shell.wikiOpen}
 				<WikiPage />
+			{:else if shell.boardOpen}
+				<BoardPage />
 			{:else if shell.botsOpen}
 				<BotsPage />
 			{:else}

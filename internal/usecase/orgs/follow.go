@@ -49,10 +49,10 @@ type Sharing interface {
 	Good(org string, der []byte) bool
 }
 
-// Wiki keeps the wikis of organizations on this computer. It is package wiki.
+// Wiki keeps the wikis of organizations on this computer. It is package wiki. Package board does the same for the boards.
 type Wiki interface {
-	// News passes on api.Versions.Wiki, which is nil from a server without wikis, or why the server has not answered. It
-	// returns at once: nothing may hold up the news about who was removed.
+	// News passes on api.Versions.Wiki, or Boards. It is nil from a server without them. Otherwise err is why the server has not
+	// answered. It returns at once: nothing may hold up the news about who was removed.
 	News(account string, versions map[string]string, err error)
 	// Keep removes all of an account but these organizations, and Only all but these accounts.
 	Keep(account string, orgs ...string) error
@@ -293,10 +293,14 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) follow(ctx context.Context, account string) {
 	seen := map[string]string{}
 	wiki := map[string]string{} // not nil, so that the server tells about it
-	bots := new(string)         // the same
-	tidied := "\x00"            // for which organizations the wikis were tidied up
+	var boards map[string]string
+	if s.cfg.Boards != nil {
+		boards = map[string]string{}
+	}
+	bots := new(string) // the same
+	tidied := "\x00"    // for which organizations the wikis were tidied up
 	for attempt := 0; ctx.Err() == nil; {
-		now, err := get[api.Versions](ctx, s, account, "POST", api.PathWatch, api.Versions{Organizations: seen, Wiki: wiki, Bots: bots})
+		now, err := get[api.Versions](ctx, s, account, "POST", api.PathWatch, api.Versions{Organizations: seen, Wiki: wiki, Boards: boards, Bots: bots})
 		if ctx.Err() != nil {
 			return
 		}
@@ -305,8 +309,8 @@ func (s *Service) follow(ctx context.Context, account string) {
 		if err == nil {
 			seen, err = s.took(ctx, account, seen, now.Organizations)
 			// Only after that: files that cannot be deleted must not hold up who was removed, or the certificates.
-			if ids := s.organizationsOf(account); s.cfg.Wiki != nil && ctx.Err() == nil && tidied != strings.Join(ids, " ") {
-				if e := s.cfg.Wiki.Keep(account, ids...); e != nil {
+			if ids := s.organizationsOf(account); ctx.Err() == nil && tidied != strings.Join(ids, " ") {
+				if e := s.keep(account, ids...); e != nil {
 					err = errors.Join(err, e)
 				} else {
 					tidied = strings.Join(ids, " ")
@@ -315,6 +319,9 @@ func (s *Service) follow(ctx context.Context, account string) {
 		}
 		if s.cfg.Wiki != nil && ctx.Err() == nil {
 			s.cfg.Wiki.News(account, now.Wiki, silent) // after took, which forgets the organizations that the user has left
+		}
+		if s.cfg.Boards != nil && ctx.Err() == nil {
+			s.cfg.Boards.News(account, now.Boards, silent)
 		}
 		if s.cfg.Bots != nil && ctx.Err() == nil {
 			s.cfg.Bots.News(account, now.Bots, silent)
@@ -326,6 +333,9 @@ func (s *Service) follow(ctx context.Context, account string) {
 			}
 			if wiki = now.Wiki; wiki == nil {
 				wiki = map[string]string{}
+			}
+			if boards = now.Boards; boards == nil && s.cfg.Boards != nil {
+				boards = map[string]string{}
 			}
 			continue
 		}

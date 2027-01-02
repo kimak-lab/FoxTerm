@@ -29,7 +29,9 @@ const (
 	// remember is how long the way that has worked is taken without trying again. A laptop changes its network.
 	remember = 10 * time.Minute
 	timeout  = 20 * time.Second
-	maxBody  = 4 << 20
+	// imageTimeout is for an image of an issue, which is large.
+	imageTimeout = time.Minute
+	maxBody      = 4 << 20
 )
 
 // Client implements org.Server. It prefers HTTP/3, and uses HTTPS where UDP is blocked.
@@ -137,7 +139,11 @@ func (c *Client) About(ctx context.Context, address string) (api.Server, error) 
 }
 
 func (c *Client) Call(ctx context.Context, address string, as org.Credentials, method, path string, in, out any) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	limit := timeout
+	if strings.HasSuffix(path, "/images") || strings.Contains(path, "/images/") {
+		limit = imageTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	client, _, err := c.find(ctx, address)
 	if err == nil {
@@ -236,5 +242,5 @@ func explain(address string, err error) error {
 	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
 		return fmt.Errorf("The certificate of %s is not trusted: %w", address, err)
 	}
-	return fmt.Errorf("Cannot reach %s: %w", address, err)
+	return &org.Unreachable{Err: fmt.Errorf("Cannot reach %s: %w", address, err)}
 }

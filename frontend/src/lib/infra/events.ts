@@ -11,6 +11,10 @@ type ByComputer<T> = Partial<Record<string, T[] | null>> | null;
 
 /** What the app sends with each event. A list or map that is empty can be null. */
 interface AppEvents {
+	/** Something on a board has changed. */
+	board: Place;
+	/** How many issues and images of an export are written. */
+	'board-export': { done: number; all: number };
 	/** The bots and their chats have changed. */
 	bots: BotOverview;
 	/** There is more in the chat that the page has opened. */

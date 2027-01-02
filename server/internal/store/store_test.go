@@ -56,6 +56,16 @@ func setup(t *testing.T) (*Store, *pgx.Conn, string) {
 		INSERT INTO wiki_pages (org, id, parent, place, title, body, change, deleted, deleted_with) VALUES ('a', 'w-old', 'w-a', 1, 'Old', '', 2, now() - '29 days'::interval, 'w-old');
 		INSERT INTO wiki_revisions (org, page, number, person, editor, title, body, size) SELECT o, 'w-' || o, n, 'sari', 'Name sari', 'Of ' || o, 'Text', 200 FROM unnest(ARRAY['a', 'b']) o, generate_series(1, 2) n;
 		UPDATE organizations SET wiki = 2, wiki_size = 400;
+		INSERT INTO boards (org, id, key, name, next, change) SELECT o, 'bd-' || o, 'SHOP', 'Shop', 3, 1 FROM unnest(ARRAY['a', 'b']) o;
+		INSERT INTO board_columns (org, board, id, name, kind, place) SELECT o, 'bd-' || o, k || '-' || o, k, k, 0 FROM unnest(ARRAY['a', 'b']) o, unnest(ARRAY['todo', 'done']) k;
+		INSERT INTO board_labels (org, board, id, name, color) SELECT o, 'bd-' || o, 'lb-' || o, 'Payment', 'red' FROM unnest(ARRAY['a', 'b']) o;
+		INSERT INTO issues (org, id, board, number, kind, title, body, col, priority, labels, place, change) SELECT o, 'is-' || o, 'bd-' || o, 1, 'task', 'Of ' || o, 'Text', 'todo-' || o, 'medium', ARRAY['lb-' || o], 1, 2 FROM unnest(ARRAY['a', 'b']) o;
+		INSERT INTO issues (org, id, board, number, kind, title, body, col, priority, place, change, deleted) VALUES ('a', 'is-old', 'bd-a', 2, 'task', 'Old', '', 'todo-a', 'medium', 2, 3, now() - '29 days'::interval);
+		INSERT INTO issue_comments (org, id, issue, person, author, body, change) SELECT o, 'co-' || o, 'is-' || o, 'sari', 'Name sari', 'Comment', 4 FROM unnest(ARRAY['a', 'b']) o;
+		INSERT INTO issue_images (org, id, board, issue, name, type, width, height, person, change, data) SELECT o, 'im-' || o, 'bd-' || o, 'is-' || o, 'x', 'image/png', 1, 1, 'sari', 5, '\x00ff0a5c' FROM unnest(ARRAY['a', 'b']) o;
+		INSERT INTO issue_images (org, id, board, name, type, width, height, person, data) VALUES ('a', 'im-new', 'bd-a', 'x', 'image/png', 1, 1, 'sari', '\x00');
+		INSERT INTO issue_events (org, issue, number, person, name, part, size) SELECT o, 'is-' || o, 1, 'sari', 'Name sari', 'created', 200 FROM unnest(ARRAY['a', 'b']) o;
+		UPDATE organizations SET board = 5, board_size = 812;
 		INSERT INTO bot_owners (person, change, size) SELECT p, 3, 100 FROM unnest(ARRAY['rani', 'budi']) p;
 		INSERT INTO bots (person, id, body, change) SELECT p, 'bot-' || p, '{}', 1 FROM unnest(ARRAY['rani', 'budi']) p;
 		INSERT INTO bot_chats (person, id, bot, body, device, busy, change) SELECT p, 'chat-' || p, 'bot-' || p, '{}', 'pc-' || p, true, 2 FROM unnest(ARRAY['rani', 'budi']) p;
@@ -89,6 +99,7 @@ func TestSees(t *testing.T) {
 	all := map[string]string{"persons": "id", "devices": "id", "operators": "person", "organizations": "id", "members": "id", "invitations": "id", "revoked": "id", "hosts": "device", "shares": "project",
 		"groups": "id", "group_members": "member", "group_shares": "project", "policies": "org", "log": "event",
 		"directories": "org", "directory_users": "id", "directory_groups": "id", "directory_group_members": "user_id", "wiki_pages": "id", "wiki_revisions": "page",
+		"boards": "id", "board_columns": "id", "board_labels": "id", "issues": "id", "issue_comments": "id", "issue_images": "id", "issue_events": "issue",
 		"bot_owners": "person", "bots": "id", "bot_chats": "id", "bot_items": "chat"}
 	for _, c := range []struct {
 		name  string
@@ -98,11 +109,11 @@ func TestSees(t *testing.T) {
 		{"nobody", Scope{}, nil},
 		{"only an organization", Scope{Org: "a"}, nil},
 		{"rani", Scope{Person: "rani"}, map[string]string{"bot_owners": "rani", "bots": "bot-rani", "bot_chats": "chat-rani", "bot_items": "chat-rani", "persons": "rani", "devices": "pc-rani", "organizations": "a", "members": "a-rani", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "directory_groups": "d-a"}},
-		{"ali in a", Scope{Person: "ali", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali", "directory_groups": "d-a"}},
-		{"rani in a", Scope{Person: "rani", Org: "a"}, map[string]string{"bot_owners": "rani", "bots": "bot-rani", "bot_chats": "chat-rani", "bot_items": "chat-rani", "wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali by-rani", "directory_groups": "d-a", "directories": "a", "directory_users": "u-ali u-new"}},
+		{"ali in a", Scope{Person: "ali", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "boards": "bd-a", "board_columns": "done-a todo-a", "board_labels": "lb-a", "issues": "is-a is-old", "issue_comments": "co-a", "issue_images": "im-a im-new", "issue_events": "is-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali", "directory_groups": "d-a"}},
+		{"rani in a", Scope{Person: "rani", Org: "a"}, map[string]string{"bot_owners": "rani", "bots": "bot-rani", "bot_chats": "chat-rani", "bot_items": "chat-rani", "wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "boards": "bd-a", "board_columns": "done-a todo-a", "board_labels": "lb-a", "issues": "is-a is-old", "issue_comments": "co-a", "issue_images": "im-a im-new", "issue_events": "is-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "log": "by-ali by-rani", "directory_groups": "d-a", "directories": "a", "directory_users": "u-ali u-new"}},
 		{"rani tries b", Scope{Person: "rani", Org: "b"}, map[string]string{"bot_owners": "rani", "bots": "bot-rani", "bot_chats": "chat-rani", "bot_items": "chat-rani", "persons": "rani", "devices": "pc-rani", "organizations": "a", "members": "a-rani", "revoked": "gone-a", "hosts": "pc-rani", "shares": "to-ali to-sari", "groups": "d-a g-a", "group_members": "a-ali", "group_shares": "to-g-a", "policies": "a", "directory_groups": "d-a"}},
-		{"sari in a", Scope{Person: "sari", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a b", "members": "a-ali a-rani a-sari b-sari", "invitations": "inv-a", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "directory_groups": "d-a d-b"}},
-		{"sari in b", Scope{Person: "sari", Org: "b"}, map[string]string{"wiki_pages": "w-b", "wiki_revisions": "w-b w-b", "persons": "budi sari", "devices": "pc-budi pc-sari", "organizations": "a b", "members": "a-sari b-budi b-sari", "invitations": "inv-b inv-old", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "log": "by-budi by-sari", "directory_groups": "d-a d-b", "directory_users": "u-budi"}},
+		{"sari in a", Scope{Person: "sari", Org: "a"}, map[string]string{"wiki_pages": "w-a w-old", "wiki_revisions": "w-a w-a", "boards": "bd-a", "board_columns": "done-a todo-a", "board_labels": "lb-a", "issues": "is-a is-old", "issue_comments": "co-a", "issue_images": "im-a im-new", "issue_events": "is-a", "persons": "ali rani sari", "devices": "pc-ali pc-rani pc-sari", "organizations": "a b", "members": "a-ali a-rani a-sari b-sari", "invitations": "inv-a", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "directory_groups": "d-a d-b"}},
+		{"sari in b", Scope{Person: "sari", Org: "b"}, map[string]string{"wiki_pages": "w-b", "wiki_revisions": "w-b w-b", "boards": "bd-b", "board_columns": "done-b todo-b", "board_labels": "lb-b", "issues": "is-b", "issue_comments": "co-b", "issue_images": "im-b", "issue_events": "is-b", "persons": "budi sari", "devices": "pc-budi pc-sari", "organizations": "a b", "members": "a-sari b-budi b-sari", "invitations": "inv-b inv-old", "revoked": "gone-a gone-b", "hosts": "pc-budi pc-rani pc-sari", "shares": "b-to-sari to-sari", "groups": "d-a d-b g-a g-b", "group_members": "a-ali b-sari", "group_shares": "to-g-b", "policies": "a b", "log": "by-budi by-sari", "directory_groups": "d-a d-b", "directory_users": "u-budi"}},
 		{"directory", Scope{Org: "a", Directory: "dir-a"}, map[string]string{"persons": "ali rani sari", "organizations": "a", "members": "a-ali a-rani a-sari", "invitations": "inv-a", "revoked": "gone-a", "groups": "d-a", "group_members": "a-ali",
 			"directories": "a", "directory_users": "u-ali u-new", "directory_groups": "d-a", "directory_group_members": "u-new"}},
 		{"directory tries b", Scope{Org: "b", Directory: "dir-a"}, nil},
@@ -231,6 +242,34 @@ func TestCannotChange(t *testing.T) {
 		"a wiki without a limit":           {rani, `UPDATE organizations SET wiki_size = 0`},
 		"directory reads or writes a wiki": {directory, `UPDATE wiki_pages SET body = 'x'`},
 		"operator writes a wiki":           {op, `UPDATE wiki_pages SET body = 'x'`},
+		"a member makes a board":           {Scope{Person: "ali", Org: "a"}, `INSERT INTO boards (org, id, key, name, change) VALUES ('a', 'x', 'X', 'x', 9)`},
+		"board in b":                       {rani, `INSERT INTO boards (org, id, key, name, change) VALUES ('b', 'x', 'X', 'x', 9)`},
+		"another key":                      {rani, `UPDATE boards SET key = 'X'`},
+		"column in b":                      {rani, `UPDATE board_columns SET name = 'x' WHERE org = 'b'`},
+		"column into b":                    {rani, `UPDATE board_columns SET org = 'b', board = 'bd-b' WHERE id = 'done-a'`},
+		"label of b":                       {rani, `DELETE FROM board_labels WHERE org = 'b'`},
+		"issue in b":                       {rani, `INSERT INTO issues (org, id, board, number, kind, title, body, col, priority, place, change) VALUES ('b', 'x', 'bd-b', 9, 'task', 'x', 'x', 'todo-b', 'low', 1, 9)`},
+		"issue of b":                       {rani, `UPDATE issues SET body = 'x' WHERE org = 'b'`},
+		"another number":                   {rani, `UPDATE issues SET number = 9`},
+		"name of who wrote an issue":       {rani, `UPDATE issues SET editor = 'x'`},
+		"forget an issue":                  {rani, `DELETE FROM issues`},
+		"write an issue in b":              {rani, `SELECT write_issue('b', 'is-b', '', 'text', '', '', '', '', '')`},
+		"change what was done":             {rani, `UPDATE issue_events SET name = 'x'`},
+		"forget what was done":             {rani, `DELETE FROM issue_events`},
+		"comment as another":               {rani, `INSERT INTO issue_comments (org, id, issue, person, author, body, change) VALUES ('a', 'x', 'is-a', 'ali', 'x', 'x', 9)`},
+		"comment in b":                     {rani, `SELECT write_comment('b', 'is-b', 'x', '', 'x')`},
+		"change a comment without asking":  {rani, `UPDATE issue_comments SET body = 'x'`},
+		"image in b":                       {rani, `SELECT add_image('b', 'bd-b', 'x', 'x', 'image/png', 1, 1, 'x')`},
+		"change an image":                  {rani, `UPDATE issue_images SET data = 'x'`},
+		"drop an image without asking":     {rani, `SELECT drop_images('a', '{im-a}')`},
+		"a member wipes an image":          {Scope{Person: "ali", Org: "a"}, `SELECT wipe_image('a', 'im-a')`},
+		"an Owner wipes an image of b":     {rani, `SELECT wipe_image('b', 'im-b')`},
+		"a member wipes a board":           {Scope{Person: "ali", Org: "a"}, `SELECT wipe_board('a', 'bd-a')`},
+		"an Owner wipes a board of b":      {rani, `SELECT wipe_board('b', 'bd-b')`},
+		"a member empties a column":        {Scope{Person: "ali", Org: "a"}, `SELECT empty_column('a', 'bd-a', 'todo-a', 'done-a')`},
+		"boards without a limit":           {rani, `UPDATE organizations SET board_size = 0`},
+		"directory writes an issue":        {directory, `UPDATE issues SET body = 'x'`},
+		"operator writes an issue":         {op, `UPDATE issues SET body = 'x'`},
 		"bot of another":                   {Scope{Person: "ali", Org: "a"}, `UPDATE bots SET body = 'x'`},
 		"chat of another":                  {Scope{Person: "ali", Org: "a"}, `UPDATE bot_chats SET device = 'pc-ali'`},
 		"message in a chat of another":     {Scope{Person: "ali", Org: "a"}, `INSERT INTO bot_items (person, chat, id, body, device, change) VALUES ('rani', 'chat-rani', 2, '{}', 'pc-ali', 9)`},
@@ -442,5 +481,54 @@ func TestWikiTrash(t *testing.T) {
 	}
 	if got, err := s.texts(ctx, Scope{Person: "ali", Org: "a"}, "SELECT id || ' ' || title || ' ' || gone || ' ' || change FROM wiki_pages ORDER BY id"); err != nil || strings.Join(got, ", ") != "w-a Of a false 1, w-old  true 3" {
 		t.Error(got, err)
+	}
+}
+
+// The same for issues, and images that no text has go away after a day. Nobody can change what another one has said.
+func TestBoardTrash(t *testing.T) {
+	s, owner, _ := setup(t)
+	ctx := t.Context()
+	ask := func(scope Scope, q string) (out string) {
+		t.Helper()
+		if err := s.In(ctx, scope, func(tx pgx.Tx) error { return tx.QueryRow(ctx, "SELECT ("+q+")::text").Scan(&out) }); err != nil {
+			t.Fatal(q, err)
+		}
+		return out
+	}
+	ali, rani, sari := Scope{Person: "ali", Org: "a"}, Scope{Person: "rani", Org: "a"}, Scope{Person: "sari", Org: "a"}
+	for name, scope := range map[string]Scope{"nobody": {}, "a member": ali, "somebody in b": {Person: "budi", Org: "b"}, "somebody who says to be in a": {Person: "budi", Org: "a"}} {
+		if n := ask(scope, "SELECT wipe_issues('a', '{is-a,is-old}')"); n != "0" {
+			t.Errorf("%s has wiped %s issues", name, n)
+		}
+	}
+	for q, scope := range map[string]Scope{"SELECT edit_comment('a', 'co-a', 'x', '{}')": rani, "SELECT wipe_comment('a', 'co-a')": ali} {
+		if got := ask(scope, q); got != "false" {
+			t.Error(q, got)
+		}
+	}
+	if a, b := ask(Scope{}, "SELECT empty_board_trash()"), ask(Scope{}, "SELECT forget_images()"); a != "0" || b != "0" {
+		t.Error("too early:", a, b)
+	}
+	if _, err := owner.Exec(ctx, "UPDATE issues SET deleted = now() - '31 days'::interval WHERE id = 'is-old'; UPDATE issue_images SET time = now() - '25 hours'::interval"); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"1", "0"} {
+		if a, b := ask(Scope{}, "SELECT empty_board_trash()"), ask(Scope{}, "SELECT forget_images()"); a != want || b != want {
+			t.Error(a, b, "instead of", want)
+		}
+	}
+	// The one in an issue stays, until its issue or comment goes.
+	if got := ask(sari, "SELECT string_agg(id, ' ') FROM issue_images"); got != "im-a" {
+		t.Error("images:", got)
+	}
+	if got := ask(ali, "SELECT title || '|' || gone || '|' || change || '|' || number FROM issues WHERE id = 'is-old'"); got != "|true|6|2" {
+		t.Error(got)
+	}
+	// Nothing counts anymore once a board is gone.
+	if n := ask(rani, "SELECT wipe_board('a', 'bd-a')"); n != "1" {
+		t.Error("wiped", n)
+	}
+	if got := ask(rani, "SELECT (SELECT count(*) FROM issues) + (SELECT count(*) FROM issue_comments) + (SELECT count(*) FROM issue_images) + (SELECT count(*) FROM issue_events) + (SELECT count(*) FROM board_columns)"); got != "0" {
+		t.Error("left:", got)
 	}
 }

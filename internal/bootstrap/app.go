@@ -175,12 +175,13 @@ func runApp(build Build) error {
 		Screen: shared, ClipFiles: copied, Editors: editorhost.System{Env: env}, Sharing: sharing.gate(),
 	})
 	sharing.remote = remote
+	clipboard := ui.Clipboard()
 	computers := client.NewComputers(client.ComputersConfig{
 		Folder: vault, App: build.Version, Open: client.Dial,
 		OnOutput: window.Output, OnChange: window.ComputersChanged, OnProjects: window.ProjectsOf,
 		OnPresence: window.PeopleChanged, OnControl: window.ControlChanged, OnControlNews: window.News,
 		OnDraft:   window.Draft,
-		Clipboard: ui.Clipboard(), ClipFiles: copied, Internet: sharing.internet(),
+		Clipboard: clipboard, ClipFiles: copied, Internet: sharing.internet(),
 	})
 	sharing.computers = computers
 	gate, err := newGate(gateParts{
@@ -199,6 +200,8 @@ func runApp(build Build) error {
 		Guests:        sharing.guests,
 		OrgComputers:  sharing.others,
 		Wiki:          sharing.wiki,
+		Boards:        sharing.boards,
+		Clipboard:     clipboard,
 		Relays:        sharing.relays,
 		Terminals:     client.NewTerminals(manager, sessions.NewWindow(manager, window.Output), files.System{}, computers, sharing.others),
 		Checks:        checked,

@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"cmp"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
@@ -430,11 +431,19 @@ func TestOtherOrganization(t *testing.T) {
 	do[any](t, rani, "DELETE", path(api.PathWikiPage, a, pages[1]), nil)
 	tag := do[api.WikiChanges](t, rani, "GET", path(api.PathWiki, a), nil).Tag
 	do[api.WikiSaved](t, rani, "PUT", path(api.PathWikiPage, a, pages[0]), api.SaveWikiPage{Tag: tag, Base: 1, Title: "Secret", Body: "new"})
+	shop, secret, trashed, said, shot := newBoard(t, rani, a, "SHOP"), rand.Text(), rand.Text(), rand.Text(), rand.Text()
+	do[any](t, rani, "POST", path(api.PathBoardImages, a, shop.ID), api.NewImage{ID: shot, Name: "x.png", Data: picture(t, 2, 2)})
+	do[api.IssueAdded](t, rani, "POST", path(api.PathBoardIssues, a, shop.ID), api.NewIssue{ID: secret, Kind: api.Task, Title: "Secret", Column: shop.Columns[0].ID, Body: "![x](image:" + shot + ")"})
+	do[api.IssueAdded](t, rani, "POST", path(api.PathBoardIssues, a, shop.ID), api.NewIssue{ID: trashed, Kind: api.Task, Title: "Trashed secret", Column: shop.Columns[0].ID})
+	do[any](t, rani, "DELETE", path(api.PathIssue, a, trashed), nil)
+	do[any](t, rani, "POST", path(api.PathComments, a, secret), api.NewComment{ID: said, Body: "Secret"})
+	now := do[api.BoardChanges](t, rani, "GET", path(api.PathBoards, a), nil)
 	bot, chat := rand.Text(), rand.Text()
 	do[any](t, rani, "PUT", path(api.PathBot, bot), api.SaveBot{Body: text("Secret")})
 	do[any](t, rani, "POST", path(api.PathBotChat, chat), api.PushBotChat{Bot: bot, Body: text("Secret"), Items: []api.BotItem{{ID: 1, Body: text("Secret")}}})
 	state := func() string {
 		out, _ := json.Marshal([]any{details(t, rani, a), do[api.BotChanges](t, rani, "GET", api.PathBots, nil), do[api.BotItems](t, rani, "GET", path(api.PathBotItems, chat)+"?all=1", nil), do[api.WikiChanges](t, rani, "GET", path(api.PathWiki, a), nil),
+			do[api.BoardChanges](t, rani, "GET", path(api.PathBoards, a), nil), do[[]api.IssueTrashed](t, rani, "GET", path(api.PathBoardTrash, a), nil), do[[]api.IssueEvent](t, rani, "GET", path(api.PathIssueEvents, a, secret), nil),
 			do[[]api.WikiTrashed](t, rani, "GET", path(api.PathWikiTrash, a), nil), do[api.WikiRevision](t, rani, "GET", path(api.PathWikiRevision, a, pages[0], "1"), nil)})
 		return string(out)
 	}
@@ -443,7 +452,8 @@ func TestOtherOrganization(t *testing.T) {
 	requests := map[string]struct {
 		body any
 		id   string
-		own  bool // it is not about an organization, so there is nothing to try
+		last string // instead of a revision
+		own  bool   // it is not about an organization, so there is nothing to try
 	}{
 		"GET " + api.PathMe: {own: true}, "DELETE " + api.PathMe: {own: true}, "POST " + api.PathOperator: {own: true},
 		"POST " + api.PathInvitation: {own: true}, "POST " + api.PathAccept: {own: true},
@@ -489,6 +499,27 @@ func TestOtherOrganization(t *testing.T) {
 		"GET " + api.PathWikiRevision:     {id: pages[0]},
 		"DELETE " + api.PathWikiRevision:  {id: pages[0]},
 		"POST " + api.PathWikiLog:         {body: api.WikiEvent{Event: api.WikiExport}},
+		"GET " + api.PathBoards:           {},
+		"POST " + api.PathBoards:          {body: api.NewBoard{ID: rand.Text(), Key: "NEW", Name: "x", Columns: columns()}},
+		"PUT " + api.PathBoard:            {id: shop.ID, body: api.SaveBoard{Tag: now.Tag, Base: now.Boards[0].Change, Name: "x", Columns: shop.Columns}},
+		"DELETE " + api.PathBoard:         {id: shop.ID},
+		"POST " + api.PathBoardLabels:     {id: shop.ID, body: api.BoardLabel{ID: rand.Text(), Name: "x", Color: "red"}},
+		"POST " + api.PathBoardIssues:     {id: shop.ID, body: api.NewIssue{ID: rand.Text(), Kind: api.Epic, Title: "x"}},
+		"POST " + api.PathBoardMove:       {id: shop.ID, body: api.MoveIssues{Issues: []api.MovedIssue{{ID: secret, From: shop.Columns[0].ID}}, To: shop.Columns[1].ID}},
+		"POST " + api.PathBoardImages:     {id: shop.ID, body: api.NewImage{ID: rand.Text(), Name: "x", Data: picture(t, 1, 1)}},
+		"GET " + api.PathBoardTrash:       {},
+		"POST " + api.PathBoardLog:        {body: api.BoardEvent{Event: api.BoardExport}},
+		"PATCH " + api.PathIssue:          {id: secret, body: api.ChangeIssue{Tag: now.Tag, Text: &api.IssueText{Base: 1, Title: "x"}}},
+		"DELETE " + api.PathIssue:         {id: secret},
+		"POST " + api.PathIssueRestore:    {id: trashed},
+		"DELETE " + api.PathIssueForever:  {id: trashed},
+		"GET " + api.PathIssueEvents:      {id: secret},
+		"GET " + api.PathIssueEvent:       {id: secret},
+		"POST " + api.PathComments:        {id: secret, body: api.NewComment{ID: rand.Text(), Body: "x"}},
+		"PUT " + api.PathComment:          {id: secret, last: said, body: api.SaveComment{Body: "x"}},
+		"DELETE " + api.PathComment:       {id: secret, last: said},
+		"GET " + api.PathImage:            {id: shot},
+		"DELETE " + api.PathImage:         {id: shot},
 		"GET " + api.PathHosts:            {},
 		"GET " + api.PathBots:             {own: true},
 		"PUT " + api.PathBot:              {own: true}, // the same ID is another bot for each person, see TestBots
@@ -512,8 +543,9 @@ func TestOtherOrganization(t *testing.T) {
 			continue
 		}
 		method, pattern, _ := strings.Cut(p, " ")
-		try := func(org, id string) (int, string) {
-			ids := []string{org, id, "1"} // the last one is a revision of a wiki
+		var try func(org, id string) (int, string)
+		try = func(org, id string) (int, string) {
+			ids := []string{org, id, cmp.Or(c.last, "1")} // the last one is a revision of a wiki
 			if !strings.Contains(pattern, "{org}") {
 				ids = ids[1:]
 			}
@@ -523,6 +555,10 @@ func TestOtherOrganization(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer res.Body.Close()
+			if res.StatusCode == http.StatusTooManyRequests { // there are many to try
+				time.Sleep(200 * time.Millisecond)
+				return try(org, id)
+			}
 			text, _ := io.ReadAll(res.Body)
 			return res.StatusCode, string(text)
 		}

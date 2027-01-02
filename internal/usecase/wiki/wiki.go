@@ -13,14 +13,14 @@ import (
 
 	"foxterm/internal/domain/org"
 	"foxterm/internal/domain/wiki"
+	"foxterm/internal/usecase/mirror"
 	"foxterm/protocol/api"
 )
 
 // checkedEvery is how often the time of the last answer is written down if nothing else is.
 const checkedEvery = 10 * time.Minute
 
-// retryAfter is the time between attempts to get what is new. The last one repeats.
-var retryAfter = []time.Duration{time.Second, 2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}
+var retryAfter = mirror.RetryAfter
 
 var (
 	errOrder = errors.New("The server sent the pages of the wiki in the wrong order.")
@@ -52,23 +52,20 @@ type Config struct {
 }
 
 type Service struct {
-	cfg     Config
-	ctx     context.Context
-	stop    context.CancelFunc
-	running sync.WaitGroup
+	cfg      Config
+	follower *mirror.Follower
 
-	mu    sync.Mutex
-	ended bool
-	wikis map[wiki.Place]*one
-	// silent has the accounts whose server has not answered, and old those whose server has no wikis.
-	silent, old map[string]bool
-	imports     map[string]*importing
+	mu      sync.Mutex
+	ended   bool
+	wikis   map[wiki.Place]*one
+	imports map[string]*importing
 	// questions has the last one of each agent, see Agent.Key.
 	questions map[string]*question
 }
 
 // one is a wiki. Its lock is for all but pulling, and is never held during a request.
 type one struct {
+	s     *Service
 	place wiki.Place
 	pull  sync.Mutex // one after the other
 
@@ -79,9 +76,7 @@ type one struct {
 	index   wiki.Index
 	drafts  map[string]wiki.Draft
 	older   map[string]api.WikiPage // from before a restore
-	want    string                  // see api.Versions
-	looping bool
-	kept    time.Time // the Checked on the disk
+	kept    time.Time               // the Checked on the disk
 	problem string
 }
 
@@ -101,9 +96,7 @@ func New(cfg Config) *Service {
 	if cfg.AskWait == 0 {
 		cfg.AskWait = 50 * time.Second
 	}
-	s := &Service{questions: map[string]*question{}, cfg: cfg, wikis: map[wiki.Place]*one{}, silent: map[string]bool{}, old: map[string]bool{}, imports: map[string]*importing{}}
-	s.ctx, s.stop = context.WithCancel(context.Background())
-	return s
+	return &Service{questions: map[string]*question{}, cfg: cfg, follower: mirror.New(retryAfter), wikis: map[wiki.Place]*one{}, imports: map[string]*importing{}}
 }
 
 // Close ends what is under way.
@@ -111,8 +104,7 @@ func (s *Service) Close() {
 	s.mu.Lock()
 	s.ended = true
 	s.mu.Unlock()
-	s.stop()
-	s.running.Wait()
+	s.follower.Close()
 }
 
 func (s *Service) wiki(p wiki.Place) *one {
@@ -120,7 +112,7 @@ func (s *Service) wiki(p wiki.Place) *one {
 	defer s.mu.Unlock()
 	w := s.wikis[p]
 	if w == nil {
-		w = &one{place: p}
+		w = &one{s: s, place: p}
 		s.wikis[p] = w
 	}
 	return w
@@ -161,96 +153,43 @@ func (w *one) versionLocked() string { return w.copy.Version(strconv.FormatInt(w
 
 // News is what orgs.Service hears from a server.
 func (s *Service) News(account string, versions map[string]string, err error) {
-	s.mu.Lock()
-	silent, old := err != nil, err == nil && versions == nil
-	changed := s.silent[account] != silent || err == nil && s.old[account] != old
-	s.silent[account] = silent
-	if err == nil {
-		s.old[account] = old
-	}
-	var tell []wiki.Place
-	for p := range s.wikis {
-		if changed && p.Account == account {
-			tell = append(tell, p)
+	if s.follower.Heard(account, versions != nil, err) {
+		s.mu.Lock()
+		var tell []wiki.Place
+		for p := range s.wikis {
+			if p.Account == account {
+				tell = append(tell, p)
+			}
 		}
-	}
-	s.mu.Unlock()
-	for _, p := range tell {
-		s.cfg.OnChange(p.Account, p.Org)
+		s.mu.Unlock()
+		for _, p := range tell {
+			s.cfg.OnChange(p.Account, p.Org)
+		}
 	}
 	for id, version := range versions {
-		s.follow(s.wiki(wiki.Place{Account: account, Org: id}), version)
+		s.follower.Follow(s.wiki(wiki.Place{Account: account, Org: id}), version)
 	}
 }
 
-// follow gets what is new on its own, and tries again until it has that.
-func (s *Service) follow(w *one, version string) {
+// Version, Pull, and Checked are for mirror.Follower.
+func (w *one) Version() (version string, gone bool, err error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.want = version
-	if w.looping || w.gone {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ended {
-		return
-	}
-	w.looping = true
-	s.running.Go(func() {
-		for attempt := 0; ; attempt++ {
-			done, err := s.catchUp(w)
-			if done {
-				return
-			}
-			if err == nil {
-				attempt = -1
-				continue
-			}
-			select {
-			case <-time.After(retryAfter[min(attempt, len(retryAfter)-1)]):
-			case <-s.ctx.Done():
-			}
-		}
-	})
+	err = w.loadLocked(w.s.cfg.Store)
+	return w.versionLocked(), w.gone, err
 }
 
-// catchUp is done once the copy is as new as the server has said, and then nobody follows anymore.
-func (s *Service) catchUp(w *one) (done bool, err error) {
-	w.mu.Lock()
-	err = w.loadLocked(s.cfg.Store)
-	if w.gone || s.ctx.Err() != nil {
-		w.looping = false
-		w.mu.Unlock()
-		return true, nil
-	}
-	if err == nil && w.versionLocked() == w.want {
-		w.looping = false
-		s.checkedLocked(w)
-		w.mu.Unlock()
-		return true, nil
-	}
-	want := w.want
-	w.mu.Unlock()
-	if err != nil {
-		return false, err
-	}
-	if err := s.pull(s.ctx, w); err != nil {
-		return false, err
-	}
+func (w *one) Pull(ctx context.Context) error { return w.s.pull(ctx, w) }
+
+func (w *one) Checked() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	// The server can have said less than it has by now. What it has sent counts, so do not ask for ever.
-	if w.want == want {
-		w.want = w.versionLocked()
+	if w.gone {
+		return
 	}
-	return false, nil
-}
-
-func (s *Service) checkedLocked(w *one) {
-	w.copy.Checked = s.cfg.Now()
+	w.copy.Checked = w.s.cfg.Now()
 	if age := w.copy.Checked.Sub(w.kept); age >= checkedEvery || age < 0 {
-		if s.cfg.Store.Write(w.place, w.copy, nil) == nil {
+		if w.s.cfg.Store.Write(w.place, w.copy, nil) == nil {
 			w.kept = w.copy.Checked
 		}
 	}

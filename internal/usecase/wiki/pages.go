@@ -79,9 +79,7 @@ func (s *Service) Look(account, organization string) (View, error) {
 		v.Pages = append(v.Pages, Page{p.ID, p.Parent, p.Title, p.Editor, p.Agent, p.Edited, p.Revision, draft})
 	}
 	w.mu.Unlock()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	v.Old, v.Silent = s.old[account], s.silent[account]
+	v.Old, v.Silent = s.follower.State(account)
 	return v, nil
 }
 

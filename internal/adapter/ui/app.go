@@ -24,6 +24,7 @@ import (
 	"foxterm/internal/domain/notify"
 	"foxterm/internal/domain/session"
 	"foxterm/internal/domain/settings"
+	boards "foxterm/internal/usecase/board"
 	"foxterm/internal/usecase/bots"
 	"foxterm/internal/usecase/checks"
 	"foxterm/internal/usecase/guests"
@@ -75,6 +76,10 @@ type Parts struct {
 	Relays       *host.Relays
 	OrgComputers *client.OrgComputers
 	Wiki         *wikis.Service
+	// Boards is nil as long as they do not show.
+	Boards *boards.Service
+	// Clipboard is nil where the page gets images by itself.
+	Clipboard client.LocalClipboard
 	// FindFiles returns the files of a folder, and Watcher watches the ones that the user sees.
 	FindFiles func(ctx context.Context, dir string) (files.Found, error)
 	Watcher   files.Watcher
@@ -238,6 +243,7 @@ func (a *App) Open(parts Parts) error {
 				lang: a.prefs.lang, orgs: parts.Organizations, door: parts.Door, guests: parts.Guests, computers: parts.OrgComputers, host: parts.Host, relays: parts.Relays, screens: a.screens, projects: parts.Manager.Projects, modes: parts.Manager.Modes,
 			}),
 			application.NewService(&WikiService{lang: a.prefs.lang, wiki: parts.Wiki, emit: func(event string, data ...any) bool { return application.Get().Event.Emit(event, data...) }}),
+			application.NewService(&BoardService{lang: a.prefs.lang, boards: parts.Boards, emit: func(event string, data ...any) bool { return application.Get().Event.Emit(event, data...) }, clip: parts.Clipboard}),
 			application.NewService(&NotificationService{notifier: a.notices}),
 			application.NewService(&BrowserService{
 				browsers:    parts.Browsers,

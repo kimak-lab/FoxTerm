@@ -1,5 +1,7 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import CodeBlock from '#lib/components/wiki/code-block.svelte';
+	import { imageOf } from '#lib/domain/board.ts';
 	import { plainText, type Block, type Inline } from '#lib/domain/markdown.ts';
 	import { linkOf } from '#lib/domain/wiki.ts';
 	import { parseMarkdown } from '#lib/infra/markdown.ts';
@@ -12,11 +14,13 @@
 		onlink: (address: string, text: string) => void;
 		/** Whether there is a page with this ID. */
 		exists: (page: string) => boolean;
+		/** Shows an image that the text has as image:ID. Without this, it is only named. */
+		image?: Snippet<[id: string, name: string]>;
 	}
 
 	// Colleagues write these pages, and this window can type into terminals. Only the elements below are ever made, and
 	// never one from a string.
-	let { text, onlink, exists }: Props = $props();
+	let { text, onlink, exists, image }: Props = $props();
 
 	const blocks = $derived(parseMarkdown(text));
 	const alignment = { left: 'text-left', center: 'text-center', right: 'text-right' };
@@ -50,11 +54,13 @@
 {#snippet piece(i: Inline, inLink: boolean)}
 	{#if i.type === 'text'}{i.text}{:else if i.type === 'code'}<code class="bg-muted rounded px-1 py-0.5 font-mono text-[0.9em] wrap-anywhere">{i.text}</code
 		>{:else if i.type === 'strong'}<strong class="font-semibold">{@render inline(i.children, inLink)}</strong>{:else if i.type === 'em'}<em>{@render inline(i.children, inLink)}</em
-		>{:else if i.type === 'strike'}<s>{@render inline(i.children, inLink)}</s>{:else if i.type === 'break'}<br />{:else if i.type === 'image'}{@render picture(i.address, t('Picture: {name}', { name: i.text || i.address }), inLink)}{:else if i.type === 'link'}{#if inLink}{@render inline(i.children, true)}{:else}{@render link(i.address, plainText(i.children), i.children)}{/if}{/if}
+		>{:else if i.type === 'strike'}<s>{@render inline(i.children, inLink)}</s>{:else if i.type === 'break'}<br />{:else if i.type === 'image'}{@render picture(i.address, i.text, inLink)}{:else if i.type === 'link'}{#if inLink}{@render inline(i.children, true)}{:else}{@render link(i.address, plainText(i.children), i.children)}{/if}{/if}
 {/snippet}
 
-{#snippet picture(address: string, shown: string, inLink: boolean)}
-	{#if inLink}{shown}{:else}{@render link(address, shown, shown)}{/if}
+{#snippet picture(address: string, name: string, inLink: boolean)}
+	{const own = $derived(imageOf(address))}
+	{const shown = $derived(t('Picture: {name}', { name: name || address }))}
+	{#if inLink}{shown}{:else if image && own}{@render image(own, name)}{:else}{@render link(address, shown, shown)}{/if}
 {/snippet}
 
 {#snippet block(b: Block)}

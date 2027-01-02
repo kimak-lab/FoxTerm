@@ -23,11 +23,13 @@ import (
 	"foxterm/internal/adapter/ui"
 	"foxterm/internal/domain/org"
 	domain "foxterm/internal/domain/wiki"
+	"foxterm/internal/infra/boardfiles"
 	"foxterm/internal/infra/hostkeys"
 	"foxterm/internal/infra/local"
 	"foxterm/internal/infra/orgserver"
 	"foxterm/internal/infra/procenv"
 	"foxterm/internal/infra/wikifiles"
+	"foxterm/internal/usecase/board"
 	"foxterm/internal/usecase/bots"
 	"foxterm/internal/usecase/guests"
 	"foxterm/internal/usecase/orgs"
@@ -50,6 +52,7 @@ type team struct {
 	others *client.OrgComputers
 	relays *host.Relays // the ways in over the internet
 	wiki   *wiki.Service
+	boards *board.Service // nil as long as they do not show, see procenv.Boards
 	ways   *tickets
 
 	// door is locked while the user is in no organization, see apply.
@@ -92,17 +95,18 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, he
 		}
 	}
 	name := computerName()
+	call := func(ctx context.Context, account, method, path string, in, out any) error {
+		return t.orgs.Call(ctx, account, method, path, in, out)
+	}
+	refuse := func() error {
+		if refused != nil {
+			return refused // what it has is on this computer already
+		}
+		return t.refused()
+	}
 	t.wiki = wiki.New(wiki.Config{
 		Store: wikifiles.Store(filepath.Join(filepath.Dir(string(vault)), "wiki")), Folders: wikifiles.Folders{}, NewID: rand.Text, OnChange: window.WikiChanged,
-		Call: func(ctx context.Context, account, method, path string, in, out any) error {
-			return t.orgs.Call(ctx, account, method, path, in, out)
-		},
-		Refuse: func() error {
-			if refused != nil {
-				return refused // the pages are on this computer already
-			}
-			return t.refused()
-		},
+		Call: call, Refuse: refuse,
 		Home: t.wikiOf, OnQuestion: window.WikiAsks,
 		Agents: func(p domain.Place) error {
 			if t.guests != nil && t.guests.Policy(p.Account, p.Org).NoWikiAgents {
@@ -127,6 +131,13 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, he
 	}
 	if t.guests != nil {
 		cfg.Sharing = t.guests // otherwise an interface that is not nil
+	}
+	if procenv.Boards() {
+		t.boards = board.New(board.Config{
+			Store: boardfiles.New(filepath.Join(filepath.Dir(string(vault)), "boards")), Folders: boardfiles.Folders{}, NewID: rand.Text, OnChange: window.BoardChanged,
+			Call: call, Refuse: refuse,
+		})
+		cfg.Boards = t.boards
 	}
 	t.orgs = orgs.New(cfg)
 	if t.guests != nil {
@@ -390,6 +401,9 @@ func (t *team) close() {
 	}
 	t.running.Wait()
 	t.wiki.Close()
+	if t.boards != nil {
+		t.boards.Close()
+	}
 	t.relays.Close()
 	t.others.Close()
 }

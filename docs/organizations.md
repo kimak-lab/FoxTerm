@@ -18,7 +18,7 @@ This is a rule for how FoxTerm is used. It does not protect the files on your co
 
 ## What you need
 
-- A [FoxTerm Server](../server/docs/install.md) that your organization runs. It says who is a member, and has the [wiki](wiki.md) of the organization and, if you want, [your bots](../README.md#bots-on-all-your-computers). It never sees what is in a terminal, and cannot give anybody access to your computer.
+- A [FoxTerm Server](../server/docs/install.md) that your organization runs. It says who is a member, and has the [wiki](wiki.md) and the [boards](board.md) of the organization and, if you want, [your bots](../README.md#bots-on-all-your-computers). It never sees what is in a terminal, and cannot give anybody access to your computer.
 - All computers in the same local network or VPN. To connect from anywhere else, see [Over the internet](#over-the-internet).
 - On the computer that shares: [remote access](remote-access.md#set-up-the-host) turned on, and its port open in the firewall. This does not let your colleagues use your computer like your own devices do.
 
@@ -45,7 +45,7 @@ If you are in several organizations, choose one at the top of the sidebar. The w
 - **Each project belongs to one organization.** A new project belongs to the one that you look at. To change it, open the menu of the project, and select **Organization**. An agent has to say which one a new project belongs to, and cannot move it after that. Projects that you made before you joined a second organization, and projects that agents created in FoxTerm 0.19.0 and earlier, belong to the first one that you joined on this computer. Your own other computers are always shown.
 - **You can only share a project with the organization that it belongs to.** If you move a project, whoever it is shared with loses it at once. FoxTerm asks you first.
 - **To move several projects at once**, select **Move projects…** in the organization list at the top of the sidebar, or under **Organization** in the menu of a project. Choose the organization and the projects.
-- If you leave an organization, or sign out of its server, its projects stay on this computer, and belong to none. The copy of its [wiki](wiki.md) is deleted, with what you have written there and not saved.
+- If you leave an organization, or sign out of its server, its projects stay on this computer, and belong to none. The copy of its [wiki](wiki.md) and its [boards](board.md) is deleted, with what you have written there and not saved.
 - When you sign out of the server that has [your bots](../README.md#bots-on-all-your-computers), FoxTerm asks whether to delete their chats on this computer. If somebody signs this computer out from elsewhere, they are deleted. What the server does not have yet always stays. The server deletes your bots 30 days after you have left the last organization on it.
 
 This only changes what you see. It does not keep the projects apart: agents can still see all of them, and which organization each belongs to. If the work of two customers must be separate, use another user account of the computer for each. The server does not learn which projects belong to an organization, only which ones you share.
@@ -188,7 +188,7 @@ Usually FoxTerm accepts it by itself, because the old key vouches for it. If not
 - Your computer decides alone what is shared with whom. A server that somebody has broken into can pretend to be a member **that you already share something with**, and see or propose what they may. It cannot share more, and it does not get full access or the screen, because they need a computer that you have let in. If you suspect that, turn off remote access.
 - Before somebody proves who they are, your computer tells them nothing about projects.
 - The server knows who shares with whom, but not the names of the projects.
-- **The [wiki](wiki.md) is different: whoever runs the server can read all of it.** So do not write passwords there.
+- **The [wiki](wiki.md) and the [boards](board.md) are different: whoever runs the server can read all of them.** So do not write passwords there.
 - **[Your chats with bots](../README.md#bots-on-all-your-computers) are too, if you keep them on the server.** They have what the bots have read and what commands returned. Other members do not see them, whatever their role is. Somebody who has broken into the server could also change what a bot is told to do, also one that edits files without asking. Nothing from the server makes a bot start by itself, though: it only works after you have written to it on this computer.
 - The relay only copies what is encrypted. It sees which computers are connected, when, from which addresses, and how much they send. Whatever it changes ends the connection.
 - Without the relay, a port of its own is open for a few seconds, only for the address of a computer that you have let in, and only for one connection. Whoever uses it has to prove again that they are this computer.

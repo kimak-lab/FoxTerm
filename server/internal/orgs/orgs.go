@@ -55,6 +55,8 @@ type Service struct {
 	relay   Relay
 	// wikiSize is what a wiki can have, or 0.
 	wikiSize int64
+	// boardSize is what the boards of an organization can have, or 0.
+	boardSize int64
 	// botSize is what the bots of a person can have, or 0.
 	botSize int64
 }
@@ -531,13 +533,13 @@ func (s *Service) Details(ctx context.Context, w Who, org string) (d api.Organiz
 		if err := tx.QueryRow(ctx, "SELECT id, name, created, review, confirm FROM organizations WHERE id = $1", org).Scan(&d.ID, &d.Name, &d.Created, &d.Review, &d.Confirm); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT m.id, p.name, p.email, m.role, m.joined, count(d.id), coalesce(max(d.added), 'epoch') FROM members m JOIN persons p ON p.id = m.person
+		rows, err := tx.Query(ctx, `SELECT m.id, p.id, p.name, p.email, m.role, m.joined, count(d.id), coalesce(max(d.added), 'epoch') FROM members m JOIN persons p ON p.id = m.person
 			LEFT JOIN devices d ON d.person = p.id AND d.revoked IS NULL WHERE m.org = $1 GROUP BY m.id, p.id ORDER BY lower(p.name), m.id`, org)
 		if err != nil {
 			return err
 		}
 		if d.List, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (m api.MemberInfo, err error) {
-			err = r.Scan(&m.ID, &m.Name, &m.Email, &m.Role, &m.Joined, &m.Devices, &m.NewestDevice)
+			err = r.Scan(&m.ID, &m.Person, &m.Name, &m.Email, &m.Role, &m.Joined, &m.Devices, &m.NewestDevice)
 			if m.Devices == 0 {
 				m.NewestDevice = time.Time{}
 			}

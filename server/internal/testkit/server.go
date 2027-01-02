@@ -89,7 +89,7 @@ func NewServer(t testing.TB) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h = httpapi.New(httpapi.Options{URL: s.URL, Info: api.Server{Versions: []int{api.Version}, Release: "test", Source: "https://example.com", Provider: provider.Name(), Wiki: true},
+	h = httpapi.New(httpapi.Options{URL: s.URL, Info: api.Server{Versions: []int{api.Version}, Release: "test", Source: "https://example.com", Provider: provider.Name(), Wiki: true, Boards: true},
 		Relay: relay.Answer(s.RelaySecret, s.Orgs.CheckRelay, func(err error) { log.Error("relay", "error", err) }),
 		Orgs:  s.Orgs, Pages: pages, Log: log, Ready: func(r *http.Request) error { return db.Ping(r.Context()) }})
 	relayed := make(chan struct{})

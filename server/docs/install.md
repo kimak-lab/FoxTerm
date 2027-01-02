@@ -6,7 +6,7 @@ To use FoxTerm alone on one computer, go to [Only for this computer](#only-for-t
 
 You need a computer that runs Linux with [Docker](https://docs.docker.com/engine/install/) and its Compose plugin, a name for it such as `foxterm.example.com`, and a login provider that everybody has an account at. The server runs PostgreSQL next to it, with people, computers, organizations with their groups, invitations, a log, the [wiki](../../docs/wiki.md) of each organization, and the [bots](../../README.md#bots-on-all-your-computers) of the people who want that. That is little, unless a wiki is large or many people use bots.
 
-**You can read the wikis and the chats with bots**, because they are not encrypted for whoever runs the server. Tell the people who use them. The chats can have code and passwords in them. The wikis are also what nobody can type in again after the database is lost, so [make backups](#backups).
+**You can read the wikis, the boards, and the chats with bots**, because they are not encrypted for whoever runs the server. Tell the people who use them. The chats can have code and passwords in them. The wikis and the boards are also what nobody can type in again after the database is lost, so [make backups](#backups).
 
 It must be reachable by the people who use it, on port 443 for **TCP and UDP**. That can be the internet, or only your network or VPN. FoxTerm uses HTTP/3, which is UDP, and changes to HTTPS where UDP is blocked.
 
@@ -154,7 +154,7 @@ docker compose run --rm -T migrate backup > foxterm-database.backup
 docker compose run --rm -T signer backup-keys > foxterm-keys.backup
 ```
 
-1. The database, with names, email addresses, the log, all pages of the wikis with their history, and the chats with bots. The server can run meanwhile. Make this one often, for example each night: what was written after it is lost.
+1. The database, with names, email addresses, the log, all pages of the wikis with their history, the boards with their images, and the chats with bots. The server can run meanwhile. Make this one often, for example each night: what was written after it is lost.
 2. The keys of the organizations, encrypted. They change only when an organization is made, or gets [a new key](#a-new-key-for-an-organization).
 3. The file `.env`, or at least `FOXTERM_KEYS_SECRET` in it. Without it, nobody can open the keys again.
 
@@ -179,6 +179,8 @@ The second step is there because a removed Owner is an Owner again too, and coul
 
 **Pages of a wiki are as they were at the backup.** A computer that has newer ones says so in the wiki, and can export them.
 
+**The boards are as they were at the backup too**, in the same way.
+
 **Chats with bots come back by themselves** from the computers that have newer ones. A chat that was deleted after the backup can come back too.
 
 Open invitations of organizations that have members do not come back. Send them again. The [directory of a company](directory.md#after-a-restore) needs a new token after both steps.
@@ -200,6 +202,14 @@ Entries are removed after 90 days. Set `FOXTERM_LOG_DAYS` in `.env` to another n
 Each organization can use 500 MB for its [wiki](../../docs/wiki.md), with the history and the trash. Set `FOXTERM_WIKI_MB` in `.env` to another number. When it is full, nobody there can save a page until an Owner or Admin deletes something for good.
 
 Pages in the trash are deleted for good after 30 days. As the operator, you do not see the wikis in FoxTerm, but they are in the database and in its backups.
+
+## The boards
+
+Each organization can use 1 GB for its [boards](../../docs/board.md), with the comments, the images, the history, and the trash. Set `FOXTERM_BOARD_MB` in `.env` to another number. When they are full, nobody there can add anything until an Owner or Admin deletes something for good.
+
+Images are in the database, so its backups can become much larger than before: up to 1 GB for each organization. Keep enough space for them.
+
+Issues in the trash are deleted for good after 30 days, and images that were sent but never used after a day. As the operator, you do not see the boards in FoxTerm, but they are in the database and in its backups.
 
 ## The bots
 
@@ -254,7 +264,7 @@ gh attestation verify oci://ghcr.io/kimak-lab/foxterm-server:latest --repo kimak
 
 [Make a backup](#backups) first. The database is changed as needed, and an older version may not work with it afterwards.
 
-Update the server before the apps: an app that is newer than the server has no wiki until then, or keeps its bots only on the computer.
+Update the server before the apps: an app that is newer than the server has no wiki or boards until then, or keeps its bots only on the computer.
 
 With the image from GitHub:
 
@@ -289,6 +299,7 @@ The server is under the [GNU AGPL 3.0](../LICENSE). If people use a changed vers
 | `FOXTERM_GITHUB_CLIENT_ID`, `FOXTERM_GITHUB_CLIENT_SECRET` | GitHub instead |
 | `FOXTERM_LOG_DAYS` | How many days the log of an organization is kept. 90 if not set, and 0 to keep all of it |
 | `FOXTERM_WIKI_MB` | How much the wiki of each organization can use, in MB. 500 if not set |
+| `FOXTERM_BOARD_MB` | How much the boards of each organization can use, with their images, in MB. 1000 if not set |
 | `FOXTERM_BOTS_MB` | How much the bots and chats of each person can use, in MB. 200 if not set |
 | `FOXTERM_SOURCE_URL` | Where the code of this version is |
 | `FOXTERM_KEYS_SECRET` | What the keys of the organizations are encrypted with |

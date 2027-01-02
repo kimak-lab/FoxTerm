@@ -44,9 +44,7 @@ func (s *Service) enter(a wiki.Agent) (*one, Home, wiki.State, error) {
 	if err := s.cfg.Agents(h.Place); err != nil {
 		return nil, h, wiki.State{}, err
 	}
-	s.mu.Lock()
-	old, silent := s.old[h.Account], s.silent[h.Account]
-	s.mu.Unlock()
+	old, silent := s.follower.State(h.Account)
 	w, err := s.open(h.Account, h.Org)
 	if err != nil {
 		return nil, h, wiki.State{}, err
