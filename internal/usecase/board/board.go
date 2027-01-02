@@ -219,12 +219,12 @@ func (w *one) Pull(ctx context.Context) (err error) {
 			continue // from the beginning
 		}
 		took, err := w.take(next)
+		changed = changed || took
 		if err != nil {
 			return err
 		}
-		changed = changed || took
 		if !next.More {
-			return w.compare()
+			return nil
 		}
 	}
 }
@@ -256,7 +256,11 @@ func (w *one) take(next api.BoardChanges) (changed bool, err error) {
 			_ = w.s.cfg.Store.RemoveImage(w.place, id) // somebody may have deleted it because of what it shows
 		}
 	}
-	return first || len(next.Boards)+len(next.Issues)+len(next.Comments)+len(next.Images) > 0, nil
+	changed = first || len(next.Boards)+len(next.Issues)+len(next.Comments)+len(next.Images) > 0
+	if next.More {
+		return changed, nil
+	}
+	return changed, w.compareLocked() // before anybody sees the new copy, or too much would count as newer
 }
 
 // restored is for a server that came back from a backup. It may not have what this computer has, so that stays until the user has
@@ -274,11 +278,9 @@ func (w *one) restored() error {
 	return w.loadLocked()
 }
 
-// compare forgets the old copy if the server has all of it after all.
-func (w *one) compare() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if len(w.older.Issues) == 0 || w.gone {
+// compareLocked forgets the old copy if the server has all of it after all.
+func (w *one) compareLocked() error {
+	if len(w.older.Issues) == 0 {
 		return nil
 	}
 	w.older = board.Newer(w.older, w.copy)
