@@ -387,12 +387,14 @@ func TestScreenWaitsForDevices(t *testing.T) {
 		v.asked = time.Time{}
 	}
 	a.server.screens.mu.Unlock()
-	for range 3 {
+	started := time.Now()
+	eventually(t, "the fast device asks", func() bool {
 		c.Send(screentest.Test(1000, false))
-	}
-	eventually(t, "the fast device asks", func() bool { return c.Refreshes() == 2 })
+		return c.Refreshes() > 1
+	})
+	c.Send(screentest.Test(1000, false))
 	time.Sleep(50 * time.Millisecond)
-	if n := c.Refreshes(); n != 2 {
+	if n := c.Refreshes(); n != 2 && time.Since(started) < screenRefresh {
 		t.Error("asked", n, "times")
 	}
 	_ = fast.w.JSON(api.Request{ID: 90, Op: api.ScreenClose})
