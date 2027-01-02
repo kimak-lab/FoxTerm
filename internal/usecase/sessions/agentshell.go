@@ -247,9 +247,17 @@ func (m *Manager) deliverCommand(s *record, command string) {
 		return ok
 	}
 	unsent := session.Withdrawn
-	// What is typed there already would become part of the command.
-	before := time.Now()
-	if step("\x03", keyDelay) && s.term.cleared(before) {
+	// What is typed there already would become part of the command. If that was just now, the shell may only be about to read it
+	// when Ctrl+C comes, and some of it can stay. So there is another one once the shell waits at its prompt.
+	empty := true
+	for n := 0; empty && n < 2; n++ {
+		before := time.Now()
+		empty = step("\x03", keyDelay) && s.term.cleared(before)
+		if !s.term.lastOutput().After(before) {
+			break // it had nothing to clear
+		}
+	}
+	if empty {
 		text := command
 		if s.term.mode(2004) {
 			text = session.PasteStart + command + session.PasteEnd
