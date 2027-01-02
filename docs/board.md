@@ -1,8 +1,5 @@
 # The boards of an organization
 
-> [!NOTE]
-> Boards are not in a release yet. Until sprints are ready, they are only there if FoxTerm starts with `FOXTERM_BOARD=1`.
-
 A board shows the work of a team as cards in columns, such as To do, In progress, Review, and Done. Each card is an issue with a number of its own, such as `SHOP-12`. The boards are on the [FoxTerm Server](../server/docs/install.md) of the organization, so everybody there sees the same ones. A change shows up on the other computers right away.
 
 Open them with **Board** at the top of the sidebar. If you are in several organizations, they are the ones of the organization that you look at. Your terminals keep running meanwhile.

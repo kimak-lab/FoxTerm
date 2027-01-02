@@ -23,7 +23,7 @@ import (
 // people: show it as text.
 type BoardService struct {
 	lang   func() locale.Lang
-	boards *boards.Service // nil as long as they do not show
+	boards *boards.Service
 	emit   func(event string, data ...any) bool
 	clip   client.LocalClipboard // nil where the page gets images by itself
 }
@@ -53,223 +53,111 @@ func (a *App) BoardChanged(account, org string) {
 	}
 }
 
-var errNoBoards = errors.New("Boards are not ready yet.")
-
-// Shown reports whether there is anything to show. Without that, all others return an error.
-func (s *BoardService) Shown() bool { return s.boards != nil }
-
-func (s *BoardService) get() (*boards.Service, error) {
-	if s.boards == nil {
-		return nil, errNoBoards
-	}
-	return s.boards, nil
-}
-
 // Look returns a board without the text of its issues. It does not ask the server.
 func (s *BoardService) Look(account, org, id string) (boards.View, error) {
-	b, err := s.get()
-	if err != nil {
-		return boards.View{}, err
-	}
-	return b.Look(account, org, id)
+	return s.boards.Look(account, org, id)
 }
 
 func (s *BoardService) Search(account, org, id, query string) ([]board.Card, error) {
-	b, err := s.get()
-	if err != nil {
-		return nil, err
-	}
-	return b.Search(account, org, id, query)
+	return s.boards.Search(account, org, id, query)
 }
 
 func (s *BoardService) Open(account, org, issue string) (boards.Open, error) {
-	b, err := s.get()
-	if err != nil {
-		return boards.Open{}, err
-	}
-	return b.Open(account, org, issue)
+	return s.boards.Open(account, org, issue)
 }
 
 // Add makes a board. The IDs of the board and its columns are chosen here.
 func (s *BoardService) Add(ctx context.Context, account, org string, n api.NewBoard) (string, error) {
-	b, err := s.get()
-	if err != nil {
-		return "", err
-	}
-	return b.AddBoard(ctx, account, org, n)
+	return s.boards.AddBoard(ctx, account, org, n)
 }
 
 // Save changes the settings of a board. A new column or label has no ID.
 func (s *BoardService) Save(ctx context.Context, account, org, id string, n api.SaveBoard) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.SaveBoard(ctx, account, org, id, n)
+	return s.boards.SaveBoard(ctx, account, org, id, n)
 }
 
 func (s *BoardService) Delete(ctx context.Context, account, org, id string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.DeleteBoard(ctx, account, org, id)
+	return s.boards.DeleteBoard(ctx, account, org, id)
 }
 
 func (s *BoardService) AddLabel(ctx context.Context, account, org, id, name, color string) (string, error) {
-	b, err := s.get()
-	if err != nil {
-		return "", err
-	}
-	return b.AddLabel(ctx, account, org, id, name, color)
+	return s.boards.AddLabel(ctx, account, org, id, name, color)
 }
 
 func (s *BoardService) AddIssue(ctx context.Context, account, org, id string, n api.NewIssue) (string, error) {
-	b, err := s.get()
-	if err != nil {
-		return "", err
-	}
-	return b.AddIssue(ctx, account, org, id, n)
+	return s.boards.AddIssue(ctx, account, org, id, n)
 }
 
 // Change changes everything of an issue but its text.
 func (s *BoardService) Change(ctx context.Context, account, org, issue string, parts []api.IssuePart, add, remove []string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.Change(ctx, account, org, issue, parts, add, remove)
+	return s.boards.Change(ctx, account, org, issue, parts, add, remove)
 }
 
 // SaveText does not save anything if somebody else has saved the text meanwhile, see boards.Saved.
 func (s *BoardService) SaveText(ctx context.Context, account, org, issue, tag string, text api.IssueText) (boards.Saved, error) {
-	b, err := s.get()
-	if err != nil {
-		return boards.Saved{}, err
-	}
-	return b.SaveText(ctx, account, org, issue, tag, text)
+	return s.boards.SaveText(ctx, account, org, issue, tag, text)
 }
 
 func (s *BoardService) Move(ctx context.Context, account, org, id string, to api.MoveIssues) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.Move(ctx, account, org, id, to)
+	return s.boards.Move(ctx, account, org, id, to)
 }
 
 func (s *BoardService) DeleteIssue(ctx context.Context, account, org, issue string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.Delete(ctx, account, org, issue)
+	return s.boards.Delete(ctx, account, org, issue)
 }
 
 func (s *BoardService) Trash(ctx context.Context, account, org string) ([]api.IssueTrashed, error) {
-	b, err := s.get()
-	if err != nil {
-		return nil, err
-	}
-	return b.Trash(ctx, account, org)
+	return s.boards.Trash(ctx, account, org)
 }
 
 func (s *BoardService) Restore(ctx context.Context, account, org, issue string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.Restore(ctx, account, org, issue)
+	return s.boards.Restore(ctx, account, org, issue)
 }
 
 func (s *BoardService) Wipe(ctx context.Context, account, org, issue string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.Wipe(ctx, account, org, issue)
+	return s.boards.Wipe(ctx, account, org, issue)
 }
 
 func (s *BoardService) Events(ctx context.Context, account, org, issue string, before int64) ([]api.IssueEvent, error) {
-	b, err := s.get()
-	if err != nil {
-		return nil, err
-	}
-	return b.Events(ctx, account, org, issue, before)
+	return s.boards.Events(ctx, account, org, issue, before)
 }
 
 func (s *BoardService) Event(ctx context.Context, account, org, issue string, number int64) (api.IssueEvent, error) {
-	b, err := s.get()
-	if err != nil {
-		return api.IssueEvent{}, err
-	}
-	return b.Event(ctx, account, org, issue, number)
+	return s.boards.Event(ctx, account, org, issue, number)
 }
 
 func (s *BoardService) AddComment(ctx context.Context, account, org, issue, body string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.AddComment(ctx, account, org, issue, body)
+	return s.boards.AddComment(ctx, account, org, issue, body)
 }
 
 func (s *BoardService) SaveComment(ctx context.Context, account, org, comment, body string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.SaveComment(ctx, account, org, comment, body)
+	return s.boards.SaveComment(ctx, account, org, comment, body)
 }
 
 func (s *BoardService) DeleteComment(ctx context.Context, account, org, comment string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.DeleteComment(ctx, account, org, comment)
+	return s.boards.DeleteComment(ctx, account, org, comment)
 }
 
 func (s *BoardService) KeepDraft(account, org string, draft board.Draft) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.KeepDraft(account, org, draft)
+	return s.boards.KeepDraft(account, org, draft)
 }
 
 func (s *BoardService) DropDraft(account, org, kind, on string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.DropDraft(account, org, kind, on)
+	return s.boards.DropDraft(account, org, kind, on)
 }
 
 // Image returns an image as an address for the page.
 func (s *BoardService) Image(ctx context.Context, account, org, id string) (string, error) {
-	b, err := s.get()
-	if err != nil {
-		return "", err
-	}
-	return b.Image(ctx, account, org, id)
+	return s.boards.Image(ctx, account, org, id)
 }
 
 func (s *BoardService) WipeImage(ctx context.Context, account, org, id string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.WipeImage(ctx, account, org, id)
+	return s.boards.WipeImage(ctx, account, org, id)
 }
 
 // AddImage makes an image ready that the page has.
 func (s *BoardService) AddImage(account, org, name string, data []byte) (BoardImage, error) {
-	b, err := s.get()
-	if err != nil {
-		return BoardImage{}, err
-	}
-	id, err := b.Prepare(account, org, data)
+	id, err := s.boards.Prepare(account, org, data)
 	return BoardImage{id, name}, err
 }
 
@@ -327,21 +215,13 @@ func readImage(file string) (name string, data []byte, err error) {
 // Export asks where to, and writes a new folder there. Its Folder is empty if the user has cancelled. older is for what is only
 // on this computer after the server was restored.
 func (s *BoardService) Export(ctx context.Context, account, org, id string, older bool) (boards.Exported, error) {
-	b, err := s.get()
-	if err != nil {
-		return boards.Exported{}, err
-	}
 	in, err := s.ask().CanChooseDirectories(true).CanChooseFiles(false).CanCreateDirectories(true).SetTitle(locale.T(langOf(s.lang), "Export the board into a new folder in")).PromptForSingleSelection()
 	if err != nil || in == "" {
 		return boards.Exported{}, err
 	}
-	return b.Export(ctx, account, org, id, in, older, func(done, all int) { s.emit("board-export", BoardProgress{done, all}) })
+	return s.boards.Export(ctx, account, org, id, in, older, func(done, all int) { s.emit("board-export", BoardProgress{done, all}) })
 }
 
 func (s *BoardService) DropOlder(account, org string) error {
-	b, err := s.get()
-	if err != nil {
-		return err
-	}
-	return b.DropOlder(account, org)
+	return s.boards.DropOlder(account, org)
 }

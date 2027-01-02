@@ -671,7 +671,6 @@
 	"The server has to agree, so that the chat does not go on at two computers: %w": "Server harus menyetujuinya, supaya chat tidak berjalan di dua komputer: %w",
 	"The user has gone on with this chat on another computer, %s, which you cannot reach. The bot does not get your message.": "User melanjutkan chat ini di komputer lain, %s, yang tidak dapat Anda hubungi. Bot tidak menerima pesan Anda.",
 	"The server has sent something about the bots that makes no sense.": "Server mengirim data bot yang tidak masuk akal.",
-	"Boards are not ready yet.": "Board belum tersedia.",
 	"The server sent the boards in the wrong order.": "Server mengirim board dengan urutan yang salah.",
 	"Only PNG and JPEG images work.": "Hanya gambar PNG dan JPEG yang bisa dipakai.",
 	"Image is too large. The limit is 20 MB.": "Gambar terlalu besar. Maksimal 20 MB.",

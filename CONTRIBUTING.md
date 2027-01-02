@@ -45,7 +45,7 @@ FOXTERM_SOCKET=foxterm-dev ./bin/foxterm
 
 In PowerShell, that is `$env:FOXTERM_SOCKET = 'foxterm-dev'; .\bin\foxterm.exe`.
 
-A development build works without an [organization](docs/organizations.md#foxterm-needs-an-organization). Set `FOXTERM_DEV_LOCK=1` too, to see how a release is locked without one. [Boards](docs/board.md) are only there with `FOXTERM_BOARD=1`, until sprints are ready.
+A development build works without an [organization](docs/organizations.md#foxterm-needs-an-organization). Set `FOXTERM_DEV_LOCK=1` too, to see how a release is locked without one.
 
 If you cannot run a change on one of the systems, at least check that the code compiles for it:
 

@@ -130,6 +130,10 @@ Open FoxTerm from the menu of your system, run `foxterm`, or let the `start` or 
 
 Each organization has a [wiki](docs/wiki.md): pages in Markdown that all of its members can read and change, on each of their computers. Open it at the top of the sidebar. The pages are on the server of the organization, and whoever runs it can read them.
 
+### Boards
+
+Each organization can have [boards](docs/board.md) for its work: issues in columns, with comments, screenshots, epics, and a backlog. All of its members can use them, on each of their computers. Open **Board** at the top of the sidebar. The boards are on the server of the organization, and whoever runs it can read them.
+
 ### Bots
 
 A bot is a helper with a name and a role that it keeps, such as a reviewer. You talk to it in a chat, not in a terminal, and it can work in each of your projects on this computer. Open **Bots** at the top of the sidebar, and begin with an example or with a bot of your own.
@@ -437,7 +441,7 @@ The status is not derived from the screen text. For Claude Code it comes from ho
 | Linux | `$XDG_RUNTIME_DIR/foxterm/`, or `/run/user/<uid>/foxterm/` if the variable is not set | `~/.config/foxterm/` |
 | Windows | `%LOCALAPPDATA%\foxterm\` | `%APPDATA%\foxterm\` |
 
-The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log. The folder `wiki` has a copy of the [wiki](docs/wiki.md) of each organization, and what you have not saved there.
+The project list is `projects.json`, and the settings are `settings.json`. If you use remote access, the folder `remote` has its keys, lists, and log. The folder `wiki` has a copy of the [wiki](docs/wiki.md) of each organization, and what you have not saved there. The folder `boards` has the same for its [boards](docs/board.md).
 
 `checks.json` has the [checks](#checks) of your projects.
 

@@ -23,9 +23,6 @@ const valueOf = (c: Parts, part: Part) => (part === 'points' ? String(c.points ?
 
 /** The boards of the organization that the window shows. The issues are on this computer, so reading needs no server. */
 class Boards {
-	/** Whether there are boards in this version of the app at all. */
-	shown = $state(false);
-
 	place = $derived(organizations.focus ?? organizations.memberships[0]);
 	name = $derived(this.place ? labelOf(this.place, organizations.memberships) : '');
 	/** Whether the user may change a board itself. The server decides that too. */
@@ -81,11 +78,6 @@ class Boards {
 	/** The board that was open last in each organization. */
 	readonly #last = new Map<string, string>();
 	#chosen = '';
-
-	/** Asks once whether there is anything to show. */
-	async find() {
-		this.shown = await BoardService.Shown().catch(() => false);
-	}
 
 	/** Follows the boards while they are on display. */
 	connect() {

@@ -52,7 +52,7 @@ type team struct {
 	others *client.OrgComputers
 	relays *host.Relays // the ways in over the internet
 	wiki   *wiki.Service
-	boards *board.Service // nil as long as they do not show, see procenv.Boards
+	boards *board.Service
 	ways   *tickets
 
 	// door is locked while the user is in no organization, see apply.
@@ -115,10 +115,15 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, he
 			return nil
 		},
 	})
+	t.boards = board.New(board.Config{
+		Store: boardfiles.New(filepath.Join(filepath.Dir(string(vault)), "boards")), Folders: boardfiles.Folders{}, NewID: rand.Text, OnChange: window.BoardChanged,
+		Call: call, Refuse: refuse,
+	})
 	cfg := orgs.Config{
-		Wiki:  t.wiki,
-		Bots:  helpers,
-		Saved: vault.File("accounts.json"), Keys: vault, Server: orgserver.New(nil),
+		Wiki:   t.wiki,
+		Boards: t.boards,
+		Bots:   helpers,
+		Saved:  vault.File("accounts.json"), Keys: vault, Server: orgserver.New(nil),
 		Receive: func() (org.Receiver, error) {
 			return orgserver.Receive(func(c net.Conn) bool {
 				return orgserver.FromAgent(c, isAgent)
@@ -131,13 +136,6 @@ func newTeam(vault hostkeys.Vault, window *ui.App, manager *sessions.Manager, he
 	}
 	if t.guests != nil {
 		cfg.Sharing = t.guests // otherwise an interface that is not nil
-	}
-	if procenv.Boards() {
-		t.boards = board.New(board.Config{
-			Store: boardfiles.New(filepath.Join(filepath.Dir(string(vault)), "boards")), Folders: boardfiles.Folders{}, NewID: rand.Text, OnChange: window.BoardChanged,
-			Call: call, Refuse: refuse,
-		})
-		cfg.Boards = t.boards
 	}
 	t.orgs = orgs.New(cfg)
 	if t.guests != nil {
@@ -401,9 +399,7 @@ func (t *team) close() {
 	}
 	t.running.Wait()
 	t.wiki.Close()
-	if t.boards != nil {
-		t.boards.Close()
-	}
+	t.boards.Close()
 	t.relays.Close()
 	t.others.Close()
 }

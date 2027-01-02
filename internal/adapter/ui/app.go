@@ -76,8 +76,7 @@ type Parts struct {
 	Relays       *host.Relays
 	OrgComputers *client.OrgComputers
 	Wiki         *wikis.Service
-	// Boards is nil as long as they do not show.
-	Boards *boards.Service
+	Boards       *boards.Service
 	// Clipboard is nil where the page gets images by itself.
 	Clipboard client.LocalClipboard
 	// FindFiles returns the files of a folder, and Watcher watches the ones that the user sees.

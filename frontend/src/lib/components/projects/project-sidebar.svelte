@@ -22,7 +22,6 @@
 	import { onDestroy, tick } from 'svelte';
 	import { failedLabel } from '#lib/domain/checks.ts';
 	import { checks } from '#lib/state/checks.svelte.ts';
-	import { boards } from '#lib/state/board.svelte.ts';
 	import { bots } from '#lib/state/bots.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
 	import { droppedAt, movedTo, pointerSensors, type DragOperation } from '#lib/components/common/drag.ts';
@@ -288,11 +287,9 @@
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton isActive={shell.wikiOpen} onclick={() => (shell.wikiOpen = true)}><WikiIcon /> {t('Wiki')}</Sidebar.MenuButton>
 			</Sidebar.MenuItem>
-			{#if boards.shown}
-				<Sidebar.MenuItem>
-					<Sidebar.MenuButton isActive={shell.boardOpen} onclick={() => (shell.boardOpen = true)}><BoardIcon /> {t('Board')}</Sidebar.MenuButton>
-				</Sidebar.MenuItem>
-			{/if}
+			<Sidebar.MenuItem>
+				<Sidebar.MenuButton isActive={shell.boardOpen} onclick={() => (shell.boardOpen = true)}><BoardIcon /> {t('Board')}</Sidebar.MenuButton>
+			</Sidebar.MenuItem>
 			{const asking = $derived(bots.asking.length)}
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton isActive={shell.botsOpen} onclick={() => (shell.botsOpen = true)}>

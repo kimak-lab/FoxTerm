@@ -20,7 +20,6 @@
 	import { reporter, visibleTerminals } from '#lib/domain/visible.ts';
 	import { RemoteComputersService, SessionService } from '#lib/infra/backend.ts';
 	import { on } from '#lib/infra/events.ts';
-	import { boards } from '#lib/state/board.svelte.ts';
 	import { bots } from '#lib/state/bots.svelte.ts';
 	import { browserPanel } from '#lib/state/browser-panel.svelte.ts';
 	import { browserUses } from '#lib/state/browser-uses.svelte.ts';
@@ -54,7 +53,6 @@
 	$effect(() => settings.connect());
 	$effect(() => browserUses.connect());
 	$effect(() => checks.connect());
-	$effect(() => void boards.find());
 	$effect(() => bots.connect());
 	$effect(() => presence.connect());
 	$effect(() => controls.connect());
