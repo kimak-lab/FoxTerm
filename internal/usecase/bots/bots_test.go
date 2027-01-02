@@ -159,6 +159,10 @@ func (w *world) open() {
 		cfg.Call, cfg.Computer, cfg.Home, cfg.Work = w.cloud.call, w.name, func(p string) string { return w.homes[p] }, func(string) bot.Work { return w.work }
 		cfg.Push, cfg.Beat, cfg.Wait = 10*time.Millisecond, 50*time.Millisecond, 5*time.Millisecond
 	}
+	if w.s != nil {
+		w.s.exchanging.Lock() // what the closed one still sends reads w.s
+		w.s.exchanging.Unlock()
+	}
 	w.s = New(cfg)
 	w.t.Cleanup(w.s.Close)
 }
